@@ -1,10 +1,12 @@
 import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
-import { PARTS, PART_BY_ID, statLines, type PartDef } from './parts';
+import { PARTS, PART_BY_ID, statLines, type Form, type PartDef } from './parts';
 import { PLAYER_SPEED } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const UNIT = 100;
+
+const FORM_LABEL: Record<Form, string> = { projectile: '투사체', laser: '레이저', shockwave: '충격파' };
 
 const KIND_NAME: Record<PartDef['kind'], string> = {
   input: '입력 파츠',
@@ -56,6 +58,28 @@ const PRESETS: Preset[] = [
     wires: [[[1, 0], [[1, 1], [1, 2], [2, 2]]]],
   },
   {
+    name: '산탄 → 충격파',
+    parts: [
+      [1, 0, 'in-timer'],
+      [1, 1, 'shotgun'],
+      [1, 2, 'homing'],
+      [1, 3, 'shockwave'],
+      [2, 3, 'burn'],
+    ],
+    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3], [2, 3]]]],
+  },
+  {
+    name: '레이저 → 유도탄',
+    parts: [
+      [1, 0, 'in-still'],
+      [1, 1, 'laser'],
+      [1, 2, 'projectile'],
+      [1, 3, 'homing'],
+      [2, 3, 'explode'],
+    ],
+    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3], [2, 3]]]],
+  },
+  {
     name: '누적 연계',
     parts: [
       [0, 0, 'in-timer'],
@@ -82,7 +106,7 @@ function weightBadge(part: PartDef): HTMLSpanElement | null {
   if (w <= 1) return null;
   const el = document.createElement('span');
   el.className = 'wt';
-  el.textContent = `${w}칸`;
+  el.textContent = `${w}`;
   el.title = `무게 ${w}: 와이어 ${w}칸을 차지`;
   return el;
 }
@@ -390,7 +414,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
 
   function inputSummary(cell: Cell): string[] {
     const part = board.get(cell.r, cell.c)!;
-    const a = activate(board, cell)!.attack;
+    const segments = activate(board, cell)!.segments;
     const cd = intervalOf(board, cell);
     const per = part.per ?? 1;
     const every =
@@ -403,11 +427,10 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
             : part.trigger === 'damage'
               ? `피해 ${Number((cd * per).toFixed(1))}마다`
               : `${cd.toFixed(2)}초마다`;
-    const form = a.laser ? '레이저' : '투사체';
-    return [
-      `지금 이 입력의 공격: ${form} ${a.count}발, 피해 ${a.damage.toFixed(1)}, ${every}`,
-      `와이어 ${wireUse(cell)}`,
-    ];
+    const chain = segments
+      .map((a) => `${FORM_LABEL[a.form]} ${a.count}${a.form === 'shockwave' ? '겹' : '발'}(피해 ${a.damage.toFixed(1)})`)
+      .join(' → 맞은 자리에서 ');
+    return [`지금 이 입력의 공격 (${every}): ${chain}`, `와이어 ${wireUse(cell)}`];
   }
 
   function wireUse(input: Cell): string {

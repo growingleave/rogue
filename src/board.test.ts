@@ -135,8 +135,8 @@ describe('activate', () => {
     b.set(0, 0, 'in-timer');
     b.set(2, 0, 'in-move');
     b.setWire(at(0, 0), [at(0, 1)]);
-    expect(activate(b, at(0, 0))!.attack).toEqual({ ...BASE_ATTACK, damage: 10 });
-    expect(activate(b, at(2, 0))!.attack.damage).toBe(8);
+    expect(activate(b, at(0, 0))!.segments).toEqual([{ ...BASE_ATTACK, damage: 10 }]);
+    expect(activate(b, at(2, 0))!.segments[0].damage).toBe(8);
   });
 
   it('combines effects along the wire and ignores parts off the wire', () => {
@@ -144,16 +144,60 @@ describe('activate', () => {
     b.set(0, 0, 'in-timer');
     b.set(0, 1, 'shotgun');
     b.set(1, 1, 'pierce');
-    b.set(2, 1, 'laser');
-    b.set(0, 2, 'explode');
-    b.setWire(at(0, 0), [at(0, 1), at(1, 1), at(2, 1)]);
+    b.set(1, 2, 'explode');
+    b.set(0, 2, 'burn');
+    b.setWire(at(0, 0), [at(0, 1), at(1, 1)]);
     const a = activate(b, at(0, 0))!;
-    expect(a.cells).toEqual([at(0, 0), at(0, 1), at(1, 1), at(2, 1)]);
-    expect(a.attack.count).toBe(3);
-    expect(a.attack.pierce).toBe(2);
-    expect(a.attack.laser).toBe(true);
-    expect(a.attack.explodeRadius).toBe(0);
-    expect(a.attack.damage).toBeCloseTo(10 * 0.6 * 0.8);
+    expect(a.cells).toEqual([at(0, 0), at(0, 1), at(1, 1)]);
+    expect(a.segments).toHaveLength(1);
+    expect(a.segments[0].count).toBe(3);
+    expect(a.segments[0].pierce).toBe(2);
+    expect(a.segments[0].explodeRadius).toBe(0);
+    expect(a.segments[0].burnDps).toBe(0);
+    expect(a.segments[0].damage).toBeCloseTo(10 * 0.6);
+  });
+
+  it('uses a form part at the start of the wire as the first form', () => {
+    const b = new Board();
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'laser');
+    b.set(0, 2, 'burn');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2)]);
+    const [laser, ...rest] = activate(b, at(0, 0))!.segments;
+    expect(rest).toHaveLength(0);
+    expect(laser.form).toBe('laser');
+    expect(laser.burnDps).toBe(6);
+    expect(laser.damage).toBeCloseTo(8);
+  });
+
+  it('splits the wire at form parts and halves damage for each later segment', () => {
+    const b = new Board();
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'shotgun');
+    b.set(0, 2, 'shockwave');
+    b.set(0, 3, 'burn');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)]);
+    const [first, second] = activate(b, at(0, 0))!.segments;
+    expect(first.form).toBe('projectile');
+    expect(first.count).toBe(3);
+    expect(first.burnDps).toBe(0);
+    expect(second.form).toBe('shockwave');
+    expect(second.count).toBe(1);
+    expect(second.burnDps).toBe(6);
+    expect(second.damage).toBeCloseTo(10 * 0.7 * 0.5);
+  });
+
+  it('can chain a projectile after a laser', () => {
+    const b = new Board(1, 6);
+    b.set(0, 0, 'in-damage');
+    b.set(0, 1, 'laser');
+    b.set(0, 2, 'projectile');
+    b.set(0, 3, 'homing');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)]);
+    const segs = activate(b, at(0, 0))!.segments;
+    expect(segs.map((s) => s.form)).toEqual(['laser', 'projectile']);
+    expect(segs[0].homing).toBe(0);
+    expect(segs[1].homing).toBe(5);
   });
 
   it('adds boost damage once per boost next to the input or a wired effect', () => {
@@ -164,7 +208,7 @@ describe('activate', () => {
     b.set(2, 0, 'boost');
     b.set(3, 3, 'boost');
     b.setWire(at(1, 0), [at(1, 1)]);
-    expect(activate(b, at(1, 0))!.attack.damage).toBeCloseTo(10 * 2.2 * 1.6);
+    expect(activate(b, at(1, 0))!.segments[0].damage).toBeCloseTo(10 * 2.2 * 1.6);
   });
 });
 

@@ -12,6 +12,8 @@ import {
   LASER_TIME,
   MAX_PROJECTILES,
   PLAYER_SPEED,
+  SHOCK_RADIUS,
+  SHOCK_TIME,
   SPLIT_DAMAGE,
 } from './tuning';
 
@@ -34,8 +36,10 @@ interface Dummy {
 }
 
 // source: 이 공격을 만든 입력 파츠의 칸 키. 적중 누적·피해 누적이 자기 와이어를 빼고 세는 데 쓴다.
+// next: 이 공격이 맞은 자리에서 이어서 발동할 뒤 구간들.
 interface Projectile {
   source: string;
+  next: AttackSpec[];
   x: number;
   y: number;
   vx: number;
@@ -52,8 +56,13 @@ interface Projectile {
   child: boolean;
 }
 
+// origin이 없으면 플레이어를 따라다니며 가장 가까운 적을 겨눈다. 뒤 구간 레이저는 맞은 자리에서 고정 방향으로 나간다.
 interface Beam {
   source: string;
+  next: AttackSpec[];
+  origin: Point | null;
+  angle: number;
+  skip: number;
   attack: AttackSpec;
   offset: number;
   life: number;
@@ -63,6 +72,18 @@ interface Beam {
   branches: Point[][];
   forkFrom: number | null;
   effectsDone: Set<number>;
+}
+
+interface Ring {
+  source: string;
+  next: AttackSpec[];
+  attack: AttackSpec;
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  delay: number;
+  hit: Set<number>;
 }
 
 interface Blast {
@@ -93,6 +114,7 @@ export class Game {
   private projectiles: Projectile[] = [];
   private spawned: Projectile[] = [];
   private beams: Beam[] = [];
+  private rings: Ring[] = [];
   private blasts: Blast[] = [];
   private floaters: Floater[] = [];
   private progress = new Map<string, number>();
@@ -150,6 +172,7 @@ export class Game {
     const moved = this.movePlayer(dt);
     this.runInputs(dt, moved);
     this.updateBeams(dt);
+    this.updateRings(dt);
     this.moveProjectiles(dt);
     this.tickBurns(dt);
     this.tickVisuals(dt);
@@ -209,10 +232,26 @@ export class Game {
     const target = this.nearestDummy(this.player.x, this.player.y, []);
     const act = activate(this.board, cell);
     if (!target || !act) return;
-    const source = cellKey(cell);
-    if (act.attack.laser) this.fireLaser(act.attack, source);
-    else this.shoot(act.attack, target, source);
+    const [first, ...rest] = act.segments;
+    const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+    this.launch(first, rest, null, angle, cellKey(cell), -1);
     this.onActivate(act.cells);
+  }
+
+  // origin이 null이면 플레이어에게서 쏜다. skip은 이 공격이 다시 맞히지 않을 적(이어 터진 자리의 적).
+  private launch(a: AttackSpec, next: AttackSpec[], origin: Point | null, angle: number, source: string, skip: number): void {
+    if (a.form === 'laser') this.fireLaser(a, next, origin, angle, source, skip);
+    else if (a.form === 'shockwave') this.fireShockwave(a, next, origin, source, skip);
+    else this.shoot(a, next, origin, angle, source, skip);
+  }
+
+  // 앞 구간의 공격이 맞은 자리에서 뒤 구간을 발동한다. 맞은 적을 빼고 가장 가까운 적을 겨눈다.
+  private follow(next: AttackSpec[], x: number, y: number, hitId: number, source: string, fallback: number): void {
+    if (next.length === 0) return;
+    const [a, ...rest] = next;
+    const target = this.nearestDummy(x, y, [hitId]);
+    const angle = target ? Math.atan2(target.y - y, target.x - x) : fallback;
+    this.launch(a, rest, [x, y], angle, source, hitId);
   }
 
   private nearestDummy(x: number, y: number, skip: number[]): Dummy | null {
@@ -233,13 +272,14 @@ export class Game {
     return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * SPREAD);
   }
 
-  private shoot(a: AttackSpec, target: Dummy, source: string): void {
-    const base = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+  private shoot(a: AttackSpec, next: AttackSpec[], origin: Point | null, base: number, source: string, skip: number): void {
+    const [x, y] = origin ?? [this.player.x, this.player.y];
     for (const ang of this.offsets(a.count).map((o) => base + o)) {
       this.addProjectile({
         source,
-        x: this.player.x,
-        y: this.player.y,
+        next,
+        x,
+        y,
         vx: Math.cos(ang) * a.speed,
         vy: Math.sin(ang) * a.speed,
         size: a.size,
@@ -250,7 +290,7 @@ export class Game {
         burnDps: a.burnDps,
         pierce: a.pierce,
         homing: a.homing,
-        hit: [],
+        hit: skip >= 0 ? [skip] : [],
         child: false,
       });
     }
@@ -258,10 +298,14 @@ export class Game {
 
   // 레이저는 잠깐 유지되며 여러 번 연달아 피해를 준다.
   // 유도: 적 쪽으로 구부러짐. 관통: 효과 없음. 분열: 처음 닿은 적에서 갈래로 갈라짐.
-  private fireLaser(a: AttackSpec, source: string): void {
+  private fireLaser(a: AttackSpec, next: AttackSpec[], origin: Point | null, angle: number, source: string, skip: number): void {
     for (const offset of this.offsets(a.count)) {
       this.beams.push({
         source,
+        next,
+        origin,
+        angle,
+        skip,
         attack: a,
         offset,
         life: LASER_TIME,
@@ -275,16 +319,76 @@ export class Game {
     }
   }
 
+  private fireShockwave(a: AttackSpec, next: AttackSpec[], origin: Point | null, source: string, skip: number): void {
+    const [x, y] = origin ?? [this.player.x, this.player.y];
+    for (let i = 0; i < a.count; i++) {
+      this.rings.push({
+        source,
+        next,
+        attack: a,
+        x,
+        y,
+        r: 0,
+        maxR: SHOCK_RADIUS * (a.speed / BASE_ATTACK.speed),
+        delay: i * 0.12,
+        hit: new Set(skip >= 0 ? [skip] : []),
+      });
+    }
+  }
+
+  // 충격파는 퍼지면서 고리에 닿은 적을 한 번씩 맞힌다. 관통·유도는 효과가 없다.
+  private updateRings(dt: number): void {
+    for (const ring of this.rings) {
+      if (ring.delay > 0) {
+        ring.delay -= dt;
+        continue;
+      }
+      ring.r += (ring.maxR / SHOCK_TIME) * dt;
+      const band = DUMMY_RADIUS + ring.attack.size * 2;
+      for (const d of this.dummies) {
+        if (ring.hit.has(d.id) || Math.abs(Math.hypot(d.x - ring.x, d.y - ring.y) - ring.r) > band) continue;
+        ring.hit.add(d.id);
+        const ang = Math.atan2(d.y - ring.y, d.x - ring.x);
+        const a = ring.attack;
+        this.onHit(
+          {
+            source: ring.source,
+            next: ring.next,
+            x: d.x,
+            y: d.y,
+            vx: Math.cos(ang) * a.speed,
+            vy: Math.sin(ang) * a.speed,
+            size: a.size,
+            damage: a.damage,
+            life: 0,
+            explodeRadius: a.explodeRadius,
+            splitCount: a.splitCount,
+            burnDps: a.burnDps,
+            pierce: 0,
+            homing: 0,
+            hit: [],
+            child: false,
+          },
+          d,
+        );
+      }
+    }
+    this.rings = this.rings.filter((ring) => ring.r < ring.maxR);
+  }
+
   private updateBeams(dt: number): void {
     const target = this.nearestDummy(this.player.x, this.player.y, []);
-    const base = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
-    const targets = this.dummies.map((d) => ({ x: d.x, y: d.y, r: DUMMY_RADIUS, id: d.id }));
+    const toTarget = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
+    const all = this.dummies.map((d) => ({ x: d.x, y: d.y, r: DUMMY_RADIUS, id: d.id }));
     for (const b of this.beams) {
       const a = b.attack;
       const length = LASER_LENGTH * (a.speed / BASE_ATTACK.speed);
       const turn = a.homing / a.speed;
+      const targets = all.filter((t) => t.id !== b.skip);
+      const from: Point = b.origin ?? [this.player.x, this.player.y];
+      const base = b.origin ? b.angle : toTarget;
       b.life -= dt;
-      b.path = laserPath([this.player.x, this.player.y], base + b.offset, length, turn, targets);
+      b.path = laserPath(from, base + b.offset, length, turn, targets);
       const fork = forkPaths(b.path, targets, a.size * 1.2, a.splitCount, length * BRANCH_LENGTH, turn);
       b.branches = fork?.branches ?? [];
       b.forkFrom = fork?.target.id ?? null;
@@ -301,6 +405,7 @@ export class Game {
   private laserTick(b: Beam): void {
     const reach = DUMMY_RADIUS + b.attack.size * 1.2;
     for (const d of this.dummies) {
+      if (d.id === b.skip) continue;
       if (distToPath(d.x, d.y, b.path) <= reach) this.laserHit(b, d, 1);
       for (const branch of b.branches) {
         if (d.id !== b.forkFrom && distToPath(d.x, d.y, branch) <= reach) this.laserHit(b, d, BRANCH_DAMAGE);
@@ -317,6 +422,8 @@ export class Game {
     b.effectsDone.add(d.id);
     this.burn(d, a.burnDps, b.source);
     this.explode(d.x, d.y, a.explodeRadius, a.damage * mul * EXPLODE_DAMAGE, b.source);
+    const [ox, oy] = b.origin ?? [this.player.x, this.player.y];
+    this.follow(b.next, d.x, d.y, d.id, b.source, Math.atan2(d.y - oy, d.x - ox));
   }
 
   private burn(d: Dummy, dps: number, source: string): void {
@@ -339,9 +446,9 @@ export class Game {
     this.events.push({ source, hits: 1, damage: 0 });
   }
 
+  // 투사체 목록을 도는 중에도 새 투사체가 생기므로(분열, 이어 터지기) 대기열에 모았다가 프레임 끝에 합친다.
   private addProjectile(p: Projectile): void {
-    if (this.projectiles.length >= MAX_PROJECTILES) this.projectiles.shift();
-    this.projectiles.push(p);
+    this.spawned.push(p);
   }
 
   private moveProjectiles(dt: number): void {
@@ -364,7 +471,10 @@ export class Game {
         p.life > 0 && p.x > -margin && p.x < this.w + margin && p.y > -margin && p.y < this.h + margin
       );
     });
-    for (const p of this.spawned) this.addProjectile(p);
+    for (const p of this.spawned) {
+      if (this.projectiles.length >= MAX_PROJECTILES) this.projectiles.shift();
+      this.projectiles.push(p);
+    }
     this.spawned = [];
   }
 
@@ -385,13 +495,15 @@ export class Game {
     this.damage(d, p.damage, '#e8f4ff', p.source);
     this.burn(d, p.burnDps, p.source);
     this.explode(p.x, p.y, p.explodeRadius, p.damage * EXPLODE_DAMAGE, p.source);
+    if (!p.child) this.follow(p.next, d.x, d.y, d.id, p.source, Math.atan2(p.vy, p.vx));
     if (p.splitCount > 0 && !p.child) {
       const base = Math.atan2(p.vy, p.vx) + Math.PI / 2;
       const speed = Math.hypot(p.vx, p.vy) * 0.8;
       for (let i = 0; i < p.splitCount; i++) {
         const ang = base + (i * Math.PI * 2) / p.splitCount;
-        this.spawned.push({
+        this.addProjectile({
           ...p,
+          next: [],
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           size: p.size * 0.7,
@@ -498,6 +610,15 @@ export class Game {
     g.globalAlpha = 1;
     g.lineCap = 'butt';
     g.lineJoin = 'miter';
+
+    for (const ring of this.rings) {
+      if (ring.delay > 0) continue;
+      g.strokeStyle = `rgba(180, 140, 255, ${0.9 - (ring.r / ring.maxR) * 0.6})`;
+      g.lineWidth = ring.attack.size * 2;
+      g.beginPath();
+      g.arc(ring.x, ring.y, Math.max(1, ring.r), 0, Math.PI * 2);
+      g.stroke();
+    }
 
     for (const b of this.blasts) {
       g.strokeStyle = `rgba(255, 170, 80, ${b.life / 0.25})`;

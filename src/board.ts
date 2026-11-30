@@ -1,4 +1,5 @@
-import { PART_BY_ID, type PartDef } from './parts';
+import { PART_BY_ID, type Form, type PartDef } from './parts';
+import { FOLLOW_DAMAGE } from './tuning';
 
 export interface Cell {
   r: number;
@@ -6,6 +7,7 @@ export interface Cell {
 }
 
 export interface AttackSpec {
+  form: Form;
   damage: number;
   speed: number;
   count: number;
@@ -16,16 +18,17 @@ export interface AttackSpec {
   burnDps: number;
   pierce: number;
   homing: number;
-  laser: boolean;
 }
 
+// segments[0]은 플레이어에게서 나가고, segments[k+1]은 segments[k]가 맞은 자리에서 발동한다.
 export interface Activation {
   cells: Cell[];
-  attack: AttackSpec;
+  segments: AttackSpec[];
 }
 
 // 공격 형태 파츠가 없으면 기본 투사체를 쏜다. 피해는 입력 파츠의 기본 피해로 덮어쓴다. 수치는 임시값.
 export const BASE_ATTACK: AttackSpec = {
+  form: 'projectile',
   damage: 10,
   speed: 420,
   count: 1,
@@ -36,7 +39,6 @@ export const BASE_ATTACK: AttackSpec = {
   burnDps: 0,
   pierce: 0,
   homing: 0,
-  laser: false,
 };
 
 const NEIGHBORS4: Cell[] = [
@@ -206,8 +208,13 @@ export class Board {
   }
 }
 
-export function combine(effects: PartDef[], boostBonus = 0, baseDamage = BASE_ATTACK.damage): AttackSpec {
-  const a = { ...BASE_ATTACK, damage: baseDamage };
+export function combine(
+  effects: PartDef[],
+  boostBonus = 0,
+  baseDamage = BASE_ATTACK.damage,
+  form: Form = 'projectile',
+): AttackSpec {
+  const a = { ...BASE_ATTACK, damage: baseDamage, form };
   for (const e of effects) {
     const m = e.mod ?? {};
     a.damage *= m.damageMul ?? 1;
@@ -219,25 +226,32 @@ export function combine(effects: PartDef[], boostBonus = 0, baseDamage = BASE_AT
     a.burnDps += m.burnDps ?? 0;
     a.pierce += m.pierce ?? 0;
     a.homing += m.homing ?? 0;
-    a.laser ||= m.laser ?? false;
   }
   a.damage *= 1 + boostBonus;
   return a;
 }
 
-// 입력 파츠 하나가 발동했을 때 와이어를 따라 만들어지는 공격.
+// 형태 파츠가 와이어를 구간으로 나눈다. 성격·명중 파츠는 바로 앞 구간의 형태에 붙는다.
+// 와이어가 형태 파츠로 시작하면 그 형태가 첫 구간이고, 아니면 첫 구간은 기본 투사체다.
+export function segmentsOf(effects: PartDef[]): { form: Form; parts: PartDef[] }[] {
+  const segs: { form: Form; parts: PartDef[] }[] = [{ form: 'projectile', parts: [] }];
+  effects.forEach((e, i) => {
+    if (e.form && i === 0) segs[0].form = e.form;
+    else if (e.form) segs.push({ form: e.form, parts: [] });
+    segs[segs.length - 1].parts.push(e);
+  });
+  return segs;
+}
+
+// 입력 파츠 하나가 발동했을 때 와이어를 따라 만들어지는 공격. 뒤 구간일수록 피해가 줄어든다.
 export function activate(board: Board, input: Cell): Activation | null {
   const part = board.get(input.r, input.c);
   if (part?.kind !== 'input') return null;
-  const effects = board.effectsOn(input);
-  return {
-    cells: [input, ...board.wire(input)],
-    attack: combine(
-      effects.map((e) => e.part),
-      board.boostBonus(input),
-      part.damage,
-    ),
-  };
+  const bonus = board.boostBonus(input);
+  const segments = segmentsOf(board.effectsOn(input).map((e) => e.part)).map((s, i) =>
+    combine(s.parts, bonus, (part.damage ?? BASE_ATTACK.damage) * FOLLOW_DAMAGE ** i, s.form),
+  );
+  return { cells: [input, ...board.wire(input)], segments };
 }
 
 // 최종 쿨타임(초). 이동할 때 입력은 이 값 × 이동속도만큼 움직일 때마다 발동한다.

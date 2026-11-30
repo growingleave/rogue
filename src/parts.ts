@@ -8,10 +8,14 @@ import {
   LASER_TICK_DAMAGE,
   LASER_TIME,
   PLAYER_SPEED,
+  SHOCK_RADIUS,
   SPLIT_DAMAGE,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
+export type Form = 'projectile' | 'laser' | 'shockwave';
+
+const FORM_NAME: Record<Form, string> = { projectile: '투사체', laser: '레이저', shockwave: '충격파' };
 export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage';
 
 export interface EffectMod {
@@ -25,7 +29,6 @@ export interface EffectMod {
   burnDps?: number;
   pierce?: number;
   homing?: number;
-  laser?: boolean;
 }
 
 export interface PartDef {
@@ -43,6 +46,8 @@ export interface PartDef {
   wire?: number;
   // 와이어에서 차지하는 칸 수. 없으면 1.
   weight?: number;
+  // 공격 형태 파츠. 와이어를 구간으로 나눈다.
+  form?: Form;
   mod?: EffectMod;
   boostDamage?: number;
   accelMul?: number;
@@ -186,7 +191,25 @@ export const PARTS: PartDef[] = [
     icon: '레',
     desc: '투사체 대신 잠깐 유지되는 레이저를 쏜다. 레이저 위의 모든 적을 맞힌다. 폭발·화상은 적마다 한 번만 터진다.',
     weight: 2,
-    mod: { laser: true, damageMul: 0.8 },
+    form: 'laser',
+    mod: { damageMul: 0.8 },
+  },
+  {
+    id: 'projectile',
+    name: '투사체',
+    kind: 'effect',
+    icon: '•',
+    form: 'projectile',
+    desc: '공격 형태를 투사체로 정한다. 와이어 처음이 아니면 앞 공격이 맞은 자리에서 투사체가 이어서 나간다.',
+  },
+  {
+    id: 'shockwave',
+    name: '충격파',
+    kind: 'effect',
+    icon: '◌',
+    form: 'shockwave',
+    desc: '공격이 퍼져 나가는 고리가 된다. 고리가 지나가는 적을 모두 한 번씩 맞힌다.',
+    mod: { damageMul: 0.7 },
   },
   {
     id: 'boost',
@@ -229,9 +252,13 @@ export function statLines(p: PartDef): string[] {
   }
   if ((p.weight ?? 1) > 1) out.push(`무게 ${p.weight}: 와이어 ${p.weight}칸을 차지`);
   const m = p.mod ?? {};
-  if (m.laser) {
+  if (p.form) {
+    out.push(`공격 형태: ${FORM_NAME[p.form]}. 와이어 중간에 있으면 앞 공격이 맞은 자리에서 이어서 발동`);
+  }
+  if (p.form === 'laser') {
     out.push(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번에 공격 피해의 ${pct(LASER_TICK_DAMAGE)}`);
   }
+  if (p.form === 'shockwave') out.push(`충격파: 반경 ${SHOCK_RADIUS}px까지 퍼짐`);
   if (m.damageMul !== undefined) out.push(`피해 ×${num(m.damageMul)}`);
   if (m.speedMul !== undefined) out.push(`탄속·레이저 길이 ×${num(m.speedMul)}`);
   if (m.cooldownMul !== undefined) out.push(`쿨타임 ×${num(m.cooldownMul)}`);
