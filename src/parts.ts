@@ -3,21 +3,29 @@ import {
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
-  EXPLODE_DAMAGE,
   LASER_TICKS,
   LASER_TICK_DAMAGE,
   LASER_TIME,
   PLAYER_SPEED,
   SHOCK_RADIUS,
-  SPLIT_DAMAGE,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
 export type Form = 'projectile' | 'laser' | 'shockwave';
+export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage';
+export type RangeShape = 'plus' | 'x' | 'ring' | 'row' | 'col';
 
 const FORM_NAME: Record<Form, string> = { projectile: '투사체', laser: '레이저', shockwave: '충격파' };
-export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage';
 
+export const RANGE_NAME: Record<RangeShape, string> = {
+  plus: '십자 (상하좌우 4칸)',
+  x: '대각선 4칸',
+  ring: '주변 8칸',
+  row: '같은 가로줄 전체',
+  col: '같은 세로줄 전체',
+};
+
+// 효과 파츠의 계수. 피해 계수는 모두 "공격 피해 × 계수"로 계산한다.
 export interface EffectMod {
   damageMul?: number;
   speedMul?: number;
@@ -25,8 +33,10 @@ export interface EffectMod {
   sizeMul?: number;
   extraCount?: number;
   explodeRadius?: number;
+  explodeCoef?: number;
   splitCount?: number;
-  burnDps?: number;
+  splitCoef?: number;
+  burnCoef?: number;
   pierce?: number;
   homing?: number;
 }
@@ -49,8 +59,12 @@ export interface PartDef {
   // 공격 형태 파츠. 와이어를 구간으로 나눈다.
   form?: Form;
   mod?: EffectMod;
+  // 독립 파츠의 범위.
+  range?: RangeShape;
   boostDamage?: number;
   accelMul?: number;
+  // 계수 배율 파츠: 범위 안 파츠의 모든 계수(장점과 단점 모두)에 곱한다.
+  coefScale?: number;
 }
 
 export const PARTS: PartDef[] = [
@@ -144,12 +158,28 @@ export const PARTS: PartDef[] = [
     mod: { sizeMul: 1.8, damageMul: 1.3, speedMul: 0.85 },
   },
   {
+    id: 'power',
+    name: '공격력',
+    kind: 'effect',
+    icon: '공',
+    desc: '와이어에 이으면 그 공격이 강해진다.',
+    mod: { damageMul: 1.3 },
+  },
+  {
+    id: 'overdrive',
+    name: '과출력',
+    kind: 'effect',
+    icon: '과',
+    desc: '공격이 크게 강해지지만 느리게 쏜다.',
+    mod: { damageMul: 1.5, cooldownMul: 1.3 },
+  },
+  {
     id: 'explode',
     name: '폭발',
     kind: 'effect',
     icon: '폭',
     desc: '맞은 곳에서 폭발한다.',
-    mod: { explodeRadius: 55 },
+    mod: { explodeRadius: 55, explodeCoef: 0.5 },
   },
   {
     id: 'split',
@@ -158,7 +188,7 @@ export const PARTS: PartDef[] = [
     icon: '분',
     desc: '맞으면 작은 탄으로 갈라진다. 레이저는 처음 닿은 적에서 갈래로 갈라진다.',
     weight: 2,
-    mod: { splitCount: 3 },
+    mod: { splitCount: 3, splitCoef: 0.5 },
   },
   {
     id: 'burn',
@@ -166,7 +196,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '화',
     desc: '맞은 적이 불탄다.',
-    mod: { burnDps: 6 },
+    mod: { burnCoef: 0.5 },
   },
   {
     id: 'pierce',
@@ -216,23 +246,95 @@ export const PARTS: PartDef[] = [
     name: '강화',
     kind: 'boost',
     icon: '+',
+    range: 'plus',
     boostDamage: 0.3,
-    desc: '와이어에 잇지 않아도 상하좌우로 붙은 입력·효과 파츠의 공격을 강하게 한다.',
+    desc: '와이어에 잇지 않아도 범위 안의 입력·효과 파츠가 만드는 공격을 강하게 한다.',
+  },
+  {
+    id: 'boost-wide',
+    name: '범위 강화',
+    kind: 'boost',
+    icon: '⊕',
+    range: 'ring',
+    boostDamage: 0.15,
+    desc: '강화보다 약하지만 주변 8칸에 영향을 준다.',
   },
   {
     id: 'accel',
     name: '가속',
     kind: 'boost',
     icon: '»',
+    range: 'plus',
     accelMul: 0.75,
-    desc: '와이어에 잇지 않아도 상하좌우로 붙은 입력 파츠를 더 자주 발동시킨다.',
+    desc: '와이어에 잇지 않아도 범위 안의 입력 파츠를 더 자주 발동시킨다.',
+  },
+  {
+    id: 'scale-up',
+    name: '증폭기',
+    kind: 'boost',
+    icon: '×2',
+    range: 'x',
+    coefScale: 2,
+    desc: '범위 안 파츠의 모든 계수를 2배로 만든다. 장점과 단점이 모두 2배가 된다.',
+  },
+  {
+    id: 'scale-flip',
+    name: '반전기',
+    kind: 'boost',
+    icon: '×-1',
+    range: 'plus',
+    coefScale: -1,
+    desc: '범위 안 파츠의 모든 계수를 뒤집는다. 장점은 단점이 되고 단점은 장점이 된다.',
+  },
+  {
+    id: 'scale-half',
+    name: '감쇠기',
+    kind: 'boost',
+    icon: '×½',
+    range: 'ring',
+    coefScale: 0.5,
+    desc: '범위 안 파츠의 모든 계수를 절반으로 만든다. 장점과 단점이 모두 약해진다.',
   },
 ];
 
 export const PART_BY_ID = new Map(PARTS.map((p) => [p.id, p]));
 
+// 계수가 너무 작아지거나 음수가 되면 이 값으로 막는다.
+export const MIN_MUL = 0.1;
+
+const MUL_KEYS = ['damageMul', 'speedMul', 'cooldownMul', 'sizeMul'] as const;
+const ADD_KEYS = [
+  'extraCount',
+  'explodeRadius',
+  'explodeCoef',
+  'splitCount',
+  'splitCoef',
+  'burnCoef',
+  'pierce',
+  'homing',
+] as const;
+
+const scaleMul = (m: number, k: number) => Math.max(MIN_MUL, 1 + k * (m - 1));
+
+// 계수 배율 k를 적용한 파츠. 곱하는 계수는 1에서 벗어난 만큼에, 더하는 계수는 값 자체에 k를 곱한다.
+// 예: 피해 ×1.5, 쿨타임 ×1.3 → k=2면 피해 ×2, 쿨타임 ×1.6 / k=-1이면 피해 ×0.5, 쿨타임 ×0.7.
+export function scalePart(p: PartDef, k: number): PartDef {
+  if (k === 1 || p.coefScale !== undefined || p.kind === 'input') return p;
+  const out: PartDef = { ...p };
+  if (p.mod) {
+    const mod: EffectMod = { ...p.mod };
+    for (const key of MUL_KEYS) if (mod[key] !== undefined) mod[key] = scaleMul(mod[key]!, k);
+    for (const key of ADD_KEYS) if (mod[key] !== undefined) mod[key] = mod[key]! * k;
+    out.mod = mod;
+  }
+  if (p.boostDamage !== undefined) out.boostDamage = p.boostDamage * k;
+  if (p.accelMul !== undefined) out.accelMul = scaleMul(p.accelMul, k);
+  return out;
+}
+
 const num = (v: number) => Number(v.toFixed(2)).toString();
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const signed = (v: number) => (v >= 0 ? `+${num(v)}` : num(v));
 
 export function statLines(p: PartDef): string[] {
   const out: string[] = [];
@@ -251,32 +353,35 @@ export function statLines(p: PartDef): string[] {
     out.push(`와이어 용량 ${p.wire ?? 0}칸`);
   }
   if ((p.weight ?? 1) > 1) out.push(`무게 ${p.weight}: 와이어 ${p.weight}칸을 차지`);
+  if (p.range) out.push(`범위: ${RANGE_NAME[p.range]}`);
   const m = p.mod ?? {};
   if (p.form) {
     out.push(`공격 형태: ${FORM_NAME[p.form]}. 와이어 중간에 있으면 앞 공격이 맞은 자리에서 이어서 발동`);
   }
   if (p.form === 'laser') {
-    out.push(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번에 공격 피해의 ${pct(LASER_TICK_DAMAGE)}`);
+    out.push(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번 피해 = 공격 피해 × ${num(LASER_TICK_DAMAGE)}`);
   }
   if (p.form === 'shockwave') out.push(`충격파: 반경 ${SHOCK_RADIUS}px까지 퍼짐`);
   if (m.damageMul !== undefined) out.push(`피해 ×${num(m.damageMul)}`);
-  if (m.speedMul !== undefined) out.push(`탄속·레이저 길이 ×${num(m.speedMul)}`);
+  if (m.speedMul !== undefined) out.push(`탄속·레이저 길이·충격파 반경 ×${num(m.speedMul)}`);
   if (m.cooldownMul !== undefined) out.push(`쿨타임 ×${num(m.cooldownMul)}`);
   if (m.sizeMul !== undefined) out.push(`탄 크기 ×${num(m.sizeMul)}`);
-  if (m.extraCount !== undefined) out.push(`탄 수 +${m.extraCount}`);
-  if (m.explodeRadius !== undefined) {
-    out.push(`폭발 반경 ${m.explodeRadius}px, 폭발 피해 = 공격 피해의 ${pct(EXPLODE_DAMAGE)}`);
-  }
+  if (m.extraCount !== undefined) out.push(`탄 수 ${signed(m.extraCount)}`);
+  if (m.explodeRadius !== undefined) out.push(`폭발 반경 ${num(m.explodeRadius)}px`);
+  if (m.explodeCoef !== undefined) out.push(`폭발 피해 = 공격 피해 × ${num(m.explodeCoef)}`);
   if (m.splitCount !== undefined) {
-    out.push(`투사체: 작은 탄 ${m.splitCount}개, 조각 피해 ${pct(SPLIT_DAMAGE)}`);
+    out.push(`분열: 작은 탄 ${num(m.splitCount)}개 / 레이저는 ${num(m.splitCount)}갈래`);
+  }
+  if (m.splitCoef !== undefined) {
     out.push(
-      `레이저: ${m.splitCount}갈래, 갈래 길이 ${pct(BRANCH_LENGTH)}, 갈래 피해 ${pct(BRANCH_DAMAGE)}`,
+      `조각 피해 = 공격 피해 × ${num(m.splitCoef)} / 갈래 피해 = 공격 피해 × ${num(BRANCH_DAMAGE)}, 갈래 길이 ${pct(BRANCH_LENGTH)}`,
     );
   }
-  if (m.burnDps !== undefined) out.push(`화상 초당 ${num(m.burnDps)} 피해, ${BURN_TIME}초`);
-  if (m.pierce !== undefined) out.push(`적 ${m.pierce}명 더 관통`);
+  if (m.burnCoef !== undefined) out.push(`화상: 초당 공격 피해 × ${num(m.burnCoef)}, ${BURN_TIME}초`);
+  if (m.pierce !== undefined) out.push(`관통 ${signed(m.pierce)}명`);
   if (m.homing !== undefined) out.push(`유도 세기 ${num(m.homing)} (초당 회전 각도, 라디안)`);
-  if (p.boostDamage !== undefined) out.push(`붙은 파츠의 공격 피해 +${pct(p.boostDamage)}`);
-  if (p.accelMul !== undefined) out.push(`붙은 입력 파츠 쿨타임 ×${num(p.accelMul)}`);
+  if (p.boostDamage !== undefined) out.push(`범위 안 파츠의 공격 피해 ${p.boostDamage >= 0 ? '+' : ''}${pct(p.boostDamage)}`);
+  if (p.accelMul !== undefined) out.push(`범위 안 입력 파츠 쿨타임 ×${num(p.accelMul)}`);
+  if (p.coefScale !== undefined) out.push(`범위 안 파츠의 모든 계수 ×${num(p.coefScale)}`);
   return out;
 }

@@ -1,9 +1,71 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_ATTACK, Board, activate, intervalOf } from './board';
-import { PART_BY_ID, statLines } from './parts';
+import { PART_BY_ID, scalePart, statLines } from './parts';
 import { PLAYER_SPEED } from './tuning';
 
 const at = (r: number, c: number) => ({ r, c });
+
+describe('ranges', () => {
+  it('builds each shape and drops cells off the board', () => {
+    const b = new Board();
+    expect(b.rangeCells(at(0, 0), 'plus')).toEqual([at(1, 0), at(0, 1)]);
+    expect(b.rangeCells(at(1, 1), 'x')).toEqual([at(0, 0), at(0, 2), at(2, 0), at(2, 2)]);
+    expect(b.rangeCells(at(1, 1), 'ring')).toHaveLength(8);
+    expect(b.rangeCells(at(2, 1), 'row')).toEqual([at(2, 0), at(2, 2), at(2, 3)]);
+    expect(b.rangeCells(at(2, 1), 'col')).toEqual([at(0, 1), at(1, 1), at(3, 1)]);
+  });
+
+  it('lets a wide boost reach diagonal parts that a plus boost cannot', () => {
+    const b = new Board();
+    b.set(1, 1, 'in-timer');
+    b.set(0, 0, 'boost');
+    expect(activate(b, at(1, 1))!.segments[0].damage).toBeCloseTo(10);
+    b.set(0, 0, 'boost-wide');
+    expect(activate(b, at(1, 1))!.segments[0].damage).toBeCloseTo(11.5);
+  });
+});
+
+describe('coefficient scaling', () => {
+  it('doubles, flips, and halves both upsides and downsides', () => {
+    const od = PART_BY_ID.get('overdrive')!;
+    expect(scalePart(od, 2).mod).toEqual({ damageMul: 2, cooldownMul: 1.6 });
+    const flipped = scalePart(od, -1).mod!;
+    expect(flipped.damageMul).toBeCloseTo(0.5);
+    expect(flipped.cooldownMul).toBeCloseTo(0.7);
+    expect(scalePart(od, 0.5).mod).toEqual({ damageMul: 1.25, cooldownMul: 1.15 });
+  });
+
+  it('scales additive coefficients and never drops multipliers below the floor', () => {
+    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 1 });
+    expect(scalePart(PART_BY_ID.get('sniper')!, -1).mod!.damageMul).toBeCloseTo(0.1);
+    expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
+  });
+
+  it('applies scaler parts on the board to effects in their range', () => {
+    const b = new Board();
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'overdrive');
+    b.setWire(at(0, 0), [at(0, 1)]);
+    b.set(1, 0, 'scale-up');
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(20);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.6);
+    b.set(1, 0, null);
+    b.set(1, 1, 'scale-flip');
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(5);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(0.7);
+  });
+
+  it('turns a flipped shotgun into a single, stronger shot', () => {
+    const b = new Board();
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'shotgun');
+    b.set(1, 1, 'scale-flip');
+    b.setWire(at(0, 0), [at(0, 1)]);
+    const a = activate(b, at(0, 0))!.segments[0];
+    expect(a.count).toBe(1);
+    expect(a.damage).toBeCloseTo(14);
+  });
+});
 
 describe('wires', () => {
   it('connects only orthogonally adjacent cells, starting next to the input', () => {
@@ -125,7 +187,7 @@ describe('statLines', () => {
   });
 
   it('lists every modifier of an effect', () => {
-    expect(statLines(PART_BY_ID.get('sniper')!)).toEqual(['피해 ×2.2', '탄속·레이저 길이 ×1.6', '쿨타임 ×1.5']);
+    expect(statLines(PART_BY_ID.get('sniper')!)).toEqual(['피해 ×2.2', '탄속·레이저 길이·충격파 반경 ×1.6', '쿨타임 ×1.5']);
   });
 });
 
@@ -153,7 +215,7 @@ describe('activate', () => {
     expect(a.segments[0].count).toBe(3);
     expect(a.segments[0].pierce).toBe(2);
     expect(a.segments[0].explodeRadius).toBe(0);
-    expect(a.segments[0].burnDps).toBe(0);
+    expect(a.segments[0].burnCoef).toBe(0);
     expect(a.segments[0].damage).toBeCloseTo(10 * 0.6);
   });
 
@@ -166,7 +228,7 @@ describe('activate', () => {
     const [laser, ...rest] = activate(b, at(0, 0))!.segments;
     expect(rest).toHaveLength(0);
     expect(laser.form).toBe('laser');
-    expect(laser.burnDps).toBe(6);
+    expect(laser.burnCoef).toBe(0.5);
     expect(laser.damage).toBeCloseTo(8);
   });
 
@@ -180,10 +242,10 @@ describe('activate', () => {
     const [first, second] = activate(b, at(0, 0))!.segments;
     expect(first.form).toBe('projectile');
     expect(first.count).toBe(3);
-    expect(first.burnDps).toBe(0);
+    expect(first.burnCoef).toBe(0);
     expect(second.form).toBe('shockwave');
     expect(second.count).toBe(1);
-    expect(second.burnDps).toBe(6);
+    expect(second.burnCoef).toBe(0.5);
     expect(second.damage).toBeCloseTo(10 * 0.7 * 0.5);
   });
 

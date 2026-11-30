@@ -4,8 +4,6 @@ export const PLAYER_SPEED = 220;
 export const MAX_PROJECTILES = 200;
 
 export const BURN_TIME = 2;
-export const EXPLODE_DAMAGE = 0.5;
-export const SPLIT_DAMAGE = 0.5;
 
 export const LASER_LENGTH = 520;
 export const LASER_TIME = 0.35;

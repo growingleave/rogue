@@ -5,7 +5,6 @@ import {
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
-  EXPLODE_DAMAGE,
   LASER_LENGTH,
   LASER_TICKS,
   LASER_TICK_DAMAGE,
@@ -14,7 +13,6 @@ import {
   PLAYER_SPEED,
   SHOCK_RADIUS,
   SHOCK_TIME,
-  SPLIT_DAMAGE,
 } from './tuning';
 
 const PLAYER_RADIUS = 12;
@@ -48,7 +46,9 @@ interface Projectile {
   damage: number;
   life: number;
   explodeRadius: number;
+  explodeCoef: number;
   splitCount: number;
+  splitCoef: number;
   burnDps: number;
   pierce: number;
   homing: number;
@@ -286,8 +286,10 @@ export class Game {
         damage: a.damage,
         life: a.lifetime,
         explodeRadius: a.explodeRadius,
+        explodeCoef: a.explodeCoef,
         splitCount: a.splitCount,
-        burnDps: a.burnDps,
+        splitCoef: a.splitCoef,
+        burnDps: a.damage * a.burnCoef,
         pierce: a.pierce,
         homing: a.homing,
         hit: skip >= 0 ? [skip] : [],
@@ -362,8 +364,10 @@ export class Game {
             damage: a.damage,
             life: 0,
             explodeRadius: a.explodeRadius,
+            explodeCoef: a.explodeCoef,
             splitCount: a.splitCount,
-            burnDps: a.burnDps,
+            splitCoef: a.splitCoef,
+            burnDps: a.damage * a.burnCoef,
             pierce: 0,
             homing: 0,
             hit: [],
@@ -420,8 +424,8 @@ export class Game {
     this.damage(d, a.damage * LASER_TICK_DAMAGE * mul, '#e8f4ff', b.source);
     if (b.effectsDone.has(d.id)) return;
     b.effectsDone.add(d.id);
-    this.burn(d, a.burnDps, b.source);
-    this.explode(d.x, d.y, a.explodeRadius, a.damage * mul * EXPLODE_DAMAGE, b.source);
+    this.burn(d, a.damage * mul * a.burnCoef, b.source);
+    this.explode(d.x, d.y, a.explodeRadius, a.damage * mul * a.explodeCoef, b.source);
     const [ox, oy] = b.origin ?? [this.player.x, this.player.y];
     this.follow(b.next, d.x, d.y, d.id, b.source, Math.atan2(d.y - oy, d.x - ox));
   }
@@ -494,7 +498,7 @@ export class Game {
     this.countHit(p.source);
     this.damage(d, p.damage, '#e8f4ff', p.source);
     this.burn(d, p.burnDps, p.source);
-    this.explode(p.x, p.y, p.explodeRadius, p.damage * EXPLODE_DAMAGE, p.source);
+    this.explode(p.x, p.y, p.explodeRadius, p.damage * p.explodeCoef, p.source);
     if (!p.child) this.follow(p.next, d.x, d.y, d.id, p.source, Math.atan2(p.vy, p.vx));
     if (p.splitCount > 0 && !p.child) {
       const base = Math.atan2(p.vy, p.vx) + Math.PI / 2;
@@ -507,7 +511,8 @@ export class Game {
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           size: p.size * 0.7,
-          damage: p.damage * SPLIT_DAMAGE,
+          damage: p.damage * p.splitCoef,
+          burnDps: p.burnDps * p.splitCoef,
           life: 0.6,
           explodeRadius: p.explodeRadius * 0.6,
           splitCount: 0,

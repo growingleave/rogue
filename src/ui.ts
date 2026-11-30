@@ -11,8 +11,14 @@ const FORM_LABEL: Record<Form, string> = { projectile: '투사체', laser: '레�
 const KIND_NAME: Record<PartDef['kind'], string> = {
   input: '입력 파츠',
   effect: '효과 파츠',
-  boost: '강화 파츠',
+  boost: '독립 파츠',
 };
+
+const TABS: { kind: PartDef['kind']; label: string }[] = [
+  { kind: 'input', label: '입력' },
+  { kind: 'effect', label: '효과' },
+  { kind: 'boost', label: '독립' },
+];
 
 type At = [number, number];
 
@@ -80,6 +86,25 @@ const PRESETS: Preset[] = [
     wires: [[[1, 0], [[1, 1], [1, 2], [1, 3], [2, 3]]]],
   },
   {
+    name: '증폭 과출력',
+    parts: [
+      [1, 0, 'in-timer'],
+      [1, 1, 'overdrive'],
+      [0, 0, 'scale-up'],
+      [2, 2, 'boost-wide'],
+    ],
+    wires: [[[1, 0], [[1, 1]]]],
+  },
+  {
+    name: '반전 산탄',
+    parts: [
+      [1, 0, 'in-timer'],
+      [1, 1, 'shotgun'],
+      [2, 1, 'scale-flip'],
+    ],
+    wires: [[[1, 0], [[1, 1]]]],
+  },
+  {
     name: '누적 연계',
     parts: [
       [0, 0, 'in-timer'],
@@ -135,8 +160,13 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   let wireFrom: Cell | null = null;
   let picked: Cell | null = null;
   let drag: Drag | null = null;
+  // 범위 미리보기용: 마우스가 올라간 칸, 방금 파츠를 놓은 칸.
+  let hover: Cell | null = null;
+  let placedAt: Cell | null = null;
+  let tab: PartDef['kind'] = 'input';
   const cellEls: HTMLDivElement[][] = [];
   const tiles = new Map<string, HTMLButtonElement>();
+  const tabButtons = new Map<PartDef['kind'], HTMLButtonElement>();
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.classList.add('wires');
@@ -171,11 +201,26 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
       wiring = false;
       wireFrom = null;
       picked = null;
+      placedAt = null;
       refresh();
     });
     roots.palette.appendChild(tile);
     tiles.set(part.id, tile);
   }
+
+  const tabBar = document.createElement('div');
+  tabBar.className = 'tabs';
+  for (const t of TABS) {
+    const btn = document.createElement('button');
+    btn.textContent = `${t.label} ${PARTS.filter((p) => p.kind === t.kind).length}`;
+    btn.addEventListener('click', () => {
+      tab = t.kind;
+      refresh();
+    });
+    tabBar.appendChild(btn);
+    tabButtons.set(t.kind, btn);
+  }
+  roots.palette.before(tabBar);
 
   roots.presets.append(new Option('준비된 배치 불러오기', ''));
   PRESETS.forEach((p, i) => roots.presets.append(new Option(p.name, String(i))));
@@ -211,7 +256,14 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   });
 
   grid.addEventListener('pointermove', (e) => {
-    if (drag?.pointerId !== e.pointerId || drag.mode === 'tap') return;
+    if (!drag) {
+      if (e.pointerType === 'mouse') {
+        hover = cellAt(e);
+        paintRange();
+      }
+      return;
+    }
+    if (drag.pointerId !== e.pointerId || drag.mode === 'tap') return;
     const cell = cellAt(e);
     if (!cell || same(cell, drag.last)) return;
     if (drag.mode === 'wire') extendWire(drag, cell);
@@ -238,6 +290,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     if (drag?.pointerId !== e.pointerId) return;
     drag = null;
     clearDrop();
+    paintRange();
+  });
+
+  grid.addEventListener('pointerleave', () => {
+    hover = null;
+    paintRange();
   });
 
   game.onActivate = (cells) => {
@@ -301,6 +359,32 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     if (d.dragged) {
       cellEls[cell.r][cell.c].classList.add(board.get(cell.r, cell.c) ? 'drop-bad' : 'drop');
     }
+    paintRange();
+  }
+
+  // 독립 파츠의 범위를 반투명 하늘색으로 보여준다: 옮기는 중, 골라둔 판의 파츠, 놓으려는 파츠(마우스 위치나 방금 놓은 칸).
+  function paintRange(): void {
+    let part: PartDef | null = null;
+    let at: Cell | null = null;
+    if (drag?.mode === 'move' && drag.dragged) {
+      part = board.get(drag.start.r, drag.start.c);
+      at = drag.last;
+    } else if (picked) {
+      part = board.get(picked.r, picked.c);
+      at = picked;
+    } else if (selected) {
+      part = PART_BY_ID.get(selected) ?? null;
+      at = hover ?? placedAt;
+    }
+    const cells = part?.range && at ? board.rangeCells(at, part.range) : [];
+    for (let r = 0; r < board.rows; r++) {
+      for (let c = 0; c < board.cols; c++) {
+        cellEls[r][c].classList.toggle(
+          'in-range',
+          cells.some((p) => p.r === r && p.c === c),
+        );
+      }
+    }
   }
 
   function clearDrop(): void {
@@ -312,6 +396,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     const part = board.get(cell.r, cell.c);
     if (selected) {
       board.set(cell.r, cell.c, selected);
+      placedAt = cell;
     } else if (picked && same(picked, cell)) {
       picked = null;
     } else if (picked && !part) {
@@ -381,11 +466,16 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         }
       }
     }
-    for (const [id, tile] of tiles) tile.classList.toggle('selected', id === selected);
+    for (const [id, tile] of tiles) {
+      tile.classList.toggle('selected', id === selected);
+      tile.hidden = PART_BY_ID.get(id)!.kind !== tab;
+    }
+    for (const [kind, btn] of tabButtons) btn.classList.toggle('active', kind === tab);
     roots.wire.textContent = wiring ? '배선 완료' : '배선';
     roots.wire.classList.toggle('active', wiring);
     roots.board.classList.toggle('wiring', wiring);
     drawWires();
+    paintRange();
     showInfo();
   }
 
@@ -400,8 +490,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
       );
     }
     if (picked) {
-      const part = board.get(picked.r, picked.c)!;
+      const part = board.effective(picked.r, picked.c)!;
+      const scale = board.scaleAt(picked);
       const extra = part.kind === 'input' ? inputSummary(picked) : [];
+      if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
+        extra.unshift(`계수 배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
+      }
       const hint =
         part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'

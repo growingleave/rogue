@@ -1,4 +1,4 @@
-import { PART_BY_ID, type Form, type PartDef } from './parts';
+import { MIN_MUL, PART_BY_ID, scalePart, type Form, type PartDef, type RangeShape } from './parts';
 import { FOLLOW_DAMAGE } from './tuning';
 
 export interface Cell {
@@ -14,8 +14,10 @@ export interface AttackSpec {
   size: number;
   lifetime: number;
   explodeRadius: number;
+  explodeCoef: number;
   splitCount: number;
-  burnDps: number;
+  splitCoef: number;
+  burnCoef: number;
   pierce: number;
   homing: number;
 }
@@ -35,18 +37,38 @@ export const BASE_ATTACK: AttackSpec = {
   size: 5,
   lifetime: 1.6,
   explodeRadius: 0,
+  explodeCoef: 0,
   splitCount: 0,
-  burnDps: 0,
+  splitCoef: 0,
+  burnCoef: 0,
   pierce: 0,
   homing: 0,
 };
 
-const NEIGHBORS4: Cell[] = [
-  { r: -1, c: 0 },
-  { r: 1, c: 0 },
-  { r: 0, c: -1 },
-  { r: 0, c: 1 },
-];
+const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
+  plus: [
+    { r: -1, c: 0 },
+    { r: 1, c: 0 },
+    { r: 0, c: -1 },
+    { r: 0, c: 1 },
+  ],
+  x: [
+    { r: -1, c: -1 },
+    { r: -1, c: 1 },
+    { r: 1, c: -1 },
+    { r: 1, c: 1 },
+  ],
+  ring: [
+    { r: -1, c: -1 },
+    { r: -1, c: 0 },
+    { r: -1, c: 1 },
+    { r: 0, c: -1 },
+    { r: 0, c: 1 },
+    { r: 1, c: -1 },
+    { r: 1, c: 0 },
+    { r: 1, c: 1 },
+  ],
+};
 
 export const cellKey = (p: Cell) => `${p.r},${p.c}`;
 const sameCell = (a: Cell, b: Cell) => a.r === b.r && a.c === b.c;
@@ -181,30 +203,58 @@ export class Board {
     }
   }
 
-  private adjacentParts(cells: Cell[]): PartDef[] {
-    const seen = new Set<string>();
-    const out: PartDef[] = [];
-    for (const cell of cells) {
-      for (const d of NEIGHBORS4) {
-        const p = { r: cell.r + d.r, c: cell.c + d.c };
-        const part = this.get(p.r, p.c);
-        if (!part || seen.has(cellKey(p))) continue;
-        seen.add(cellKey(p));
-        out.push(part);
-      }
+  rangeCells(cell: Cell, shape: RangeShape): Cell[] {
+    if (shape === 'row') {
+      return Array.from({ length: this.cols }, (_, c) => ({ r: cell.r, c })).filter((p) => p.c !== cell.c);
     }
-    return out;
+    if (shape === 'col') {
+      return Array.from({ length: this.rows }, (_, r) => ({ r, c: cell.c })).filter((p) => p.r !== cell.r);
+    }
+    return RANGE_OFFSETS[shape]
+      .map((d) => ({ r: cell.r + d.r, c: cell.c + d.c }))
+      .filter((p) => this.inBounds(p.r, p.c));
+  }
+
+  // 범위 안에 이 칸을 둔 계수 배율 파츠들의 곱.
+  scaleAt(cell: Cell): number {
+    let k = 1;
+    for (const { r, c, part } of this.entries()) {
+      if (part.coefScale === undefined || !part.range) continue;
+      if (this.rangeCells({ r, c }, part.range).some((p) => sameCell(p, cell))) k *= part.coefScale;
+    }
+    return k;
+  }
+
+  // 계수 배율까지 적용된 파츠.
+  effective(r: number, c: number): PartDef | null {
+    const part = this.get(r, c);
+    return part ? scalePart(part, this.scaleAt({ r, c })) : null;
   }
 
   effectsOn(input: Cell): { cell: Cell; part: PartDef }[] {
     return this.wire(input)
-      .map((cell) => ({ cell, part: this.get(cell.r, cell.c) }))
+      .map((cell) => ({ cell, part: this.effective(cell.r, cell.c) }))
       .filter((e): e is { cell: Cell; part: PartDef } => e.part?.kind === 'effect');
+  }
+
+  // 독립 파츠 중 범위 안에 입력 파츠나 그 와이어의 효과 파츠가 있는 것들.
+  private boostsFor(cells: Cell[]): PartDef[] {
+    const out: PartDef[] = [];
+    for (const { r, c, part } of this.entries()) {
+      if (part.kind !== 'boost' || !part.range) continue;
+      const range = this.rangeCells({ r, c }, part.range);
+      if (cells.some((cell) => range.some((p) => sameCell(p, cell)))) out.push(this.effective(r, c)!);
+    }
+    return out;
   }
 
   boostBonus(input: Cell): number {
     const cells = [input, ...this.effectsOn(input).map((e) => e.cell)];
-    return this.adjacentParts(cells).reduce((s, p) => s + (p.boostDamage ?? 0), 0);
+    return this.boostsFor(cells).reduce((s, p) => s + (p.boostDamage ?? 0), 0);
+  }
+
+  accelFor(input: Cell): number {
+    return this.boostsFor([input]).reduce((m, p) => m * (p.accelMul ?? 1), 1);
   }
 }
 
@@ -222,12 +272,21 @@ export function combine(
     a.size *= m.sizeMul ?? 1;
     a.count += m.extraCount ?? 0;
     a.explodeRadius += m.explodeRadius ?? 0;
+    a.explodeCoef += m.explodeCoef ?? 0;
     a.splitCount += m.splitCount ?? 0;
-    a.burnDps += m.burnDps ?? 0;
+    a.splitCoef += m.splitCoef ?? 0;
+    a.burnCoef += m.burnCoef ?? 0;
     a.pierce += m.pierce ?? 0;
     a.homing += m.homing ?? 0;
   }
-  a.damage *= 1 + boostBonus;
+  a.damage *= Math.max(MIN_MUL, 1 + boostBonus);
+  // 반전기 같은 음수 배율로 생길 수 있는 값을 정리한다.
+  a.count = Math.max(1, Math.round(a.count));
+  a.splitCount = Math.max(0, Math.round(a.splitCount));
+  a.pierce = Math.max(0, Math.round(a.pierce));
+  for (const key of ['explodeRadius', 'explodeCoef', 'splitCoef', 'burnCoef', 'homing'] as const) {
+    a[key] = Math.max(0, a[key]);
+  }
   return a;
 }
 
@@ -258,10 +317,7 @@ export function activate(board: Board, input: Cell): Activation | null {
 export function intervalOf(board: Board, input: Cell): number {
   const part = board.get(input.r, input.c);
   if (part?.kind !== 'input') return Infinity;
-  let mul = 1;
+  let mul = board.accelFor(input);
   for (const { part: e } of board.effectsOn(input)) mul *= e.mod?.cooldownMul ?? 1;
-  for (const d of NEIGHBORS4) {
-    mul *= board.get(input.r + d.r, input.c + d.c)?.accelMul ?? 1;
-  }
   return (part.cooldown ?? 1) * mul;
 }

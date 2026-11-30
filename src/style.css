@@ -275,10 +275,43 @@ select {
   color: var(--muted);
 }
 
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tabs button {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.tabs button.active {
+  background: rgba(79, 227, 255, 0.18);
+  color: var(--text);
+  font-weight: 700;
+}
+
 .palette {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 5px;
+}
+
+.tile[hidden] {
+  display: none;
+}
+
+.cell.in-range::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(135, 206, 250, 0.32);
+  box-shadow: inset 0 0 0 2px rgba(135, 206, 250, 0.7);
+  pointer-events: none;
 }
 
 .wt {
@@ -332,11 +365,6 @@ select {
   white-space: nowrap;
 }
 
-@media (max-width: 380px) {
-  .palette {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
 
 .tile.selected {
   outline: 2px solid var(--cyan);
