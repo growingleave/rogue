@@ -299,7 +299,7 @@ export const PARTS: PartDef[] = [
 
 export const PART_BY_ID = new Map(PARTS.map((p) => [p.id, p]));
 
-// 계수가 너무 작아지거나 음수가 되면 이 값으로 막는다.
+// 곱하는 계수의 하한. 거듭제곱 방식에서는 거의 닿지 않는 안전장치다.
 export const MIN_MUL = 0.1;
 
 const MUL_KEYS = ['damageMul', 'speedMul', 'cooldownMul', 'sizeMul'] as const;
@@ -314,10 +314,11 @@ const ADD_KEYS = [
   'homing',
 ] as const;
 
-const scaleMul = (m: number, k: number) => Math.max(MIN_MUL, 1 + k * (m - 1));
+const scaleMul = (m: number, k: number) => Math.max(MIN_MUL, m ** k);
 
-// 계수 배율 k를 적용한 파츠. 곱하는 계수는 1에서 벗어난 만큼에, 더하는 계수는 값 자체에 k를 곱한다.
-// 예: 피해 ×1.5, 쿨타임 ×1.3 → k=2면 피해 ×2, 쿨타임 ×1.6 / k=-1이면 피해 ×0.5, 쿨타임 ×0.7.
+// 계수 배율 k를 적용한 파츠. 곱하는 계수는 k번 곱하고(거듭제곱), 더하는 계수는 값 자체에 k를 곱한다.
+// 예: 피해 ×1.5, 쿨타임 ×1.3 → k=2면 피해 ×2.25, 쿨타임 ×1.69 / k=-1이면 역수라 피해 ×0.67, 쿨타임 ×0.77.
+// 강화의 피해 +30%는 피해 ×1.3으로 보고 같은 방식으로 바꾼다.
 export function scalePart(p: PartDef, k: number): PartDef {
   if (k === 1 || p.coefScale !== undefined || p.kind === 'input') return p;
   const out: PartDef = { ...p };
@@ -327,7 +328,7 @@ export function scalePart(p: PartDef, k: number): PartDef {
     for (const key of ADD_KEYS) if (mod[key] !== undefined) mod[key] = mod[key]! * k;
     out.mod = mod;
   }
-  if (p.boostDamage !== undefined) out.boostDamage = p.boostDamage * k;
+  if (p.boostDamage !== undefined) out.boostDamage = scaleMul(1 + p.boostDamage, k) - 1;
   if (p.accelMul !== undefined) out.accelMul = scaleMul(p.accelMul, k);
   return out;
 }

@@ -28,17 +28,30 @@ describe('ranges', () => {
 describe('coefficient scaling', () => {
   it('doubles, flips, and halves both upsides and downsides', () => {
     const od = PART_BY_ID.get('overdrive')!;
-    expect(scalePart(od, 2).mod).toEqual({ damageMul: 2, cooldownMul: 1.6 });
+    const doubled = scalePart(od, 2).mod!;
+    expect(doubled.damageMul).toBeCloseTo(2.25);
+    expect(doubled.cooldownMul).toBeCloseTo(1.69);
     const flipped = scalePart(od, -1).mod!;
-    expect(flipped.damageMul).toBeCloseTo(0.5);
-    expect(flipped.cooldownMul).toBeCloseTo(0.7);
-    expect(scalePart(od, 0.5).mod).toEqual({ damageMul: 1.25, cooldownMul: 1.15 });
+    expect(flipped.damageMul).toBeCloseTo(1 / 1.5);
+    expect(flipped.cooldownMul).toBeCloseTo(1 / 1.3);
+    const halved = scalePart(od, 0.5).mod!;
+    expect(halved.damageMul).toBeCloseTo(Math.sqrt(1.5));
+    expect(halved.cooldownMul).toBeCloseTo(Math.sqrt(1.3));
   });
 
-  it('scales additive coefficients and never drops multipliers below the floor', () => {
+  it('makes a flip exactly undo the original multipliers', () => {
+    const sniper = PART_BY_ID.get('sniper')!;
+    const m = sniper.mod!;
+    const f = scalePart(sniper, -1).mod!;
+    expect(m.damageMul! * f.damageMul!).toBeCloseTo(1);
+    expect(m.cooldownMul! * f.cooldownMul!).toBeCloseTo(1);
+    expect(f.damageMul).toBeGreaterThan(0.4);
+  });
+
+  it('scales additive coefficients linearly and boosts as a damage multiplier', () => {
     expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 1 });
-    expect(scalePart(PART_BY_ID.get('sniper')!, -1).mod!.damageMul).toBeCloseTo(0.1);
-    expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
+    expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.69);
+    expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(1 / 1.3 - 1);
   });
 
   it('applies scaler parts on the board to effects in their range', () => {
@@ -47,12 +60,12 @@ describe('coefficient scaling', () => {
     b.set(0, 1, 'overdrive');
     b.setWire(at(0, 0), [at(0, 1)]);
     b.set(1, 0, 'scale-up');
-    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(20);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.6);
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(22.5);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.69);
     b.set(1, 0, null);
     b.set(1, 1, 'scale-flip');
-    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(5);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(0.7);
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(10 / 1.5);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.3);
   });
 
   it('turns a flipped shotgun into a single, stronger shot', () => {
@@ -63,7 +76,7 @@ describe('coefficient scaling', () => {
     b.setWire(at(0, 0), [at(0, 1)]);
     const a = activate(b, at(0, 0))!.segments[0];
     expect(a.count).toBe(1);
-    expect(a.damage).toBeCloseTo(14);
+    expect(a.damage).toBeCloseTo(10 / 0.6);
   });
 });
 
