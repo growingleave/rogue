@@ -1,6 +1,6 @@
 import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
-import { PARTS, PART_BY_ID, statLines, type Form, type PartDef } from './parts';
+import { PARTS, PART_BY_ID, statLines, type Form, type PartDef, type StatLine } from './parts';
 import { PLAYER_SPEED } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -492,9 +492,14 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     if (picked) {
       const part = board.effective(picked.r, picked.c)!;
       const scale = board.scaleAt(picked);
+      const order = board.effectIndex(picked);
       const extra = part.kind === 'input' ? inputSummary(picked) : [];
+      if (order > 0) {
+        const strength = Math.round(board.signalAt(picked) * 100);
+        extra.unshift(`신호 세기 ${strength}%: 와이어의 ${order + 1}번째 효과 파츠 (위 수치에 이미 반영됨)`);
+      }
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
-        extra.unshift(`계수 배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
+        extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
       }
       const hint =
         part.kind === 'input'
@@ -536,9 +541,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
     const list = document.createElement('ul');
-    for (const line of [...statLines(part), ...extra]) {
+    const notes: StatLine[] = extra.map((text) => ({ text, tone: 'plain' }));
+    for (const line of [...statLines(part), ...notes]) {
       const li = document.createElement('li');
-      li.textContent = line;
+      li.textContent = line.text;
+      if (line.tone !== 'plain') li.className = `stat-${line.tone}`;
       list.appendChild(li);
     }
     const desc = document.createElement('p');

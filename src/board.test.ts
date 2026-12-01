@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_ATTACK, Board, activate, intervalOf } from './board';
-import { PART_BY_ID, scalePart, statLines } from './parts';
-import { PLAYER_SPEED } from './tuning';
+import { MIN_MUL, PART_BY_ID, scalePart, statLines } from './parts';
+import { PLAYER_SPEED, SIGNAL_DECAY } from './tuning';
 
 const at = (r: number, c: number) => ({ r, c });
+const texts = (id: string) => statLines(PART_BY_ID.get(id)!).map((l) => l.text);
 
 describe('ranges', () => {
   it('builds each shape and drops cells off the board', () => {
@@ -26,32 +27,34 @@ describe('ranges', () => {
 });
 
 describe('coefficient scaling', () => {
-  it('doubles, flips, and halves both upsides and downsides', () => {
+  it('multiplies every shown change: +50% becomes +100% when doubled', () => {
     const od = PART_BY_ID.get('overdrive')!;
     const doubled = scalePart(od, 2).mod!;
-    expect(doubled.damageMul).toBeCloseTo(2.25);
-    expect(doubled.cooldownMul).toBeCloseTo(1.69);
+    expect(doubled.damageMul).toBeCloseTo(2);
+    expect(doubled.cooldownMul).toBeCloseTo(1.6);
     const flipped = scalePart(od, -1).mod!;
-    expect(flipped.damageMul).toBeCloseTo(1 / 1.5);
-    expect(flipped.cooldownMul).toBeCloseTo(1 / 1.3);
+    expect(flipped.damageMul).toBeCloseTo(0.5);
+    expect(flipped.cooldownMul).toBeCloseTo(0.7);
     const halved = scalePart(od, 0.5).mod!;
-    expect(halved.damageMul).toBeCloseTo(Math.sqrt(1.5));
-    expect(halved.cooldownMul).toBeCloseTo(Math.sqrt(1.3));
+    expect(halved.damageMul).toBeCloseTo(1.25);
+    expect(halved.cooldownMul).toBeCloseTo(1.15);
   });
 
-  it('makes a flip exactly undo the original multipliers', () => {
-    const sniper = PART_BY_ID.get('sniper')!;
-    const m = sniper.mod!;
-    const f = scalePart(sniper, -1).mod!;
-    expect(m.damageMul! * f.damageMul!).toBeCloseTo(1);
-    expect(m.cooldownMul! * f.cooldownMul!).toBeCloseTo(1);
-    expect(f.damageMul).toBeGreaterThan(0.4);
+  it('keeps an upside an upside when doubled, down to the minimum multiplier', () => {
+    const rapid = PART_BY_ID.get('rapid')!;
+    const doubled = scalePart(rapid, 2).mod!;
+    expect(doubled.cooldownMul).toBeCloseTo(MIN_MUL);
+    expect(doubled.damageMul).toBeCloseTo(0.6);
+    const flipped = scalePart(rapid, -1).mod!;
+    expect(flipped.cooldownMul).toBeCloseTo(1.45);
+    expect(flipped.damageMul).toBeCloseTo(1.2);
   });
 
-  it('scales additive coefficients linearly and boosts as a damage multiplier', () => {
+  it('scales additive coefficients and boost bonuses linearly', () => {
     expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 1 });
-    expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.69);
-    expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(1 / 1.3 - 1);
+    expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.6);
+    expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
+    expect(scalePart(PART_BY_ID.get('accel')!, 2).accelMul).toBeCloseTo(0.5);
   });
 
   it('applies scaler parts on the board to effects in their range', () => {
@@ -60,12 +63,12 @@ describe('coefficient scaling', () => {
     b.set(0, 1, 'overdrive');
     b.setWire(at(0, 0), [at(0, 1)]);
     b.set(1, 0, 'scale-up');
-    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(22.5);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.69);
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(20);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.6);
     b.set(1, 0, null);
     b.set(1, 1, 'scale-flip');
-    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(10 / 1.5);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.3);
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(5);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(0.7);
   });
 
   it('turns a flipped shotgun into a single, stronger shot', () => {
@@ -76,7 +79,37 @@ describe('coefficient scaling', () => {
     b.setWire(at(0, 0), [at(0, 1)]);
     const a = activate(b, at(0, 0))!.segments[0];
     expect(a.count).toBe(1);
-    expect(a.damage).toBeCloseTo(10 / 0.6);
+    expect(a.damage).toBeCloseTo(14);
+  });
+});
+
+describe('signal decay', () => {
+  it('weakens each later effect part on the wire by the decay rate', () => {
+    const b = new Board(1, 8);
+    b.set(0, 0, 'in-timer');
+    for (let c = 1; c <= 4; c++) b.set(0, c, 'power');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)]);
+    const expected = [0, 1, 2, 3].reduce((m, i) => m * (1 + 0.3 * SIGNAL_DECAY ** i), 10);
+    expect(activate(b, at(0, 0))!.segments[0].damage).toBeCloseTo(expected);
+    expect(b.signalAt(at(0, 3))).toBeCloseTo(SIGNAL_DECAY ** 2);
+  });
+
+  it('counts only effect parts, so empty cells on the wire do not weaken the signal', () => {
+    const b = new Board(1, 8);
+    b.set(0, 0, 'in-timer');
+    b.set(0, 3, 'power');
+    b.set(0, 5, 'explode');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4), at(0, 5)]);
+    expect(b.effectIndex(at(0, 3))).toBe(0);
+    expect(b.effectIndex(at(0, 5))).toBe(1);
+    expect(b.effective(0, 5)!.mod!.explodeCoef).toBeCloseTo(0.5 * SIGNAL_DECAY);
+  });
+
+  it('leaves parts off a wire at full strength', () => {
+    const b = new Board();
+    b.set(2, 2, 'explode');
+    expect(b.effectIndex(at(2, 2))).toBe(-1);
+    expect(b.signalAt(at(2, 2))).toBe(1);
   });
 });
 
@@ -108,33 +141,34 @@ describe('wires', () => {
   });
 
   it('is limited by the capacity of its input', () => {
-    const b = new Board(2, 8);
+    const b = new Board(2, 10);
     b.set(0, 0, 'in-timer');
     b.set(1, 0, 'in-damage');
     const row = (r: number, n: number) => Array.from({ length: n }, (_, i) => at(r, i + 1));
-    expect(b.capacity(at(0, 0))).toBe(4);
-    expect(b.setWire(at(0, 0), row(0, 4))).toBe(true);
-    expect(b.setWire(at(0, 0), row(0, 5))).toBe(false);
-    expect(b.capacity(at(1, 0))).toBe(6);
-    expect(b.setWire(at(1, 0), row(1, 6))).toBe(true);
+    expect(b.capacity(at(0, 0))).toBe(6);
+    expect(b.setWire(at(0, 0), row(0, 6))).toBe(true);
+    expect(b.setWire(at(0, 0), row(0, 7))).toBe(false);
+    expect(b.capacity(at(1, 0))).toBe(8);
+    expect(b.setWire(at(1, 0), row(1, 8))).toBe(true);
   });
 
   it('counts heavy parts by their weight', () => {
-    const b = new Board(1, 6);
+    const b = new Board(1, 8);
     b.set(0, 0, 'in-timer');
     b.set(0, 1, 'laser');
     b.set(0, 2, 'split');
     expect(b.cost([at(0, 1), at(0, 2)])).toBe(4);
-    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2)])).toBe(true);
-    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)])).toBe(false);
+    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)])).toBe(true);
+    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4), at(0, 5)])).toBe(false);
   });
 
   it('cuts a wire where a heavy part makes it overflow', () => {
-    const b = new Board(1, 6);
+    const b = new Board(1, 8);
     b.set(0, 0, 'in-timer');
-    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)]);
+    const row = (n: number) => Array.from({ length: n }, (_, i) => at(0, i + 1));
+    b.setWire(at(0, 0), row(6));
     b.set(0, 2, 'laser');
-    expect(b.wire(at(0, 0))).toEqual([at(0, 1), at(0, 2), at(0, 3)]);
+    expect(b.wire(at(0, 0))).toEqual(row(5));
   });
 
   it('drops the wire when its input is removed or replaced', () => {
@@ -187,20 +221,36 @@ describe('move', () => {
 
 describe('statLines', () => {
   it('shows base damage and cooldown for inputs, and the move distance', () => {
-    const lines = statLines(PART_BY_ID.get('in-move')!);
+    const lines = texts('in-move');
     expect(lines).toContain('기본 피해 8');
     expect(lines).toContain('쿨타임 0.5초');
     expect(lines.join(' ')).toContain(`${0.5 * PLAYER_SPEED}px`);
   });
 
   it('expresses count-based inputs as cooldown times a factor', () => {
-    expect(statLines(PART_BY_ID.get('in-hits')!)).toContain('쿨타임 1초 × 10 = 적중 10번마다 발동');
-    expect(statLines(PART_BY_ID.get('in-damage')!)).toContain('쿨타임 1초 × 100 = 피해 100마다 발동');
-    expect(statLines(PART_BY_ID.get('laser')!)).toContain('무게 2: 와이어 2칸을 차지');
+    expect(texts('in-hits')).toContain('쿨타임 1초 × 10 = 적중 10번마다 발동');
+    expect(texts('in-damage')).toContain('쿨타임 1초 × 100 = 피해 100마다 발동');
+    expect(texts('laser')).toContain('무게 2: 와이어 2칸을 차지');
   });
 
-  it('lists every modifier of an effect', () => {
-    expect(statLines(PART_BY_ID.get('sniper')!)).toEqual(['피해 ×2.2', '탄속·레이저 길이·충격파 반경 ×1.6', '쿨타임 ×1.5']);
+  it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
+    expect(statLines(PART_BY_ID.get('sniper')!)).toEqual([
+      { text: '피해 +120%', tone: 'good' },
+      { text: '탄속·레이저 길이·충격파 반경 +60%', tone: 'good' },
+      { text: '쿨타임 +50%', tone: 'bad' },
+    ]);
+    expect(statLines(PART_BY_ID.get('rapid')!)).toEqual([
+      { text: '피해 -20%', tone: 'bad' },
+      { text: '쿨타임 -45%', tone: 'good' },
+    ]);
+    expect(statLines(PART_BY_ID.get('laser')!).find((l) => l.text.startsWith('무게'))?.tone).toBe('bad');
+  });
+
+  it('doubles every shown number under a doubling scaler', () => {
+    const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
+    expect(lines).toEqual(['피해 +100%', '쿨타임 +60%']);
+    const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
+    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격 피해 × -0.5', tone: 'bad' });
   });
 });
 
@@ -241,7 +291,7 @@ describe('activate', () => {
     const [laser, ...rest] = activate(b, at(0, 0))!.segments;
     expect(rest).toHaveLength(0);
     expect(laser.form).toBe('laser');
-    expect(laser.burnCoef).toBe(0.5);
+    expect(laser.burnCoef).toBeCloseTo(0.5 * SIGNAL_DECAY);
     expect(laser.damage).toBeCloseTo(8);
   });
 
@@ -258,8 +308,8 @@ describe('activate', () => {
     expect(first.burnCoef).toBe(0);
     expect(second.form).toBe('shockwave');
     expect(second.count).toBe(1);
-    expect(second.burnCoef).toBe(0.5);
-    expect(second.damage).toBeCloseTo(10 * 0.7 * 0.5);
+    expect(second.burnCoef).toBeCloseTo(0.5 * SIGNAL_DECAY ** 2);
+    expect(second.damage).toBeCloseTo(10 * (1 - 0.3 * SIGNAL_DECAY) * 0.5);
   });
 
   it('can chain a projectile after a laser', () => {
@@ -272,7 +322,7 @@ describe('activate', () => {
     const segs = activate(b, at(0, 0))!.segments;
     expect(segs.map((s) => s.form)).toEqual(['laser', 'projectile']);
     expect(segs[0].homing).toBe(0);
-    expect(segs[1].homing).toBe(5);
+    expect(segs[1].homing).toBeCloseTo(5 * SIGNAL_DECAY ** 2);
   });
 
   it('adds boost damage once per boost next to the input or a wired effect', () => {

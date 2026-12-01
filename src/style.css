@@ -6,6 +6,8 @@
   --text: #e8f4ff;
   --muted: #8fb3c9;
   --danger: #ff6b6b;
+  --good: #6fb1ff;
+  --bad: #ff6b6b;
   --input: rgba(79, 227, 255, 0.2);
   --effect: rgba(120, 255, 190, 0.14);
   --boost: rgba(255, 120, 200, 0.16);
@@ -257,6 +259,14 @@ select {
 .info ul {
   margin: 4px 0;
   padding-left: 18px;
+}
+
+.info .stat-good {
+  color: var(--good);
+}
+
+.info .stat-bad {
+  color: var(--bad);
 }
 
 .info-title {

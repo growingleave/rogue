@@ -1,5 +1,5 @@
 import { MIN_MUL, PART_BY_ID, scalePart, type Form, type PartDef, type RangeShape } from './parts';
-import { FOLLOW_DAMAGE } from './tuning';
+import { FOLLOW_DAMAGE, SIGNAL_DECAY } from './tuning';
 
 export interface Cell {
   r: number;
@@ -225,10 +225,27 @@ export class Board {
     return k;
   }
 
-  // 계수 배율까지 적용된 파츠.
+  // 와이어 위 효과 파츠의 순서(0부터). 빈 칸·독립 파츠는 세지 않는다. 와이어 밖이면 -1.
+  effectIndex(cell: Cell): number {
+    if (this.get(cell.r, cell.c)?.kind !== 'effect') return -1;
+    for (const path of this.wires.values()) {
+      const effects = path.filter((p) => this.get(p.r, p.c)?.kind === 'effect');
+      const i = effects.findIndex((p) => sameCell(p, cell));
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  // 신호 세기: 와이어의 n번째 효과 파츠는 SIGNAL_DECAY^(n-1) 세기로 적용된다. 와이어 밖이면 1.
+  signalAt(cell: Cell): number {
+    const i = this.effectIndex(cell);
+    return i <= 0 ? 1 : SIGNAL_DECAY ** i;
+  }
+
+  // 계수 배율과 신호 세기까지 적용된 파츠.
   effective(r: number, c: number): PartDef | null {
     const part = this.get(r, c);
-    return part ? scalePart(part, this.scaleAt({ r, c })) : null;
+    return part ? scalePart(part, this.scaleAt({ r, c }) * this.signalAt({ r, c })) : null;
   }
 
   effectsOn(input: Cell): { cell: Cell; part: PartDef }[] {
