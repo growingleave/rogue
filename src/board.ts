@@ -1,4 +1,4 @@
-import { MIN_MUL, PART_BY_ID, scalePart, type Form, type PartDef, type RangeShape } from './parts';
+import { MIN_MUL, PART_BY_ID, cooldownMulOf, scalePart, type Form, type PartDef, type RangeShape } from './parts';
 import { SIGNAL_DECAY } from './tuning';
 
 export interface Cell {
@@ -294,7 +294,7 @@ export class Board {
   }
 
   accelFor(input: Cell): number {
-    return this.boostsFor([input]).reduce((m, p) => m * (p.accelMul ?? 1), 1);
+    return this.boostsFor([input]).reduce((m, p) => m * cooldownMulOf(p.accelRate ?? 0), 1);
   }
 }
 
@@ -346,6 +346,6 @@ export function intervalOf(board: Board, input: Cell): number {
   const part = board.get(input.r, input.c);
   if (part?.kind !== 'input') return Infinity;
   let mul = board.accelFor(input);
-  for (const { part: e } of board.effectsOn(input)) mul *= e.mod?.cooldownMul ?? 1;
+  for (const { part: e } of board.effectsOn(input)) mul *= cooldownMulOf(e.mod?.rate ?? 0);
   return (part.cooldown ?? 1) * mul;
 }

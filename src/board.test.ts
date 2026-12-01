@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_ATTACK, Board, activate, intervalOf } from './board';
-import { MIN_MUL, PART_BY_ID, scalePart, statLines } from './parts';
+import { PART_BY_ID, cooldownMulOf, scalePart, statLines } from './parts';
 import { PLAYER_SPEED, SIGNAL_DECAY } from './tuning';
 
 const at = (r: number, c: number) => ({ r, c });
@@ -31,30 +31,38 @@ describe('coefficient scaling', () => {
     const od = PART_BY_ID.get('overdrive')!;
     const doubled = scalePart(od, 2).mod!;
     expect(doubled.damageMul).toBeCloseTo(2);
-    expect(doubled.cooldownMul).toBeCloseTo(1.6);
+    expect(doubled.rate).toBeCloseTo(-0.6);
     const flipped = scalePart(od, -1).mod!;
     expect(flipped.damageMul).toBeCloseTo(0.5);
-    expect(flipped.cooldownMul).toBeCloseTo(0.7);
+    expect(flipped.rate).toBeCloseTo(0.3);
     const halved = scalePart(od, 0.5).mod!;
     expect(halved.damageMul).toBeCloseTo(1.25);
-    expect(halved.cooldownMul).toBeCloseTo(1.15);
+    expect(halved.rate).toBeCloseTo(-0.15);
   });
 
-  it('keeps an upside an upside when doubled, down to the minimum multiplier', () => {
+  it('doubles attack speed without letting the cooldown collapse', () => {
     const rapid = PART_BY_ID.get('rapid')!;
     const doubled = scalePart(rapid, 2).mod!;
-    expect(doubled.cooldownMul).toBeCloseTo(MIN_MUL);
+    expect(doubled.rate).toBeCloseTo(1.6);
+    expect(cooldownMulOf(doubled.rate!)).toBeCloseTo(1 / 2.6);
     expect(doubled.damageMul).toBeCloseTo(0.6);
     const flipped = scalePart(rapid, -1).mod!;
-    expect(flipped.cooldownMul).toBeCloseTo(1.45);
+    expect(cooldownMulOf(flipped.rate!)).toBeCloseTo(1.8);
     expect(flipped.damageMul).toBeCloseTo(1.2);
+  });
+
+  it('turns attack speed into a cooldown multiplier that is symmetric under a flip', () => {
+    expect(cooldownMulOf(0)).toBe(1);
+    expect(cooldownMulOf(0.3)).toBeCloseTo(1 / 1.3);
+    expect(cooldownMulOf(-0.3)).toBeCloseTo(1.3);
+    expect(cooldownMulOf(5)).toBeGreaterThan(0);
   });
 
   it('scales additive coefficients and boost bonuses linearly', () => {
     expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 1 });
     expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.6);
     expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
-    expect(scalePart(PART_BY_ID.get('accel')!, 2).accelMul).toBeCloseTo(0.5);
+    expect(scalePart(PART_BY_ID.get('accel')!, 2).accelRate).toBeCloseTo(0.66);
   });
 
   it('applies scaler parts on the board to effects in their range', () => {
@@ -68,7 +76,7 @@ describe('coefficient scaling', () => {
     b.set(1, 0, null);
     b.set(1, 1, 'scale-flip');
     expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(5);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(0.7);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.3);
   });
 
   it('turns a flipped shotgun into a single, stronger shot', () => {
@@ -236,19 +244,19 @@ describe('statLines', () => {
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
     expect(statLines(PART_BY_ID.get('sniper')!)).toEqual([
       { text: '피해 +120%', tone: 'good' },
+      { text: '공격 속도 -50%', tone: 'bad' },
       { text: '탄속·레이저 길이·충격파 반경 +60%', tone: 'good' },
-      { text: '쿨타임 +50%', tone: 'bad' },
     ]);
     expect(statLines(PART_BY_ID.get('rapid')!)).toEqual([
       { text: '피해 -20%', tone: 'bad' },
-      { text: '쿨타임 -45%', tone: 'good' },
+      { text: '공격 속도 +80%', tone: 'good' },
     ]);
     expect(statLines(PART_BY_ID.get('laser')!).find((l) => l.text.startsWith('무게'))?.tone).toBe('bad');
   });
 
   it('doubles every shown number under a doubling scaler', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
-    expect(lines).toEqual(['피해 +100%', '쿨타임 +60%']);
+    expect(lines).toEqual(['피해 +100%', '공격 속도 -60%']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
     expect(flipped).toContainEqual({ text: '폭발 피해 = 공격 피해 × -0.5', tone: 'bad' });
   });
@@ -340,7 +348,7 @@ describe('intervalOf', () => {
     b.set(1, 0, 'accel');
     b.set(1, 1, 'sniper');
     b.setWire(at(0, 0), [at(0, 1)]);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(0.55 * 0.75);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.8 / 1.33);
   });
 
   it('gives move inputs a cooldown in seconds like timers', () => {

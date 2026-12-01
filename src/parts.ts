@@ -29,7 +29,8 @@ export const RANGE_NAME: Record<RangeShape, string> = {
 export interface EffectMod {
   damageMul?: number;
   speedMul?: number;
-  cooldownMul?: number;
+  // 공격 속도 증감. +0.8 = 1.8배 자주 발동, -0.3 = 쿨타임 1.3배. 어느 쪽도 0에 닿지 않는다.
+  rate?: number;
   sizeMul?: number;
   extraCount?: number;
   explodeRadius?: number;
@@ -62,7 +63,8 @@ export interface PartDef {
   // 독립 파츠의 범위.
   range?: RangeShape;
   boostDamage?: number;
-  accelMul?: number;
+  // 범위 안 입력 파츠의 공격 속도 증감. rate와 같은 규칙.
+  accelRate?: number;
   // 계수 배율 파츠: 범위 안 파츠 설명의 모든 숫자(장점과 단점 모두)에 곱한다.
   coefScale?: number;
 }
@@ -131,7 +133,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '저',
     desc: '한 발이 강하고 빠르지만 느리게 쏜다.',
-    mod: { damageMul: 2.2, speedMul: 1.6, cooldownMul: 1.5 },
+    mod: { damageMul: 2.2, speedMul: 1.6, rate: -0.5 },
   },
   {
     id: 'shotgun',
@@ -147,7 +149,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '속',
     desc: '자주 쏜다.',
-    mod: { cooldownMul: 0.55, damageMul: 0.8 },
+    mod: { rate: 0.8, damageMul: 0.8 },
   },
   {
     id: 'giant',
@@ -171,7 +173,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '과',
     desc: '공격이 크게 강해지지만 느리게 쏜다.',
-    mod: { damageMul: 1.5, cooldownMul: 1.3 },
+    mod: { damageMul: 1.5, rate: -0.3 },
   },
   {
     id: 'explode',
@@ -265,7 +267,7 @@ export const PARTS: PartDef[] = [
     kind: 'boost',
     icon: '»',
     range: 'plus',
-    accelMul: 0.75,
+    accelRate: 0.33,
     desc: '와이어에 잇지 않아도 범위 안의 입력 파츠를 더 자주 발동시킨다.',
   },
   {
@@ -299,11 +301,15 @@ export const PARTS: PartDef[] = [
 
 export const PART_BY_ID = new Map(PARTS.map((p) => [p.id, p]));
 
-// 곱하는 계수의 하한(임시값). "모든 숫자 ×2"로 쿨타임이 0 아래로 내려가는 것 등을 막는다.
+// 공격 속도 증감을 쿨타임 배수로. +v면 1/(1+v), -v면 1+v.
+export const cooldownMulOf = (rate: number) => (rate >= 0 ? 1 / (1 + rate) : 1 - rate);
+
+// 곱하는 계수(피해·탄속·크기)의 하한(임시값). "모든 숫자 ×2"로 0 아래로 내려가는 것을 막는다.
 export const MIN_MUL = 0.1;
 
-const MUL_KEYS = ['damageMul', 'speedMul', 'cooldownMul', 'sizeMul'] as const;
+const MUL_KEYS = ['damageMul', 'speedMul', 'sizeMul'] as const;
 const ADD_KEYS = [
+  'rate',
   'extraCount',
   'explodeRadius',
   'explodeCoef',
@@ -319,7 +325,8 @@ const scaleMul = (m: number, k: number) => Math.max(MIN_MUL, 1 + (m - 1) * k);
 
 // 배율 k를 적용한 파츠: 파츠 설명에 보이는 모든 숫자에 k를 곱한다.
 // 곱하는 계수는 증감(%)에, 더하는 계수(탄 수·폭발 계수 등)는 값 자체에 곱한다.
-// 예: 과출력 피해 +50%, 쿨타임 +30% → k=2면 +100%, +60% / k=-1이면 -50%, -30% / k=0.5면 +25%, +15%.
+// 예: 과출력 피해 +50%, 공격 속도 -30% → k=2면 +100%, -60% / k=-1이면 -50%, +30% / k=0.5면 +25%, -15%.
+// 공격 속도는 +쪽(더 자주)과 -쪽(쿨타임이 길어짐) 모두 0에 닿지 않아, ×2를 해도 폭주하지 않는다.
 // 계수 배율 파츠(증폭기 등)와 와이어의 신호 감쇠가 모두 이 함수를 쓴다.
 export function scalePart(p: PartDef, k: number): PartDef {
   if (k === 1 || p.coefScale !== undefined || p.kind === 'input') return p;
@@ -331,7 +338,7 @@ export function scalePart(p: PartDef, k: number): PartDef {
     out.mod = mod;
   }
   if (p.boostDamage !== undefined) out.boostDamage = p.boostDamage * k;
-  if (p.accelMul !== undefined) out.accelMul = scaleMul(p.accelMul, k);
+  if (p.accelRate !== undefined) out.accelRate = p.accelRate * k;
   return out;
 }
 
@@ -386,8 +393,8 @@ export function statLines(p: PartDef): StatLine[] {
     if (v !== undefined) out.push({ text: text(v), tone: toneOf(v, true) });
   };
   mul(m.damageMul, '피해');
+  add(m.rate, (v) => `공격 속도 ${change(1 + v)}`);
   mul(m.speedMul, '탄속·레이저 길이·충격파 반경');
-  mul(m.cooldownMul, '쿨타임', false);
   mul(m.sizeMul, '탄 크기');
   add(m.extraCount, (v) => `탄 수 ${signed(v)}`);
   add(m.explodeRadius, (v) => `폭발 반경 ${num(v)}px`);
@@ -402,7 +409,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.pierce, (v) => `관통 ${signed(v)}명`);
   add(m.homing, (v) => `유도 세기 ${num(v)} (초당 회전 각도, 라디안)`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  mul(p.accelMul, '범위 안 입력 파츠 쿨타임', false);
+  add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 ${change(1 + v)}`);
   if (p.coefScale !== undefined) plain(`범위 안 파츠 설명의 모든 숫자 ×${num(p.coefScale)}`);
   return out;
 }
