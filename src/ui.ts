@@ -1,6 +1,7 @@
 import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
-import { PARTS, PART_BY_ID, statLines, type Form, type PartDef, type StatLine } from './parts';
+import { ALL_PARTS, PARTS, PART_BY_ID, statLines, type Form, type PartDef, type StatLine } from './parts';
+import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -143,6 +144,22 @@ export interface UIRoots {
   clear: HTMLButtonElement;
 }
 
+// 게임 모드: run이 있으면 판에 놓을 수 있는 파츠는 보유한 파츠뿐이다. 놓으면 보유 수가 줄고, 판에서 빼면 돌아온다.
+export interface UIOptions {
+  run?: Run;
+  onChange?: () => void;
+}
+
+export interface UIController {
+  refresh(): void;
+  // 판 크기가 바뀌었을 때 칸을 다시 만든다.
+  rebuild(): void;
+  // 웨이브 중에는 판을 바꿀 수 없다.
+  setLocked(locked: boolean): void;
+  // 상점 파츠의 수치를 정보 칸에 보여준다.
+  preview(id: string): void;
+}
+
 interface Drag {
   pointerId: number;
   start: Cell;
@@ -152,7 +169,10 @@ interface Drag {
   path: Cell[];
 }
 
-export function mountUI(roots: UIRoots, board: Board, game: Game): void {
+export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOptions = {}): UIController {
+  const run = opts.run;
+  let locked = false;
+  let previewId: string | null = null;
   let selected: string | null = null;
   let wiring = false;
   let wireFrom: Cell | null = null;
@@ -162,39 +182,54 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   let hover: Cell | null = null;
   let placedAt: Cell | null = null;
   let tab: PartDef['kind'] = 'input';
-  const cellEls: HTMLDivElement[][] = [];
+  let cellEls: HTMLDivElement[][] = [];
   const tiles = new Map<string, HTMLButtonElement>();
   const tabButtons = new Map<PartDef['kind'], HTMLButtonElement>();
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.classList.add('wires');
-  svg.setAttribute('viewBox', `0 0 ${board.cols * UNIT} ${board.rows * UNIT}`);
   svg.innerHTML = `<defs><marker id="wire-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4fe3ff"/></marker></defs><g class="paths"></g>`;
   const paths = svg.querySelector('.paths')!;
 
   const grid = document.createElement('div');
   grid.className = 'board';
-  grid.style.gridTemplateColumns = `repeat(${board.cols}, minmax(0, 1fr))`;
-  grid.style.gridTemplateRows = `repeat(${board.rows}, minmax(0, 1fr))`;
-  for (let r = 0; r < board.rows; r++) {
-    cellEls.push([]);
-    for (let c = 0; c < board.cols; c++) {
-      const el = document.createElement('div');
-      el.className = 'cell';
-      grid.appendChild(el);
-      cellEls[r].push(el);
-    }
-  }
   roots.board.append(svg, grid);
 
-  for (const part of PARTS) {
+  function buildGrid(): void {
+    svg.setAttribute('viewBox', `0 0 ${board.cols * UNIT} ${board.rows * UNIT}`);
+    roots.board.style.aspectRatio = `${board.cols} / ${board.rows}`;
+    grid.style.gridTemplateColumns = `repeat(${board.cols}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${board.rows}, minmax(0, 1fr))`;
+    grid.replaceChildren();
+    cellEls = [];
+    for (let r = 0; r < board.rows; r++) {
+      cellEls.push([]);
+      for (let c = 0; c < board.cols; c++) {
+        const el = document.createElement('div');
+        el.className = 'cell';
+        grid.appendChild(el);
+        cellEls[r].push(el);
+      }
+    }
+  }
+  buildGrid();
+
+  const counts = new Map<string, HTMLSpanElement>();
+  for (const part of run ? ALL_PARTS : PARTS) {
     const tile = document.createElement('button');
-    tile.className = `tile kind-${part.kind}`;
+    tile.className = `tile kind-${part.kind}${gradeClass(part)}`;
     tile.title = part.name;
     tile.append(span('icon', part.icon), span('name', part.name));
     const tileWeight = weightBadge(part);
     if (tileWeight) tile.append(tileWeight);
+    if (run) {
+      const cnt = span('cnt', '');
+      tile.append(cnt);
+      counts.set(part.id, cnt);
+    }
     tile.addEventListener('click', () => {
+      if (locked) return;
+      previewId = null;
       selected = selected === part.id ? null : part.id;
       wiring = false;
       wireFrom = null;
@@ -210,7 +245,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   tabBar.className = 'tabs';
   for (const t of TABS) {
     const btn = document.createElement('button');
-    btn.textContent = `${t.label} ${PARTS.filter((p) => p.kind === t.kind).length}`;
     btn.addEventListener('click', () => {
       tab = t.kind;
       refresh();
@@ -220,7 +254,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   }
   roots.palette.before(tabBar);
 
-  roots.presets.append(new Option('준비된 배치 불러오기', ''));
+  roots.presets.replaceChildren(new Option('준비된 배치 불러오기', ''));
   PRESETS.forEach((p, i) => roots.presets.append(new Option(p.name, String(i))));
   roots.presets.addEventListener('change', () => {
     const preset = PRESETS[Number(roots.presets.value)];
@@ -229,6 +263,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   });
 
   roots.wire.addEventListener('click', () => {
+    if (locked) return;
+    previewId = null;
     wiring = !wiring;
     wireFrom = null;
     selected = null;
@@ -249,7 +285,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     if (!cell || drag) return;
     const part = board.get(cell.r, cell.c);
     let mode: Drag['mode'] = 'tap';
-    if (wiring) mode = part?.kind === 'input' ? 'wire' : 'tap';
+    if (locked) mode = 'tap';
+    else if (wiring) mode = part?.kind === 'input' ? 'wire' : 'tap';
     else if (!selected && part) mode = 'move';
     drag = { pointerId: e.pointerId, start: cell, last: cell, mode, dragged: false, path: [] };
     grid.setPointerCapture(e.pointerId);
@@ -396,11 +433,24 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   }
 
   function onTap(cell: Cell): void {
-    if (wiring) return wireTap(cell);
+    previewId = null;
     const part = board.get(cell.r, cell.c);
+    if (locked) {
+      picked = part && !(picked && same(picked, cell)) ? cell : null;
+      return refresh();
+    }
+    if (wiring) return wireTap(cell);
     placedAt = null;
     if (selected) {
       // 한 번 놓으면 빈손으로 돌아간다. 방금 놓은 파츠의 범위와 수치는 다음 조작 전까지 보여준다.
+      // 게임 모드에서는 보유 파츠를 하나 쓰고, 그 칸에 있던 파츠는 보유로 돌아간다.
+      if (run) {
+        if (!run.take(selected)) {
+          selected = null;
+          return refresh();
+        }
+        if (part) run.put(part.id);
+      }
       board.set(cell.r, cell.c, selected);
       placedAt = cell;
       selected = null;
@@ -416,7 +466,9 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   }
 
   function removePicked(): void {
-    if (!picked) return;
+    if (!picked || locked) return;
+    const part = board.get(picked.r, picked.c);
+    if (run && part) run.put(part.id);
     board.set(picked.r, picked.c, null);
     picked = null;
     refresh();
@@ -449,7 +501,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         const canWire = candidates.some((p) => p.r === r && p.c === c);
         const off = !!part && board.isOff({ r, c });
         el.className =
-          `cell${part ? ` kind-${part.kind}` : ''}${isPicked ? ' picked' : ''}` +
+          `cell${part ? ` kind-${part.kind}${gradeClass(part)}` : ''}${isPicked ? ' picked' : ''}` +
           `${isSource ? ' wire-src' : ''}${canWire ? ' can-wire' : ''}${off ? ' off' : ''}`;
         el.replaceChildren();
         if (part) {
@@ -458,7 +510,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
           if (badge) el.append(badge);
           if (off) el.append(span('off-tag', '효과 없음'));
         }
-        if (isPicked) {
+        if (isPicked && !locked) {
           const del = document.createElement('button');
           del.className = 'del';
           del.textContent = '✕';
@@ -476,11 +528,22 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         }
       }
     }
+    if (run && selected && run.count(selected) <= 0) selected = null;
     for (const [id, tile] of tiles) {
       tile.classList.toggle('selected', id === selected);
-      tile.hidden = PART_BY_ID.get(id)!.kind !== tab;
+      tile.hidden = PART_BY_ID.get(id)!.kind !== tab || (!!run && run.count(id) <= 0);
+      const cnt = counts.get(id);
+      if (cnt) cnt.textContent = run!.count(id) > 1 ? `×${run!.count(id)}` : '';
     }
-    for (const [kind, btn] of tabButtons) btn.classList.toggle('active', kind === tab);
+    for (const t of TABS) {
+      const btn = tabButtons.get(t.kind)!;
+      const n = run
+        ? ALL_PARTS.filter((p) => p.kind === t.kind).reduce((s, p) => s + run.count(p.id), 0)
+        : PARTS.filter((p) => p.kind === t.kind).length;
+      btn.textContent = `${t.label} ${n}`;
+      btn.classList.toggle('active', t.kind === tab);
+    }
+    roots.wire.disabled = locked;
     roots.wire.textContent = wiring ? '배선 완료' : '배선';
     roots.wire.classList.toggle('active', wiring);
     roots.board.classList.toggle('wiring', wiring);
@@ -490,6 +553,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   }
 
   function showInfo(): void {
+    if (previewId) return showPart(PART_BY_ID.get(previewId)!, [], '상점 파츠. 사면 보유 파츠 목록에 들어간다.');
     if (wiring) {
       if (!wireFrom) {
         return showText('배선 중: 와이어를 그릴 입력 파츠를 누른다. 입력 파츠에서 끌어서 그려도 된다. 끝나면 배선 완료를 누른다.');
@@ -511,13 +575,29 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
         extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
       }
-      const hint =
-        part.kind === 'input'
+      const hint = locked
+        ? '웨이브 중에는 판을 바꿀 수 없다.'
+        : part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
           : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
       return showPart(part, extra, hint, board.isOff(picked));
     }
-    if (selected) return showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.');
+    if (selected) {
+      showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.');
+      if (run) {
+        const id = selected;
+        const sell = document.createElement('button');
+        sell.className = 'tool sell';
+        sell.textContent = `판매 +${sellPrice(id)}골드`;
+        sell.addEventListener('click', () => {
+          run.sell(id);
+          opts.onChange?.();
+          refresh();
+        });
+        roots.info.appendChild(sell);
+      }
+      return;
+    }
     if (placedAt && board.get(placedAt.r, placedAt.c)) {
       return showPart(
         board.effective(placedAt.r, placedAt.c)!,
@@ -526,7 +606,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         board.isOff(placedAt),
       );
     }
-    showText('아래에서 파츠를 고르고 판의 칸을 눌러 놓는다. 놓인 파츠를 누르면 수치를 보고 옮기거나 지울 수 있다.');
+    if (locked) return showText('웨이브 중에는 판을 바꿀 수 없다. 놓인 파츠를 누르면 수치를 볼 수 있다.');
+    showText(
+      run
+        ? '아래 보유 파츠를 고르고 판의 칸을 눌러 놓는다. 판에서 ✕로 빼면 보유로 돌아온다. 보유 파츠를 고르면 팔 수도 있다.'
+        : '아래에서 파츠를 고르고 판의 칸을 눌러 놓는다. 놓인 파츠를 누르면 수치를 보고 옮기거나 지울 수 있다.',
+    );
   }
 
   function inputSummary(cell: Cell): string[] {
@@ -614,5 +699,36 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     return el;
   }
 
-  load(PRESETS[0]);
+  if (!run) load(PRESETS[0]);
+  else refresh();
+
+  return {
+    refresh,
+    rebuild() {
+      buildGrid();
+      refresh();
+    },
+    setLocked(value: boolean) {
+      locked = value;
+      selected = null;
+      wiring = false;
+      wireFrom = null;
+      placedAt = null;
+      previewId = null;
+      if (value) picked = null;
+      refresh();
+    },
+    preview(id: string) {
+      previewId = id;
+      selected = null;
+      picked = null;
+      placedAt = null;
+      wiring = false;
+      refresh();
+    },
+  };
+}
+
+function gradeClass(p: PartDef): string {
+  return p.grade === 1 ? ' grade-up' : p.grade === -1 ? ' grade-down' : '';
 }

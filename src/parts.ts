@@ -67,7 +67,12 @@ export interface PartDef {
   accelRate?: number;
   // 계수 배율 파츠: 범위 안 파츠 설명의 모든 숫자(장점과 단점 모두)에 곱한다.
   coefScale?: number;
+  // 등급: 1 = 강화형, -1 = 저하형. base는 원래 파츠 id.
+  grade?: Grade;
+  base?: string;
 }
+
+export type Grade = 1 | -1;
 
 export const PARTS: PartDef[] = [
   {
@@ -227,14 +232,6 @@ export const PARTS: PartDef[] = [
     mod: { damageMul: 0.8 },
   },
   {
-    id: 'projectile',
-    name: '투사체',
-    kind: 'effect',
-    icon: '•',
-    form: 'projectile',
-    desc: '공격 형태를 투사체로 정한다. 형태 파츠가 없어도 기본은 투사체다.',
-  },
-  {
     id: 'shockwave',
     name: '충격파',
     kind: 'effect',
@@ -299,7 +296,7 @@ export const PARTS: PartDef[] = [
   },
 ];
 
-export const PART_BY_ID = new Map(PARTS.map((p) => [p.id, p]));
+
 
 // 공격 속도 증감을 쿨타임 배수로. +v면 1/(1+v), -v면 1+v.
 export const cooldownMulOf = (rate: number) => (rate >= 0 ? 1 / (1 + rate) : 1 - rate);
@@ -341,6 +338,54 @@ export function scalePart(p: PartDef, k: number): PartDef {
   if (p.accelRate !== undefined) out.accelRate = p.accelRate * k;
   return out;
 }
+
+// 강화형: 장점 ×1.5, 단점 ×0.6. 저하형: 장점 ×0.7, 단점 ×1.3. 입력 파츠는 기본 피해 ×1.3 / ×0.75. (모두 임시값)
+export const GRADE_RULE = {
+  1: { good: 1.5, bad: 0.6, input: 1.3, suffix: '+', label: '강화형' },
+  [-1]: { good: 0.7, bad: 1.3, input: 0.75, suffix: '-', label: '저하형' },
+} as const;
+
+const COUNT_KEYS = new Set(['extraCount', 'splitCount', 'pierce']);
+
+// 등급 파츠: 장점과 단점을 따로 키우거나 줄인다. 계수 배율 파츠(증폭기 등)에는 등급이 없다.
+export function gradePart(p: PartDef, g: Grade): PartDef {
+  const rule = GRADE_RULE[g];
+  const out: PartDef = {
+    ...p,
+    id: `${p.id}${rule.suffix}`,
+    name: `${p.name}${rule.suffix}`,
+    grade: g,
+    base: p.id,
+    desc: `${rule.label}: 장점 ×${rule.good}, 단점 ×${rule.bad}. ${p.desc}`,
+  };
+  const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
+  if (p.kind === 'input') {
+    out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
+    out.desc = `${rule.label}: 기본 피해 ×${rule.input}. ${p.desc}`;
+  }
+  if (p.mod) {
+    const mod: EffectMod = { ...p.mod };
+    for (const key of MUL_KEYS) if (mod[key] !== undefined) mod[key] = 1 + adjust(mod[key]! - 1);
+    for (const key of ADD_KEYS) {
+      if (mod[key] === undefined) continue;
+      const v = adjust(mod[key]!);
+      mod[key] = COUNT_KEYS.has(key) ? Math.max(1, Math.round(v)) : Math.round(v * 100) / 100;
+    }
+    out.mod = mod;
+  }
+  if (p.boostDamage !== undefined) out.boostDamage = adjust(p.boostDamage);
+  if (p.accelRate !== undefined) out.accelRate = adjust(p.accelRate);
+  return out;
+}
+
+export const gradable = (p: PartDef) => p.coefScale === undefined;
+
+// 강화형·저하형까지 모든 파츠. PARTS는 기본 파츠만이다(테스트 모드 목록).
+export const ALL_PARTS: PartDef[] = PARTS.flatMap((p) =>
+  gradable(p) ? [p, gradePart(p, 1), gradePart(p, -1)] : [p],
+);
+
+export const PART_BY_ID = new Map(ALL_PARTS.map((p) => [p.id, p]));
 
 // 좋은 수치는 good(파란 글자), 나쁜 수치는 bad(빨간 글자), 설명은 plain.
 export type Tone = 'good' | 'bad' | 'plain';

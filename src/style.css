@@ -405,6 +405,237 @@ select {
   color: var(--muted);
 }
 
+/* 처음 화면 */
+.title-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 30%, #12345a, var(--bg) 70%);
+}
+
+.title-screen[hidden] {
+  display: none;
+}
+
+.title-box {
+  width: min(420px, 100%);
+  text-align: center;
+}
+
+.title-box h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+
+.title-box .sub {
+  margin: 0 0 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.title-box .what {
+  margin: 6px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.big {
+  width: 100%;
+  height: 52px;
+  border: 1px solid var(--cyan);
+  border-radius: 10px;
+  background: rgba(79, 227, 255, 0.3);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.big.alt {
+  border-color: var(--line);
+  background: rgba(79, 227, 255, 0.08);
+}
+
+/* 모드별 도구 */
+.mode-game #presets,
+.mode-game #clear {
+  display: none;
+}
+
+.mode-game .hint {
+  display: none;
+}
+
+.tool:disabled,
+.buy:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 등급: 강화형은 파란 줄, 저하형은 빨간 줄 */
+.grade-up {
+  box-shadow: inset 0 -3px 0 var(--good);
+}
+
+.grade-down {
+  box-shadow: inset 0 -3px 0 var(--bad);
+}
+
+.cnt {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd76a;
+}
+
+.info .sell {
+  margin-top: 4px;
+  height: 28px;
+}
+
+/* 상점 */
+.shop,
+.result {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.shop[hidden],
+.result[hidden] {
+  display: none;
+}
+
+.shop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 18px;
+}
+
+.gold {
+  color: #ffd76a;
+  font-weight: 700;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.card.sold {
+  opacity: 0.45;
+}
+
+.card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-top .icon {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.card-name {
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-kind {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.card-stats {
+  flex: 1;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.card-stats .stat-good {
+  color: var(--good);
+}
+
+.card-stats .stat-bad {
+  color: var(--bad);
+}
+
+.buy {
+  height: 32px;
+  border: 1px solid #ffd76a;
+  border-radius: 6px;
+  background: rgba(255, 215, 106, 0.15);
+  color: #ffd76a;
+  font-weight: 700;
+}
+
+.shop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shop-actions .tool {
+  flex: 1;
+  height: 40px;
+}
+
+.tool.go {
+  border-color: var(--cyan);
+  background: rgba(79, 227, 255, 0.3);
+  font-weight: 700;
+}
+
+.shop-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.result {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.result h2 {
+  margin: 0;
+  font-size: 30px;
+}
+
+.result .big {
+  width: min(280px, 100%);
+}
+
 @media (max-width: 760px) {
   .layout {
     flex-direction: column;
@@ -480,5 +711,61 @@ select {
 
   .tile .name {
     font-size: 10px;
+  }
+
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .shop,
+  .result {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .shop-head {
+    font-size: 15px;
+  }
+
+  .card {
+    padding: 5px 6px;
+    gap: 2px;
+  }
+
+  .card-stats {
+    font-size: 11px;
+  }
+
+  .buy {
+    height: 28px;
+  }
+
+  .shop-actions .tool {
+    height: 34px;
+    font-size: 13px;
+  }
+
+  .shop-tip {
+    display: none;
+  }
+
+  /* 게임 모드: 상점에서는 상점이 넓게, 웨이브 중에는 전투 화면이 넓게 보인다. */
+  .mode-game.phase-shop .arena-wrap {
+    height: 46vh;
+  }
+
+  .mode-game.phase-fight .arena-wrap {
+    height: 68vh;
+  }
+
+  .mode-game.phase-fight .board-wrap {
+    width: min(100%, 18vh);
+  }
+
+  .mode-game.phase-fight .tabs,
+  .mode-game.phase-fight .palette,
+  .mode-game.phase-fight .info {
+    display: none;
   }
 }

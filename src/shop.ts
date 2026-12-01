@@ -1,0 +1,142 @@
+// 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
+import type { Board } from './board';
+import { PARTS, PART_BY_ID, gradable, type Grade } from './parts';
+import { PART_VALUE } from './values';
+
+// 가격은 피해 측정값(src/values.ts)에서 나온다.
+// 효과·독립 파츠: 4 + 8 × DPS 증가율. 예: +30% → 6골드, +140% → 15골드.
+// 입력 파츠: 6 + 8 × (혼자 쓸 때 DPS / 타이머 DPS). 새 와이어를 하나 더 만드는 값이다.
+// 계수 배율 파츠: 범위 안 여러 파츠에 걸리므로 가장 좋은 경우의 증가율을 2배로 본다.
+export function partPrice(id: string): number {
+  const p = PART_BY_ID.get(id);
+  if (!p) return 0;
+  const v = PART_VALUE[id] ?? 0;
+  let price: number;
+  if (p.kind === 'input') price = 6 + 8 * v;
+  else if (p.coefScale !== undefined) price = 4 + 8 * v * 2;
+  else price = 4 + 8 * v;
+  return Math.max(2, Math.round(price));
+}
+
+// 상점에서 판 파츠를 되팔면 받는 골드: 가격의 절반.
+export const sellPrice = (id: string) => Math.floor(partPrice(id) / 2);
+
+// 판 확장 순서와 가격. 3x3에서 시작해 5x5까지.
+export const BOARD_STEPS: { rows: number; cols: number; price: number }[] = [
+  { rows: 3, cols: 3, price: 0 },
+  { rows: 3, cols: 4, price: 15 },
+  { rows: 4, cols: 4, price: 25 },
+  { rows: 4, cols: 5, price: 40 },
+  { rows: 5, cols: 5, price: 60 },
+];
+
+export const OFFER_COUNT = 4;
+export const rerollPrice = (rerolls: number) => 2 + rerolls;
+
+// 등급 확률: 웨이브가 지날수록 강화형이 늘고 저하형이 준다.
+export function gradeOdds(wave: number): { up: number; down: number } {
+  return { up: Math.min(0.35, 0.05 + 0.015 * wave), down: Math.max(0.1, 0.3 - 0.01 * wave) };
+}
+
+export interface Offer {
+  id: string;
+  price: number;
+  sold: boolean;
+}
+
+export function rollOffer(wave: number, rng: () => number): Offer {
+  const pool = PARTS;
+  const weights = pool.map((p) => (p.coefScale !== undefined ? 0.5 : 1));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let pick = rng() * total;
+  let part = pool[0];
+  for (let i = 0; i < pool.length; i++) {
+    pick -= weights[i];
+    if (pick <= 0) {
+      part = pool[i];
+      break;
+    }
+  }
+  let id = part.id;
+  if (gradable(part)) {
+    const { up, down } = gradeOdds(wave);
+    const g = rng();
+    const grade: Grade | 0 = g < up ? 1 : g < up + down ? -1 : 0;
+    if (grade !== 0) id = `${part.id}${grade === 1 ? '+' : '-'}`;
+  }
+  return { id, price: partPrice(id), sold: false };
+}
+
+export const START_GOLD = 10;
+
+// 한 판의 상태. 판(Board)에 놓인 파츠는 판이 들고, 놓지 않은 파츠는 inventory가 든다.
+export class Run {
+  gold = START_GOLD;
+  wave = 0;
+  step = 0;
+  rerolls = 0;
+  offers: Offer[] = [];
+  inventory = new Map<string, number>();
+
+  constructor(private rng: () => number = Math.random) {}
+
+  // 웨이브 사이 상점을 연다. 새로고침 가격은 상점마다 처음으로 돌아간다.
+  openShop(): void {
+    this.rerolls = 0;
+    this.offers = Array.from({ length: OFFER_COUNT }, () => rollOffer(this.wave + 1, this.rng));
+  }
+
+  buy(i: number): boolean {
+    const o = this.offers[i];
+    if (!o || o.sold || this.gold < o.price) return false;
+    this.gold -= o.price;
+    o.sold = true;
+    this.put(o.id);
+    return true;
+  }
+
+  reroll(): boolean {
+    const price = rerollPrice(this.rerolls);
+    if (this.gold < price) return false;
+    this.gold -= price;
+    this.rerolls++;
+    this.offers = Array.from({ length: OFFER_COUNT }, () => rollOffer(this.wave + 1, this.rng));
+    return true;
+  }
+
+  nextStep(): (typeof BOARD_STEPS)[number] | null {
+    return BOARD_STEPS[this.step + 1] ?? null;
+  }
+
+  expand(board: Board): boolean {
+    const next = this.nextStep();
+    if (!next || this.gold < next.price) return false;
+    this.gold -= next.price;
+    this.step++;
+    board.resize(next.rows, next.cols);
+    return true;
+  }
+
+  // 보유 파츠 하나를 판매한다.
+  sell(id: string): boolean {
+    if (!this.take(id)) return false;
+    this.gold += sellPrice(id);
+    return true;
+  }
+
+  count(id: string): number {
+    return this.inventory.get(id) ?? 0;
+  }
+
+  put(id: string): void {
+    this.inventory.set(id, this.count(id) + 1);
+  }
+
+  take(id: string): boolean {
+    const n = this.count(id);
+    if (n <= 0) return false;
+    if (n === 1) this.inventory.delete(id);
+    else this.inventory.set(id, n - 1);
+    return true;
+  }
+}

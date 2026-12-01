@@ -78,10 +78,22 @@ export class Board {
   private wires = new Map<string, Cell[]>();
 
   constructor(
-    readonly rows = 4,
-    readonly cols = 4,
+    public rows = 4,
+    public cols = 4,
   ) {
     this.cells = new Array<string | null>(rows * cols).fill(null);
+  }
+
+  // 판을 넓힌다. 기존 파츠와 와이어는 같은 칸(왼쪽 위 기준)에 그대로 남는다. 줄이는 것은 지원하지 않는다.
+  resize(rows: number, cols: number): void {
+    if (rows < this.rows || cols < this.cols) return;
+    const next = new Array<string | null>(rows * cols).fill(null);
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) next[r * cols + c] = this.cells[r * this.cols + c];
+    }
+    this.cells = next;
+    this.rows = rows;
+    this.cols = cols;
   }
 
   inBounds(r: number, c: number): boolean {

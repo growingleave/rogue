@@ -1,37 +1,178 @@
 import './style.css';
 import { Board } from './board';
+import { DummyField } from './field';
 import { Game } from './game';
 import { Input } from './input';
+import { Run } from './shop';
+import { renderShop } from './shopui';
 import { BOARD_SIZE } from './tuning';
-import { mountUI } from './ui';
+import { mountUI, type UIRoots } from './ui';
+import { LAST_WAVE, WaveDirector } from './waves';
 
 const $ = (id: string) => document.getElementById(id)!;
 
 const canvas = $('arena') as HTMLCanvasElement;
-const board = new Board(BOARD_SIZE, BOARD_SIZE);
-const game = new Game(canvas, new Input(canvas), board);
+const roots: UIRoots = {
+  board: $('board'),
+  palette: $('palette'),
+  info: $('info'),
+  presets: $('presets') as HTMLSelectElement,
+  wire: $('wire') as HTMLButtonElement,
+  clear: $('clear') as HTMLButtonElement,
+};
+const input = new Input(canvas);
 
-mountUI(
-  {
-    board: $('board'),
-    palette: $('palette'),
-    info: $('info'),
-    presets: $('presets') as HTMLSelectElement,
-    wire: $('wire') as HTMLButtonElement,
-    clear: $('clear') as HTMLButtonElement,
-  },
-  board,
-  game,
-);
+// 매 프레임 전투를 진행할지. 상점·결과 화면에서는 멈춘다.
+let running = () => false;
+let game: Game | null = null;
 
-new ResizeObserver(() => game.resize()).observe(canvas);
+$('start-test').addEventListener('click', startTest);
+$('start-game').addEventListener('click', startGame);
+$('home').addEventListener('click', () => {
+  if (document.body.classList.contains('mode-game') && !confirm('처음 화면으로 가면 지금 게임이 사라진다. 갈까?')) return;
+  location.hash = '';
+  location.reload();
+});
+if (location.hash === '#game') startGame();
+
+function enter(mode: 'test' | 'game'): void {
+  $('title').hidden = true;
+  document.body.classList.add(`mode-${mode}`);
+}
+
+function startTest(): void {
+  enter('test');
+  const board = new Board(BOARD_SIZE, BOARD_SIZE);
+  game = new Game(canvas, input, board, new DummyField());
+  mountUI(roots, board, game);
+  running = () => true;
+  watchSize();
+}
+
+function startGame(): void {
+  enter('game');
+  location.hash = 'game';
+  $('note').textContent = '게임 모드: 웨이브 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
+
+  const run = new Run();
+  // 시작 판: 3x3, 타이머 + 속사(임시).
+  const board = new Board(3, 3);
+  board.set(1, 0, 'in-timer');
+  board.set(1, 1, 'rapid');
+  board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
+
+  const director = new WaveDirector();
+  director.gold = () => run.gold;
+  const g = new Game(canvas, input, board, director);
+  game = g;
+  const shop = $('shop');
+  const result = $('result');
+  let phase: 'shop' | 'fight' | 'over' = 'shop';
+
+  const ui = mountUI(roots, board, g, { run, onChange: () => phase === 'shop' && drawShop() });
+  running = () => phase === 'fight';
+
+  director.onGold = (n) => {
+    run.gold += n;
+  };
+  director.onClear = (n) => {
+    run.wave = n;
+    if (n >= LAST_WAVE) return finish(true);
+    openShop();
+  };
+  g.onDeath = () => finish(false);
+
+  function setPhase(p: typeof phase): void {
+    phase = p;
+    document.body.classList.toggle('phase-fight', p === 'fight');
+    document.body.classList.toggle('phase-shop', p === 'shop');
+    g.resize();
+  }
+
+  function openShop(): void {
+    setPhase('shop');
+    run.openShop();
+    ui.setLocked(false);
+    shop.hidden = false;
+    drawShop();
+  }
+
+  function drawShop(): void {
+    renderShop(shop, run, {
+      buy: (i) => {
+        if (run.buy(i)) refreshAll();
+      },
+      reroll: () => {
+        if (run.reroll()) refreshAll();
+      },
+      expand: () => {
+        if (run.expand(board)) {
+          ui.rebuild();
+          drawShop();
+        }
+      },
+      start: startWave,
+      preview: (id) => ui.preview(id),
+    });
+  }
+
+  function refreshAll(): void {
+    ui.refresh();
+    drawShop();
+  }
+
+  function startWave(): void {
+    shop.hidden = true;
+    ui.setLocked(true);
+    setPhase('fight');
+    director.start(run.wave + 1, g);
+  }
+
+  function finish(win: boolean): void {
+    if (phase === 'over') return;
+    setPhase('over');
+    director.active = false;
+    shop.hidden = true;
+    result.hidden = false;
+    const title = document.createElement('h2');
+    title.textContent = win ? '승리!' : '패배';
+    const text = document.createElement('p');
+    text.textContent = win
+      ? `웨이브 ${LAST_WAVE}까지 모두 막았다. 처치 ${director.kills}`
+      : `웨이브 ${director.wave}에서 쓰러졌다. 처치 ${director.kills}`;
+    const again = document.createElement('button');
+    again.className = 'big';
+    again.textContent = '다시 하기';
+    again.addEventListener('click', () => {
+      location.hash = 'game';
+      location.reload();
+    });
+    const home = document.createElement('button');
+    home.className = 'big alt';
+    home.textContent = '처음 화면';
+    home.addEventListener('click', () => {
+      location.hash = '';
+      location.reload();
+    });
+    result.replaceChildren(title, text, again, home);
+  }
+
+  watchSize();
+  openShop();
+}
+
+function watchSize(): void {
+  new ResizeObserver(() => game?.resize()).observe(canvas);
+}
 
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  game.update(dt);
-  game.render();
+  if (game) {
+    if (running()) game.update(dt);
+    game.render();
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
