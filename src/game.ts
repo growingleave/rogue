@@ -232,9 +232,9 @@ export class Game {
     const target = this.nearestDummy(this.player.x, this.player.y, []);
     const act = activate(this.board, cell);
     if (!target || !act) return;
-    const [first, ...rest] = act.segments;
     const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
-    this.launch(first, rest, null, angle, cellKey(cell), -1);
+    // 이어 터지기(맞은 자리에서 다음 공격)는 지금 쓰지 않는다. 나중에 특수 조합에서 next로 쓸 수 있게 남겨둔다.
+    this.launch(act.attack, [], null, angle, cellKey(cell), -1);
     this.onActivate(act.cells);
   }
 

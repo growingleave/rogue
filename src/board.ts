@@ -1,5 +1,5 @@
 import { MIN_MUL, PART_BY_ID, scalePart, type Form, type PartDef, type RangeShape } from './parts';
-import { FOLLOW_DAMAGE, SIGNAL_DECAY } from './tuning';
+import { SIGNAL_DECAY } from './tuning';
 
 export interface Cell {
   r: number;
@@ -22,10 +22,9 @@ export interface AttackSpec {
   homing: number;
 }
 
-// segments[0]은 플레이어에게서 나가고, segments[k+1]은 segments[k]가 맞은 자리에서 발동한다.
 export interface Activation {
   cells: Cell[];
-  segments: AttackSpec[];
+  attack: AttackSpec;
 }
 
 // 공격 형태 파츠가 없으면 기본 투사체를 쏜다. 피해는 입력 파츠의 기본 피해로 덮어쓴다. 수치는 임시값.
@@ -225,15 +224,38 @@ export class Board {
     return k;
   }
 
-  // 와이어 위 효과 파츠의 순서(0부터). 빈 칸·독립 파츠는 세지 않는다. 와이어 밖이면 -1.
-  effectIndex(cell: Cell): number {
-    if (this.get(cell.r, cell.c)?.kind !== 'effect') return -1;
+  // 와이어의 효과 파츠를 순서대로. 형태 파츠는 와이어에서 첫 번째만 작동하고, 뒤의 형태 파츠는 효과 없음(off)이다.
+  private wireEffects(path: Cell[]): { cell: Cell; off: boolean }[] {
+    let hasForm = false;
+    return path
+      .filter((p) => this.get(p.r, p.c)?.kind === 'effect')
+      .map((cell) => {
+        const isForm = !!this.get(cell.r, cell.c)!.form;
+        const off = isForm && hasForm;
+        if (isForm) hasForm = true;
+        return { cell, off };
+      });
+  }
+
+  private findOnWire(cell: Cell): { index: number; off: boolean } | null {
     for (const path of this.wires.values()) {
-      const effects = path.filter((p) => this.get(p.r, p.c)?.kind === 'effect');
-      const i = effects.findIndex((p) => sameCell(p, cell));
-      if (i >= 0) return i;
+      const active = this.wireEffects(path);
+      const i = active.findIndex((e) => sameCell(e.cell, cell));
+      if (i < 0) continue;
+      if (active[i].off) return { index: -1, off: true };
+      return { index: active.slice(0, i).filter((e) => !e.off).length, off: false };
     }
-    return -1;
+    return null;
+  }
+
+  // 와이어에 이미 형태 파츠가 있어서 효과가 없는 형태 파츠인지.
+  isOff(cell: Cell): boolean {
+    return this.findOnWire(cell)?.off ?? false;
+  }
+
+  // 와이어 위에서 작동하는 효과 파츠 중 몇 번째인지(0부터). 빈 칸·독립 파츠·효과 없는 파츠는 세지 않는다. 와이어 밖이면 -1.
+  effectIndex(cell: Cell): number {
+    return this.findOnWire(cell)?.index ?? -1;
   }
 
   // 신호 세기: 와이어의 n번째 효과 파츠는 SIGNAL_DECAY^(n-1) 세기로 적용된다. 와이어 밖이면 1.
@@ -248,10 +270,11 @@ export class Board {
     return part ? scalePart(part, this.scaleAt({ r, c }) * this.signalAt({ r, c })) : null;
   }
 
+  // 와이어에서 실제로 작동하는 효과 파츠들(효과 없는 형태 파츠는 뺀다).
   effectsOn(input: Cell): { cell: Cell; part: PartDef }[] {
-    return this.wire(input)
-      .map((cell) => ({ cell, part: this.effective(cell.r, cell.c) }))
-      .filter((e): e is { cell: Cell; part: PartDef } => e.part?.kind === 'effect');
+    return this.wireEffects(this.wire(input))
+      .filter((e) => !e.off)
+      .map(({ cell }) => ({ cell, part: this.effective(cell.r, cell.c)! }));
   }
 
   // 독립 파츠 중 범위 안에 입력 파츠나 그 와이어의 효과 파츠가 있는 것들.
@@ -307,27 +330,15 @@ export function combine(
   return a;
 }
 
-// 형태 파츠가 와이어를 구간으로 나눈다. 성격·명중 파츠는 바로 앞 구간의 형태에 붙는다.
-// 와이어가 형태 파츠로 시작하면 그 형태가 첫 구간이고, 아니면 첫 구간은 기본 투사체다.
-export function segmentsOf(effects: PartDef[]): { form: Form; parts: PartDef[] }[] {
-  const segs: { form: Form; parts: PartDef[] }[] = [{ form: 'projectile', parts: [] }];
-  effects.forEach((e, i) => {
-    if (e.form && i === 0) segs[0].form = e.form;
-    else if (e.form) segs.push({ form: e.form, parts: [] });
-    segs[segs.length - 1].parts.push(e);
-  });
-  return segs;
-}
-
-// 입력 파츠 하나가 발동했을 때 와이어를 따라 만들어지는 공격. 뒤 구간일수록 피해가 줄어든다.
+// 입력 파츠 하나가 발동했을 때 와이어를 따라 만들어지는 공격.
+// 형태는 와이어의 첫 번째 형태 파츠가 정하고, 없으면 기본 투사체다. 위치와 상관없이 형태는 하나뿐이다.
 export function activate(board: Board, input: Cell): Activation | null {
   const part = board.get(input.r, input.c);
   if (part?.kind !== 'input') return null;
-  const bonus = board.boostBonus(input);
-  const segments = segmentsOf(board.effectsOn(input).map((e) => e.part)).map((s, i) =>
-    combine(s.parts, bonus, (part.damage ?? BASE_ATTACK.damage) * FOLLOW_DAMAGE ** i, s.form),
-  );
-  return { cells: [input, ...board.wire(input)], segments };
+  const effects = board.effectsOn(input).map((e) => e.part);
+  const form = effects.find((e) => e.form)?.form ?? 'projectile';
+  const attack = combine(effects, board.boostBonus(input), part.damage ?? BASE_ATTACK.damage, form);
+  return { cells: [input, ...board.wire(input)], attack };
 }
 
 // 최종 쿨타임(초). 이동할 때 입력은 이 값 × 이동속도만큼 움직일 때마다 발동한다.

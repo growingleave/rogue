@@ -19,8 +19,5 @@ export const BRANCH_DAMAGE = 0.5;
 // 파츠 설명의 모든 숫자에 이 세기를 곱한다(증폭기와 같은 방식).
 export const SIGNAL_DECAY = 0.9;
 
-// 이어 터지기: 뒤 구간은 한 단계마다 피해가 이 비율로 줄어든다.
-export const FOLLOW_DAMAGE = 0.5;
-
 export const SHOCK_RADIUS = 160;
 export const SHOCK_TIME = 0.3;

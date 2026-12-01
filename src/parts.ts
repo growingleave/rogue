@@ -56,7 +56,7 @@ export interface PartDef {
   wire?: number;
   // 와이어에서 차지하는 칸 수. 없으면 1.
   weight?: number;
-  // 공격 형태 파츠. 와이어를 구간으로 나눈다.
+  // 공격 형태 파츠. 한 와이어에서 첫 번째 형태 파츠만 작동한다.
   form?: Form;
   mod?: EffectMod;
   // 독립 파츠의 범위.
@@ -230,7 +230,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '•',
     form: 'projectile',
-    desc: '공격 형태를 투사체로 정한다. 와이어 처음이 아니면 앞 공격이 맞은 자리에서 투사체가 이어서 나간다.',
+    desc: '공격 형태를 투사체로 정한다. 형태 파츠가 없어도 기본은 투사체다.',
   },
   {
     id: 'shockwave',
@@ -374,7 +374,7 @@ export function statLines(p: PartDef): StatLine[] {
   if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 ${p.weight}칸을 차지`, tone: 'bad' });
   if (p.range) plain(`범위: ${RANGE_NAME[p.range]}`);
   const m = p.mod ?? {};
-  if (p.form) plain(`공격 형태: ${FORM_NAME[p.form]}. 와이어 중간에 있으면 앞 공격이 맞은 자리에서 이어서 발동`);
+  if (p.form) plain(`공격 형태: ${FORM_NAME[p.form]}. 한 와이어에서 첫 번째 형태 파츠만 작동`);
   if (p.form === 'laser') {
     plain(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번 피해 = 공격 피해 × ${num(LASER_TICK_DAMAGE)}`);
   }

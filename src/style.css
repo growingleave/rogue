@@ -170,6 +170,24 @@ select {
   background: var(--boost);
 }
 
+.cell.off .icon,
+.cell.off .name {
+  opacity: 0.35;
+}
+
+.cell .off-tag {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 107, 107, 0.85);
+  color: #fff;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .cell.picked {
   box-shadow: inset 0 0 0 3px var(--cyan);
 }

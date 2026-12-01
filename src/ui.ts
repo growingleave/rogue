@@ -64,26 +64,24 @@ const PRESETS: Preset[] = [
     wires: [[[1, 0], [[1, 1], [1, 2], [2, 2]]]],
   },
   {
-    name: '산탄 → 충격파',
+    name: '산탄 충격파',
     parts: [
       [1, 0, 'in-timer'],
-      [1, 1, 'shotgun'],
-      [1, 2, 'homing'],
-      [1, 3, 'shockwave'],
-      [2, 3, 'burn'],
+      [1, 1, 'shockwave'],
+      [1, 2, 'shotgun'],
+      [1, 3, 'burn'],
     ],
-    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3], [2, 3]]]],
+    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3]]]],
   },
   {
-    name: '레이저 → 유도탄',
+    name: '유도 레이저',
     parts: [
       [1, 0, 'in-still'],
       [1, 1, 'laser'],
-      [1, 2, 'projectile'],
-      [1, 3, 'homing'],
-      [2, 3, 'explode'],
+      [1, 2, 'homing'],
+      [1, 3, 'explode'],
     ],
-    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3], [2, 3]]]],
+    wires: [[[1, 0], [[1, 1], [1, 2], [1, 3]]]],
   },
   {
     name: '증폭 과출력',
@@ -235,12 +233,14 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     wireFrom = null;
     selected = null;
     picked = null;
+    placedAt = null;
     refresh();
   });
 
   roots.clear.addEventListener('click', () => {
     board.clear();
     picked = null;
+    placedAt = null;
     refresh();
   });
 
@@ -280,6 +280,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     } else if (d.mode === 'move' && !board.get(d.last.r, d.last.c)) {
       board.move(d.start, d.last);
       picked = d.last;
+      placedAt = null;
       refresh();
     } else if (d.mode === 'wire') {
       refresh();
@@ -374,7 +375,10 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
       at = picked;
     } else if (selected) {
       part = PART_BY_ID.get(selected) ?? null;
-      at = hover ?? placedAt;
+      at = hover;
+    } else if (placedAt) {
+      part = board.get(placedAt.r, placedAt.c);
+      at = placedAt;
     }
     const cells = part?.range && at ? board.rangeCells(at, part.range) : [];
     for (let r = 0; r < board.rows; r++) {
@@ -394,9 +398,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
   function onTap(cell: Cell): void {
     if (wiring) return wireTap(cell);
     const part = board.get(cell.r, cell.c);
+    placedAt = null;
     if (selected) {
+      // 한 번 놓으면 빈손으로 돌아간다. 방금 놓은 파츠의 범위와 수치는 다음 조작 전까지 보여준다.
       board.set(cell.r, cell.c, selected);
       placedAt = cell;
+      selected = null;
     } else if (picked && same(picked, cell)) {
       picked = null;
     } else if (picked && !part) {
@@ -423,6 +430,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     }
     picked = null;
     selected = null;
+    placedAt = null;
     wiring = false;
     wireFrom = null;
     refresh();
@@ -439,14 +447,16 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         const isPicked = !!picked && picked.r === r && picked.c === c;
         const isSource = wiring && !!wireFrom && wireFrom.r === r && wireFrom.c === c;
         const canWire = candidates.some((p) => p.r === r && p.c === c);
+        const off = !!part && board.isOff({ r, c });
         el.className =
           `cell${part ? ` kind-${part.kind}` : ''}${isPicked ? ' picked' : ''}` +
-          `${isSource ? ' wire-src' : ''}${canWire ? ' can-wire' : ''}`;
+          `${isSource ? ' wire-src' : ''}${canWire ? ' can-wire' : ''}${off ? ' off' : ''}`;
         el.replaceChildren();
         if (part) {
           el.append(span('icon', part.icon), span('name', part.name));
           const badge = weightBadge(part);
           if (badge) el.append(badge);
+          if (off) el.append(span('off-tag', '효과 없음'));
         }
         if (isPicked) {
           const del = document.createElement('button');
@@ -505,15 +515,23 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
         part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
           : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
-      return showPart(part, extra, hint);
+      return showPart(part, extra, hint, board.isOff(picked));
     }
-    if (selected) return showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다.');
+    if (selected) return showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.');
+    if (placedAt && board.get(placedAt.r, placedAt.c)) {
+      return showPart(
+        board.effective(placedAt.r, placedAt.c)!,
+        [],
+        '놓았다. 더 놓으려면 파츠를 다시 고른다.',
+        board.isOff(placedAt),
+      );
+    }
     showText('아래에서 파츠를 고르고 판의 칸을 눌러 놓는다. 놓인 파츠를 누르면 수치를 보고 옮기거나 지울 수 있다.');
   }
 
   function inputSummary(cell: Cell): string[] {
     const part = board.get(cell.r, cell.c)!;
-    const segments = activate(board, cell)!.segments;
+    const a = activate(board, cell)!.attack;
     const cd = intervalOf(board, cell);
     const per = part.per ?? 1;
     const every =
@@ -526,9 +544,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
             : part.trigger === 'damage'
               ? `피해 ${Number((cd * per).toFixed(1))}마다`
               : `${cd.toFixed(2)}초마다`;
-    const chain = segments
-      .map((a) => `${FORM_LABEL[a.form]} ${a.count}${a.form === 'shockwave' ? '겹' : '발'}(피해 ${a.damage.toFixed(1)})`)
-      .join(' → 맞은 자리에서 ');
+    const chain = `${FORM_LABEL[a.form]} ${a.count}${a.form === 'shockwave' ? '겹' : a.form === 'laser' ? '줄' : '발'}(피해 ${a.damage.toFixed(1)})`;
     return [`지금 이 입력의 공격 (${every}): ${chain}`, `와이어 ${wireUse(cell)}`];
   }
 
@@ -536,13 +552,18 @@ export function mountUI(roots: UIRoots, board: Board, game: Game): void {
     return `${board.cost(board.wire(input))}/${board.capacity(input)}칸`;
   }
 
-  function showPart(part: PartDef, extra: string[], hint: string): void {
+  // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.
+  function showPart(part: PartDef, extra: string[], hint: string, off = false): void {
     const title = document.createElement('div');
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
     const list = document.createElement('ul');
     const notes: StatLine[] = extra.map((text) => ({ text, tone: 'plain' }));
-    for (const line of [...statLines(part), ...notes]) {
+    const stats = off ? statLines(part).map((l): StatLine => ({ ...l, tone: 'plain' })) : statLines(part);
+    const lead: StatLine[] = off
+      ? [{ text: '효과 없음: 이 와이어에는 앞에 이미 형태 파츠가 있다. 형태는 와이어에서 첫 번째만 작동한다.', tone: 'bad' }]
+      : [];
+    for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');
       li.textContent = line.text;
       if (line.tone !== 'plain') li.className = `stat-${line.tone}`;
