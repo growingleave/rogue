@@ -2,12 +2,13 @@ import './style.css';
 import { Board } from './board';
 import { Game } from './game';
 import { Input } from './input';
+import { BOARD_SIZE } from './tuning';
 import { mountUI } from './ui';
 
 const $ = (id: string) => document.getElementById(id)!;
 
 const canvas = $('arena') as HTMLCanvasElement;
-const board = new Board(4, 4);
+const board = new Board(BOARD_SIZE, BOARD_SIZE);
 const game = new Game(canvas, new Input(canvas), board);
 
 mountUI(

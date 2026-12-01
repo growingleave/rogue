@@ -1,5 +1,8 @@
 // 초안용 임시 수치. 게임 동작과 화면의 수치 설명이 모두 여기를 읽는다.
 
+// 파츠 판 크기(칸). 기획의 4x4보다 크게 시험하는 임시값.
+export const BOARD_SIZE = 5;
+
 export const PLAYER_SPEED = 220;
 export const MAX_PROJECTILES = 200;
 
