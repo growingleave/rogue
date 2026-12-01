@@ -1,0 +1,123 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Board } from './board';
+import { Game, type Director, type Foe } from './game';
+
+beforeAll(() => {
+  (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
+});
+
+const at = (r: number, c: number) => ({ r, c });
+
+// 적을 고정된 자리에 세우는 측정용 배치. 플레이어는 (200, 300)에서 움직이지 않는다.
+class Field implements Director {
+  kills = 0;
+  constructor(private spots: { x: number; y: number; hp: number }[]) {}
+  placed = false;
+  update(_dt: number, game: Game): void {
+    if (this.placed) return;
+    this.placed = true;
+    for (const s of this.spots) game.addFoe('t', s.x, s.y, 13, s.hp);
+  }
+  onKill(): void {
+    this.kills++;
+  }
+  drawFoe(): void {}
+}
+
+function setup(parts: [number, number, string][], wire: [number, number][], spots: { x: number; y: number; hp: number }[]) {
+  const board = new Board(5, 5);
+  for (const [r, c, id] of parts) board.set(r, c, id);
+  board.setWire(at(1, 0), wire.map(([r, c]) => at(r, c)));
+  const canvas = {
+    width: 0,
+    height: 0,
+    getBoundingClientRect: () => ({ width: 1000, height: 600 }),
+    getContext: () => ({ setTransform() {} }),
+  } as unknown as HTMLCanvasElement;
+  const field = new Field(spots);
+  const game = new Game(canvas, { move: () => ({ x: 0, y: 0 }), joy: null, joyRadius: 50 } as never, board, field);
+  game.showDamage = false;
+  return { game, field, board };
+}
+
+const run = (game: Game, seconds: number) => {
+  for (let i = 0; i < seconds * 60; i++) game.update(1 / 60);
+};
+const lost = (f: Foe) => f.maxHp - f.hp;
+
+describe('combat forms', () => {
+  it('swings hit every enemy in the arc but not ones behind or far away', () => {
+    const { game } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'swing']],
+      [[1, 1]],
+      [
+        { x: 290, y: 300, hp: 1e6 },
+        { x: 280, y: 330, hp: 1e6 },
+        { x: 110, y: 300, hp: 1e6 },
+        { x: 600, y: 300, hp: 1e6 },
+      ],
+    );
+    run(game, 1.1);
+    const [front, side, behind, far] = game.foes;
+    expect(lost(front)).toBeGreaterThan(0);
+    expect(lost(side)).toBeGreaterThan(0);
+    expect(lost(behind)).toBe(0);
+    expect(lost(far)).toBe(0);
+  });
+
+  it('chains lightning to nearby enemies with falling damage', () => {
+    const { game } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'chain']],
+      [[1, 1]],
+      [
+        { x: 300, y: 300, hp: 1e6 },
+        { x: 400, y: 300, hp: 1e6 },
+        { x: 500, y: 300, hp: 1e6 },
+        { x: 900, y: 300, hp: 1e6 },
+      ],
+    );
+    run(game, 1.05);
+    const [a, b, c, far] = game.foes;
+    expect(lost(a)).toBeCloseTo(8);
+    expect(lost(b)).toBeCloseTo(8 * 0.85);
+    expect(lost(c)).toBeCloseTo(8 * 0.85 ** 2);
+    expect(lost(far)).toBe(0);
+  });
+
+  it('only shoots at enemies within targeting range', () => {
+    const { game } = setup([[1, 0, 'in-timer']], [], [{ x: 950, y: 300, hp: 1e6 }]);
+    game.player.x = 100;
+    run(game, 3);
+    expect(lost(game.foes[0])).toBe(0);
+  });
+});
+
+describe('hit effects', () => {
+  it('stacks poison up to the cap', () => {
+    const { game } = setup([[1, 0, 'in-timer'], [1, 1, 'rapid'], [1, 2, 'poison']], [[1, 1], [1, 2]], [{ x: 320, y: 300, hp: 1e6 }]);
+    run(game, 5);
+    expect(game.foes[0].poison.length).toBe(5);
+  });
+
+  it('executes weakened enemies and the kill input fires on kills', () => {
+    const { game, field } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'execute'], [3, 0, 'in-kill']],
+      [[1, 1]],
+      [{ x: 320, y: 300, hp: 24 }, { x: 330, y: 340, hp: 24 }, { x: 330, y: 260, hp: 24 }],
+    );
+    // 피해 10짜리 두 발이면 체력 4(17%)만 남아 처형된다. 두 번째 처치에 처치 입력(피해 12)이 발동해
+    // 셋째 적을 맞히고, 타이머 한 발이 더 맞으면 셋째도 처형된다.
+    run(game, 2.5);
+    expect(field.kills).toBe(1);
+    run(game, 4);
+    expect(field.kills).toBe(3);
+  });
+
+  it('marks make enemies take more damage', () => {
+    const plain = setup([[1, 0, 'in-timer']], [], [{ x: 320, y: 300, hp: 1e6 }]);
+    const marked = setup([[1, 0, 'in-timer'], [1, 1, 'mark']], [[1, 1]], [{ x: 320, y: 300, hp: 1e6 }]);
+    run(plain.game, 3.05);
+    run(marked.game, 3.05);
+    expect(lost(marked.game.foes[0])).toBeGreaterThan(lost(plain.game.foes[0]));
+  });
+});

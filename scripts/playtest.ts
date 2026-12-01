@@ -18,9 +18,13 @@ for (const build of ['start', 'mid', 'late']) {
   let game: any;
   // 피하는 봇: 적과 적 탄에서 멀어지고, 가운데로 살짝 끌린다.
   const move = () => {
-    let x = (game.w / 2 - game.player.x) * 0.002, y = (game.h / 2 - game.player.y) * 0.002;
+    let x = (game.worldW / 2 - game.player.x) * 0.002, y = (game.worldH / 2 - game.player.y) * 0.002;
     for (const f of game.foes) { const dx = game.player.x - f.x, dy = game.player.y - f.y; const d2 = dx * dx + dy * dy + 1; x += dx / d2 * 60; y += dy / d2 * 60; }
     for (const b of game.enemyBullets) { const dx = game.player.x - b.x, dy = game.player.y - b.y; const d2 = dx * dx + dy * dy + 1; x += dx / d2 * 120; y += dy / d2 * 120; }
+    // 가장 가까운 적이 280px보다 멀면 다가간다(사람처럼 싸울 거리를 유지).
+    let near: any = null; let nd = Infinity;
+    for (const f of game.foes) { const d = Math.hypot(f.x - game.player.x, f.y - game.player.y); if (d < nd) { nd = d; near = f; } }
+    if (near && nd > 280) { x += (near.x - game.player.x) / nd * 0.02; y += (near.y - game.player.y) / nd * 0.02; }
     const l = Math.hypot(x, y); return l > 0.01 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
   };
   game = new Game(canvas, { joy: null, joyRadius: 50, move } as any, board, d);

@@ -31,25 +31,31 @@ export interface EnemyDef {
   desc: string;
 }
 
+// 적 수를 늘린 대신 한 마리의 체력과 골드는 낮다. 골드는 기댓값이다(0.4 = 40% 확률로 1골드).
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
-  grunt: { name: '졸개', hp: 20, speed: 70, r: 13, contact: 8, gold: 1, color: '#e0605a', cost: 1, from: 1, weight: 3, desc: '곧장 다가온다.' },
-  runner: { name: '질주병', hp: 10, speed: 135, r: 10, contact: 6, gold: 1, color: '#ff9f43', cost: 1, from: 2, weight: 2, desc: '빠르게 흔들리며 다가온다.' },
-  swarm: { name: '벌레떼', hp: 6, speed: 105, r: 8, contact: 4, gold: 1, color: '#d9c84a', cost: 5, from: 3, group: 6, weight: 1.5, desc: '여섯 마리가 한 곳에서 몰려온다.' },
-  shooter: { name: '사수', hp: 25, speed: 60, r: 13, contact: 6, gold: 3, color: '#b98cff', cost: 3, from: 4, weight: 1.5, desc: '거리를 두고 빛난 뒤 탄을 쏜다.' },
-  bomber: { name: '자폭병', hp: 16, speed: 100, r: 12, contact: 0, gold: 2, color: '#ffd23f', cost: 2, from: 6, weight: 1.2, desc: '가까이 오면 멈춰 깜빡이다 터진다. 먼저 잡으면 터지지 않는다.' },
-  charger: { name: '돌진병', hp: 45, speed: 55, r: 15, contact: 14, gold: 3, color: '#4bd0a0', cost: 3, from: 7, weight: 1.2, desc: '선으로 방향을 예고한 뒤 빠르게 돌진한다.' },
-  brute: { name: '중장병', hp: 110, speed: 42, r: 22, contact: 18, gold: 5, color: '#c46a3a', cost: 5, from: 8, weight: 1, desc: '느리지만 단단하고 아프다.' },
-  splitter: { name: '분열체', hp: 45, speed: 58, r: 17, contact: 10, gold: 2, color: '#7bd35a', cost: 4, from: 9, weight: 1, desc: '죽으면 빠른 조각 셋으로 갈라진다.' },
-  mini: { name: '조각', hp: 9, speed: 120, r: 8, contact: 5, gold: 0, color: '#7bd35a', cost: 0, from: 99, desc: '분열체에서 나온다.' },
+  grunt: { name: '졸개', hp: 10, speed: 70, r: 13, contact: 8, gold: 0.4, color: '#e0605a', cost: 1, from: 1, weight: 3, desc: '곧장 다가온다.' },
+  runner: { name: '질주병', hp: 5, speed: 135, r: 10, contact: 6, gold: 0.4, color: '#ff9f43', cost: 1, from: 2, weight: 2, desc: '빠르게 흔들리며 다가온다.' },
+  swarm: { name: '벌레떼', hp: 3, speed: 105, r: 8, contact: 4, gold: 0.3, color: '#d9c84a', cost: 5, from: 3, group: 6, weight: 1.5, desc: '여섯 마리가 한 곳에서 몰려온다.' },
+  shooter: { name: '사수', hp: 12, speed: 60, r: 13, contact: 6, gold: 1.2, color: '#b98cff', cost: 3, from: 4, weight: 1.5, desc: '거리를 두고 빛난 뒤 탄을 쏜다.' },
+  bomber: { name: '자폭병', hp: 8, speed: 100, r: 12, contact: 0, gold: 0.8, color: '#ffd23f', cost: 2, from: 6, weight: 1.2, desc: '가까이 오면 멈춰 깜빡이다 터진다. 먼저 잡으면 터지지 않는다.' },
+  charger: { name: '돌진병', hp: 22, speed: 55, r: 15, contact: 14, gold: 1.2, color: '#4bd0a0', cost: 3, from: 7, weight: 1.2, desc: '선으로 방향을 예고한 뒤 빠르게 돌진한다.' },
+  brute: { name: '중장병', hp: 55, speed: 42, r: 22, contact: 18, gold: 2, color: '#c46a3a', cost: 5, from: 8, weight: 1, desc: '느리지만 단단하고 아프다.' },
+  splitter: { name: '분열체', hp: 22, speed: 58, r: 17, contact: 10, gold: 0.8, color: '#7bd35a', cost: 4, from: 9, weight: 1, desc: '죽으면 빠른 조각 셋으로 갈라진다.' },
+  mini: { name: '조각', hp: 5, speed: 120, r: 8, contact: 5, gold: 0, color: '#7bd35a', cost: 0, from: 99, desc: '분열체에서 나온다.' },
   boss: { name: '거대 코어', hp: 500, speed: 38, r: 34, contact: 25, gold: 40, color: '#ff3b3b', cost: 0, from: 99, desc: '사방으로 탄을 뿌리고 졸개를 부른다.' },
 };
+
+// 맵 크기(화면보다 크다). 카메라가 플레이어를 따라간다.
+export const WORLD_W = 2400;
+export const WORLD_H = 1600;
 
 export const LAST_WAVE = 20;
 export const isBossWave = (n: number) => n > 0 && n % 5 === 0;
 // 적 체력 배수. 측정 결과에 맞춘 임시 곡선(docs/DEVELOPMENT_PLAN.md 참고).
 export const hpScale = (n: number) => 1 + 0.58 * Math.max(0, n - 1) ** 0.8;
 export const damageScale = (n: number) => 1 + 0.06 * (n - 1);
-export const waveBudget = (n: number) => Math.round(8 + 4 * n);
+// 예산 1 = 졸개 한 마리. 이전보다 적을 2.5배 많이 내보낸다.
+export const waveBudget = (n: number) => Math.round(2.5 * (8 + 4 * n));
 export const waveDuration = (n: number) => Math.min(20 + 2 * n, 45);
 // 웨이브를 넘기면 받는 골드.
 export const clearBonus = (n: number) => 3 + n;
@@ -119,8 +125,14 @@ export class WaveDirector implements Director {
   private markers: Marker[] = [];
   private states = new Map<number, EnemyState>();
   private boss: Foe | null = null;
+  private decor: Decor[] = [];
 
   constructor(private rng: () => number = Math.random) {}
+
+  resize(game: Game): void {
+    game.setWorld(WORLD_W, WORLD_H);
+    if (this.decor.length === 0) this.decor = makeDecor(WORLD_W, WORLD_H);
+  }
 
   start(n: number, game: Game): void {
     this.wave = n;
@@ -144,7 +156,7 @@ export class WaveDirector implements Director {
     this.elapsed += dt;
     while (this.plan.length > 0 && this.plan[0].t <= this.elapsed) {
       const s = this.plan.shift()!;
-      const [x, y] = this.edgePoint(game);
+      const [x, y] = this.spawnPoint(game);
       this.markers.push({ kind: s.kind, x, y, t: MARKER_TIME });
     }
     this.markers = this.markers.filter((m) => {
@@ -179,18 +191,24 @@ export class WaveDirector implements Director {
     return foe;
   }
 
-  // 화면 가장자리에서 등장한다. 플레이어와 너무 가까우면 반대쪽으로 옮긴다.
-  private edgePoint(game: Game): [number, number] {
+  // 화면 바로 바깥(맵 안)에서 등장한다. 맵 가장자리에 막혀 플레이어와 너무 가까우면 다른 방향을 고른다.
+  private spawnPoint(game: Game): [number, number] {
     const m = 24;
-    const side = Math.floor(this.rng() * 4);
-    const u = this.rng();
-    let x = side < 2 ? m + u * (game.w - 2 * m) : side === 2 ? m : game.w - m;
-    let y = side === 0 ? m : side === 1 ? game.h - m : m + u * (game.h - 2 * m);
-    if (Math.hypot(x - game.player.x, y - game.player.y) < 180) {
-      x = game.w - x;
-      y = game.h - y;
+    const reach = Math.hypot(game.w, game.h) / 2 + 40;
+    let best: [number, number] = [m, m];
+    let bestD = -1;
+    for (let i = 0; i < 6; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const x = Math.min(Math.max(game.player.x + Math.cos(a) * reach, m), game.worldW - m);
+      const y = Math.min(Math.max(game.player.y + Math.sin(a) * reach, m), game.worldH - m);
+      const d = Math.hypot(x - game.player.x, y - game.player.y);
+      if (d >= 220) return [x, y];
+      if (d > bestD) {
+        bestD = d;
+        best = [x, y];
+      }
     }
-    return [x, y];
+    return best;
   }
 
   private think(f: Foe, dt: number, game: Game): void {
@@ -203,7 +221,7 @@ export class WaveDirector implements Director {
     const dist = Math.hypot(px - f.x, py - f.y);
     const toward = Math.atan2(py - f.y, px - f.x);
     let angle = toward;
-    let speed = def.speed;
+    let speed = def.speed * game.speedFactor(f);
 
     switch (st.kind) {
       case 'runner':
@@ -240,7 +258,7 @@ export class WaveDirector implements Director {
           }
         } else if (st.state === 'dash') {
           angle = st.dir;
-          speed = 500;
+          speed = 500 * game.speedFactor(f);
           st.t -= dt;
           if (st.t <= 0) {
             st.state = 'walk';
@@ -291,8 +309,8 @@ export class WaveDirector implements Director {
 
     f.x += Math.cos(angle) * speed * dt;
     f.y += Math.sin(angle) * speed * dt;
-    f.x = Math.min(Math.max(f.x, f.r), game.w - f.r);
-    f.y = Math.min(Math.max(f.y, f.r), game.h - f.r);
+    f.x = Math.min(Math.max(f.x, f.r), game.worldW - f.r);
+    f.y = Math.min(Math.max(f.y, f.r), game.worldH - f.r);
     if (def.contact > 0 && Math.hypot(px - f.x, py - f.y) <= f.r + PLAYER_RADIUS) game.hurtPlayer(def.contact * dmg);
   }
 
@@ -324,7 +342,8 @@ export class WaveDirector implements Director {
     this.states.delete(f.id);
     if (!st || !this.active) return;
     this.kills++;
-    const gold = ENEMIES[st.kind].gold;
+    const g = ENEMIES[st.kind].gold;
+    const gold = Math.floor(g) + (this.rng() < g - Math.floor(g) ? 1 : 0);
     if (gold > 0) {
       this.onGold(gold);
       game.floater(f.x, f.y - f.r - 4, `+${gold}`, '#ffd76a');
@@ -339,6 +358,7 @@ export class WaveDirector implements Director {
   }
 
   drawBack(g: CanvasRenderingContext2D, game: Game): void {
+    drawDecor(g, this.decor, game);
     g.lineWidth = 3;
     for (const m of this.markers) {
       g.strokeStyle = `rgba(255, 90, 90, ${0.4 + 0.6 * Math.abs(Math.sin(m.t * 12))})`;
@@ -424,6 +444,7 @@ export class WaveDirector implements Director {
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#ffd76a';
     g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
+    this.minimap(g, game);
     if (boss) {
       const w = Math.min(320, game.w - 40);
       bar(g, (game.w - w) / 2, game.h - 24, w, 10, boss.hp / boss.maxHp, '#ff3b3b');
@@ -433,6 +454,131 @@ export class WaveDirector implements Director {
       g.fillText(ENEMIES.boss.name, game.w / 2, game.h - 30);
     }
   }
+
+  // 오른쪽 위 작은 지도: 맵 전체, 지금 보이는 곳, 적과 플레이어.
+  private minimap(g: CanvasRenderingContext2D, game: Game): void {
+    const mw = Math.min(130, game.w * 0.3);
+    const k = mw / game.worldW;
+    const mh = game.worldH * k;
+    const x0 = game.w - mw - 10;
+    const y0 = 50;
+    g.fillStyle = 'rgba(5, 13, 26, 0.75)';
+    g.fillRect(x0, y0, mw, mh);
+    g.strokeStyle = 'rgba(79, 227, 255, 0.5)';
+    g.lineWidth = 1;
+    g.strokeRect(x0, y0, mw, mh);
+    g.strokeStyle = 'rgba(232, 244, 255, 0.45)';
+    g.strokeRect(x0 + game.cam.x * k, y0 + game.cam.y * k, game.w * k, game.h * k);
+    for (const f of game.foes) {
+      g.fillStyle = f.kind === 'boss' ? '#ff3b3b' : '#ff7a6a';
+      const s = f.kind === 'boss' ? 4 : 2;
+      g.fillRect(x0 + f.x * k - s / 2, y0 + f.y * k - s / 2, s, s);
+    }
+    g.fillStyle = '#4fe3ff';
+    g.beginPath();
+    g.arc(x0 + game.player.x * k, y0 + game.player.y * k, 2.5, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// 맵 바닥 장식: 금속판, 회로선, 환풍구, 빛나는 노드. 적과 헷갈리지 않게 어둡고 푸른색만 쓴다.
+interface Decor {
+  kind: 'plate' | 'trace' | 'vent' | 'node';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  pts?: [number, number][];
+}
+
+function makeDecor(W: number, H: number): Decor[] {
+  let seed = 20240607;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const out: Decor[] = [];
+  const cell = 160;
+  for (let gy = 0; gy < H; gy += cell) {
+    for (let gx = 0; gx < W; gx += cell) {
+      const roll = rand();
+      const x = gx + rand() * (cell - 60) + 10;
+      const y = gy + rand() * (cell - 60) + 10;
+      if (roll < 0.3) out.push({ kind: 'plate', x, y, w: 50 + rand() * 90, h: 40 + rand() * 70 });
+      else if (roll < 0.55) {
+        const pts: [number, number][] = [[x, y]];
+        let cx = x;
+        let cy = y;
+        for (let i = 0; i < 3; i++) {
+          if (i % 2 === 0) cx += (rand() < 0.5 ? -1 : 1) * (40 + rand() * 80);
+          else cy += (rand() < 0.5 ? -1 : 1) * (40 + rand() * 80);
+          pts.push([cx, cy]);
+        }
+        const xs = pts.map((p) => p[0]);
+        const ys = pts.map((p) => p[1]);
+        out.push({ kind: 'trace', x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), pts });
+      } else if (roll < 0.68) out.push({ kind: 'vent', x, y, w: 46, h: 30 });
+      else if (roll < 0.8) out.push({ kind: 'node', x, y, w: 0, h: 0 });
+    }
+  }
+  return out;
+}
+
+function drawDecor(g: CanvasRenderingContext2D, decor: Decor[], game: Game): void {
+  const vx = game.cam.x - 20;
+  const vy = game.cam.y - 20;
+  const vw = game.w + 40;
+  const vh = game.h + 40;
+  for (const d of decor) {
+    if (d.x + d.w < vx || d.x > vx + vw || d.y + d.h < vy || d.y > vy + vh) continue;
+    if (d.kind === 'plate') {
+      g.fillStyle = 'rgba(30, 64, 100, 0.28)';
+      g.strokeStyle = 'rgba(79, 227, 255, 0.12)';
+      g.lineWidth = 1;
+      g.fillRect(d.x, d.y, d.w, d.h);
+      g.strokeRect(d.x, d.y, d.w, d.h);
+      g.fillStyle = 'rgba(120, 180, 220, 0.18)';
+      for (const [cx, cy] of [[d.x + 5, d.y + 5], [d.x + d.w - 5, d.y + 5], [d.x + 5, d.y + d.h - 5], [d.x + d.w - 5, d.y + d.h - 5]]) {
+        g.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+      }
+    } else if (d.kind === 'trace' && d.pts) {
+      g.strokeStyle = 'rgba(79, 227, 255, 0.16)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(d.pts[0][0], d.pts[0][1]);
+      for (const [x, y] of d.pts.slice(1)) g.lineTo(x, y);
+      g.stroke();
+      g.fillStyle = 'rgba(79, 227, 255, 0.3)';
+      for (const [x, y] of [d.pts[0], d.pts[d.pts.length - 1]]) {
+        g.beginPath();
+        g.arc(x, y, 3, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (d.kind === 'vent') {
+      g.fillStyle = 'rgba(10, 24, 40, 0.8)';
+      g.fillRect(d.x, d.y, d.w, d.h);
+      g.strokeStyle = 'rgba(120, 160, 200, 0.22)';
+      g.lineWidth = 2;
+      for (let i = 1; i < 5; i++) {
+        g.beginPath();
+        g.moveTo(d.x + 4, d.y + (d.h * i) / 5);
+        g.lineTo(d.x + d.w - 4, d.y + (d.h * i) / 5);
+        g.stroke();
+      }
+    } else {
+      const pulse = 0.25 + 0.2 * Math.sin(game.time * 2 + d.x);
+      g.fillStyle = `rgba(79, 227, 255, ${pulse})`;
+      g.beginPath();
+      g.arc(d.x, d.y, 4, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // 맵 경계
+  g.strokeStyle = 'rgba(79, 227, 255, 0.6)';
+  g.lineWidth = 6;
+  g.strokeRect(-3, -3, game.worldW + 6, game.worldH + 6);
+  g.strokeStyle = 'rgba(255, 200, 80, 0.25)';
+  g.lineWidth = 2;
+  g.setLineDash([18, 12]);
+  g.strokeRect(10, 10, game.worldW - 20, game.worldH - 20);
+  g.setLineDash([]);
 }
 
 function polygon(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, rot: number): void {

@@ -36,8 +36,8 @@ class Bench implements Director {
       const d = Math.hypot(dx, dy);
       if (d > 40) {
         const a = Math.atan2(dy, dx) + Math.sin(game.time * 2 + f.id) * 0.9;
-        f.x += Math.cos(a) * FOE_SPEED * dt;
-        f.y += Math.sin(a) * FOE_SPEED * dt;
+        f.x += Math.cos(a) * FOE_SPEED * game.speedFactor(f) * dt;
+        f.y += Math.sin(a) * FOE_SPEED * game.speedFactor(f) * dt;
       }
     }
     const live = game.foes.filter((f) => !f.dead);
@@ -65,7 +65,13 @@ class Bench implements Director {
 
 export type Setup = (b: Board) => void;
 
-export function dps(setup: Setup, moving = true): number {
+// moving을 정하지 않으면 계속 움직일 때와 멈춰 설 때의 평균이다(사람은 피하다가 서서 싸우기도 한다).
+export function dps(setup: Setup, moving?: boolean): number {
+  if (moving === undefined) return (run(setup, true) + run(setup, false)) / 2;
+  return run(setup, moving);
+}
+
+function run(setup: Setup, moving: boolean): number {
   const board = new Board(5, 5);
   setup(board);
   const canvas = {

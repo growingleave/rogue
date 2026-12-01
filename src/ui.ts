@@ -1,13 +1,12 @@
 import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, PARTS, PART_BY_ID, statLines, type Form, type PartDef, type StatLine } from './parts';
+import { ALL_PARTS, FORM_NAME, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const UNIT = 100;
 
-const FORM_LABEL: Record<Form, string> = { projectile: '투사체', laser: '레이저', shockwave: '충격파' };
 
 const KIND_NAME: Record<PartDef['kind'], string> = {
   input: '입력 파츠',
@@ -15,10 +14,12 @@ const KIND_NAME: Record<PartDef['kind'], string> = {
   boost: '독립 파츠',
 };
 
-const TABS: { kind: PartDef['kind']; label: string }[] = [
-  { kind: 'input', label: '입력' },
-  { kind: 'effect', label: '효과' },
-  { kind: 'boost', label: '독립' },
+export const TABS: { group: PartGroup; label: string }[] = [
+  { group: 'input', label: '입력' },
+  { group: 'form', label: '형태' },
+  { group: 'trait', label: '성격' },
+  { group: 'hit', label: '명중' },
+  { group: 'boost', label: '독립' },
 ];
 
 type At = [number, number];
@@ -181,10 +182,10 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   // 범위 미리보기용: 마우스가 올라간 칸, 방금 파츠를 놓은 칸.
   let hover: Cell | null = null;
   let placedAt: Cell | null = null;
-  let tab: PartDef['kind'] = 'input';
+  let tab: PartGroup = 'input';
   let cellEls: HTMLDivElement[][] = [];
   const tiles = new Map<string, HTMLButtonElement>();
-  const tabButtons = new Map<PartDef['kind'], HTMLButtonElement>();
+  const tabButtons = new Map<PartGroup, HTMLButtonElement>();
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.classList.add('wires');
@@ -246,11 +247,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   for (const t of TABS) {
     const btn = document.createElement('button');
     btn.addEventListener('click', () => {
-      tab = t.kind;
+      tab = t.group;
       refresh();
     });
     tabBar.appendChild(btn);
-    tabButtons.set(t.kind, btn);
+    tabButtons.set(t.group, btn);
   }
   roots.palette.before(tabBar);
 
@@ -531,17 +532,17 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (run && selected && run.count(selected) <= 0) selected = null;
     for (const [id, tile] of tiles) {
       tile.classList.toggle('selected', id === selected);
-      tile.hidden = PART_BY_ID.get(id)!.kind !== tab || (!!run && run.count(id) <= 0);
+      tile.hidden = partGroup(PART_BY_ID.get(id)!) !== tab || (!!run && run.count(id) <= 0);
       const cnt = counts.get(id);
       if (cnt) cnt.textContent = run!.count(id) > 1 ? `×${run!.count(id)}` : '';
     }
     for (const t of TABS) {
-      const btn = tabButtons.get(t.kind)!;
+      const btn = tabButtons.get(t.group)!;
       const n = run
-        ? ALL_PARTS.filter((p) => p.kind === t.kind).reduce((s, p) => s + run.count(p.id), 0)
-        : PARTS.filter((p) => p.kind === t.kind).length;
+        ? ALL_PARTS.filter((p) => partGroup(p) === t.group).reduce((s, p) => s + run.count(p.id), 0)
+        : PARTS.filter((p) => partGroup(p) === t.group).length;
       btn.textContent = `${t.label} ${n}`;
-      btn.classList.toggle('active', t.kind === tab);
+      btn.classList.toggle('active', t.group === tab);
     }
     roots.wire.disabled = locked;
     roots.wire.textContent = wiring ? '배선 완료' : '배선';
@@ -628,8 +629,15 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
             ? `적중 ${Number((cd * per).toFixed(1))}번마다`
             : part.trigger === 'damage'
               ? `피해 ${Number((cd * per).toFixed(1))}마다`
-              : `${cd.toFixed(2)}초마다`;
-    const chain = `${FORM_LABEL[a.form]} ${a.count}${a.form === 'shockwave' ? '겹' : a.form === 'laser' ? '줄' : '발'}(피해 ${a.damage.toFixed(1)})`;
+              : part.trigger === 'kill'
+                ? `처치 ${Number((cd * per).toFixed(1))}번마다`
+                : part.trigger === 'hurt'
+                  ? '맞을 때마다'
+                  : part.trigger === 'graze'
+                    ? `스침 ${Number((cd * per).toFixed(1))}번마다`
+                    : `${cd.toFixed(2)}초마다`;
+    const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', chain: '줄기' };
+    const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
     return [`지금 이 입력의 공격 (${every}): ${chain}`, `와이어 ${wireUse(cell)}`];
   }
 

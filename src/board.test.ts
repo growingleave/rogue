@@ -363,3 +363,39 @@ describe('intervalOf', () => {
     expect(intervalOf(b, at(0, 0))).toBe(Infinity);
   });
 });
+
+describe('new boosts', () => {
+  it('lets an extend part lengthen nearby wires and cuts them when it leaves', () => {
+    const b = new Board(1, 10);
+    b.set(0, 1, 'in-timer');
+    b.set(0, 0, 'extend');
+    expect(b.capacity(at(0, 1))).toBe(8);
+    const row = Array.from({ length: 8 }, (_, i) => at(0, i + 2));
+    expect(b.setWire(at(0, 1), row)).toBe(true);
+    b.set(0, 0, null);
+    expect(b.wire(at(0, 1))).toHaveLength(6);
+  });
+
+  it('gives overcharge damage to inputs only and slows them', () => {
+    const b = new Board();
+    b.set(1, 0, 'in-timer');
+    b.set(0, 0, 'overcharge');
+    expect(activate(b, at(1, 0))!.attack.damage).toBeCloseTo(18);
+    expect(intervalOf(b, at(1, 0))).toBeCloseTo(1.5);
+  });
+
+  it('grows the explosion radius of effect parts next to a blast amplifier', () => {
+    const b = new Board();
+    b.set(1, 0, 'in-timer');
+    b.set(1, 1, 'explode');
+    b.setWire(at(1, 0), [at(1, 1)]);
+    b.set(0, 1, 'blast-amp');
+    expect(activate(b, at(1, 0))!.attack.explodeRadius).toBeCloseTo(55 * 1.5);
+  });
+
+  it('treats wider scatter as a downside when grading', () => {
+    expect(PART_BY_ID.get('wild+')!.mod!.scatter).toBeLessThan(PART_BY_ID.get('wild')!.mod!.scatter!);
+    expect(PART_BY_ID.get('wild-')!.mod!.scatter).toBeGreaterThan(PART_BY_ID.get('wild')!.mod!.scatter!);
+    expect(statLines(PART_BY_ID.get('wild')!).find((l) => l.text.startsWith('방향'))?.tone).toBe('bad');
+  });
+});

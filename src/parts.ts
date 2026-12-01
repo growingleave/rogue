@@ -1,21 +1,55 @@
 // 모든 수치는 초안용 임시값이다.
 import {
+  AURA_RADIUS,
+  AURA_TICKS,
+  AURA_TICK_DAMAGE,
+  AURA_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
+  CHAIN_FALLOFF,
+  CHAIN_HITS,
+  EMBER_TIME,
   LASER_TICKS,
   LASER_TICK_DAMAGE,
   LASER_TIME,
+  MARK_TIME,
   PLAYER_SPEED,
+  POISON_STACKS,
+  POISON_TIME,
+  REPEAT_DELAY,
   SHOCK_RADIUS,
+  SLOW_TIME,
+  STRIKE_DELAY,
+  STRIKE_RADIUS,
+  SWING_RADIUS,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
-export type Form = 'projectile' | 'laser' | 'shockwave';
-export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage';
+export type Form = 'projectile' | 'laser' | 'shockwave' | 'swing' | 'aura' | 'strike' | 'chain' | 'boomerang';
+export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage' | 'kill' | 'hurt' | 'graze';
+// 파츠 목록 탭: 입력, 형태, 성격, 명중, 독립.
+export type PartGroup = 'input' | 'form' | 'trait' | 'hit' | 'boost';
 export type RangeShape = 'plus' | 'x' | 'ring' | 'row' | 'col';
 
-const FORM_NAME: Record<Form, string> = { projectile: '투사체', laser: '레이저', shockwave: '충격파' };
+export const FORM_NAME: Record<Form, string> = {
+  projectile: '투사체',
+  laser: '레이저',
+  shockwave: '충격파',
+  swing: '휘두르기',
+  aura: '오라',
+  strike: '낙뢰',
+  chain: '사슬 번개',
+  boomerang: '부메랑',
+};
+
+const FORM_RULE: Partial<Record<Form, string>> = {
+  swing: `휘두르기: 조준 방향 120° 부채꼴, 반경 ${SWING_RADIUS}px. 탄 수가 하나 늘 때마다 각도 +40°`,
+  aura: `오라: 플레이어 둘레 반경 ${AURA_RADIUS}px, ${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번 피해 = 공격 피해 × ${AURA_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 반경 +30%`,
+  strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
+  chain: `사슬 번개: 가장 가까운 적부터 ${CHAIN_HITS}명까지 튕김, 튕길 때마다 피해 ×${CHAIN_FALLOFF}. 탄 수만큼 사슬이 늘어남`,
+  boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘',
+};
 
 export const RANGE_NAME: Record<RangeShape, string> = {
   plus: '십자 (상하좌우 4칸)',
@@ -40,6 +74,30 @@ export interface EffectMod {
   burnCoef?: number;
   pierce?: number;
   homing?: number;
+  // 성격
+  repeatCoef?: number;
+  backCoef?: number;
+  omni?: number;
+  scatter?: number;
+  accelShot?: number;
+  // 명중
+  poisonCoef?: number;
+  shockCoef?: number;
+  bounce?: number;
+  markCoef?: number;
+  critChance?: number;
+  emberCoef?: number;
+  slow?: number;
+  knockback?: number;
+  executeAt?: number;
+  lifesteal?: number;
+}
+
+// 촉매 파츠: 범위 안 효과 파츠의 특정 계수를 늘린다(폭발 증폭기, 화염 촉매).
+export interface Catalyst {
+  keys: (keyof EffectMod)[];
+  bonus: number;
+  label: string;
 }
 
 export interface PartDef {
@@ -65,6 +123,13 @@ export interface PartDef {
   boostDamage?: number;
   // 범위 안 입력 파츠의 공격 속도 증감. rate와 같은 규칙.
   accelRate?: number;
+  // 범위 안 입력 파츠의 공격 피해 증감(과충전·냉각기).
+  inputBoost?: number;
+  // 범위 안 입력 파츠의 와이어 용량 증가(확장).
+  wireBonus?: number;
+  catalyst?: Catalyst;
+  // 명중 효과 파츠(목록 탭 구분용).
+  hit?: boolean;
   // 계수 배율 파츠: 범위 안 파츠 설명의 모든 숫자(장점과 단점 모두)에 곱한다.
   coefScale?: number;
   // 등급: 1 = 강화형, -1 = 저하형. base는 원래 파츠 id.
@@ -133,6 +198,42 @@ export const PARTS: PartDef[] = [
     desc: '다른 와이어가 준 피해가 쌓이면 공격한다. 화상 같은 지속 피해도 센다. 자기 와이어의 피해는 세지 않는다.',
   },
   {
+    id: 'in-kill',
+    name: '처치',
+    kind: 'input',
+    icon: '☠',
+    trigger: 'kill',
+    damage: 12,
+    cooldown: 1,
+    per: 2,
+    wire: 7,
+    desc: '적이 쓰러질 때마다 쌓인다(어느 공격이든). 허수아비는 쓰러지지 않아 테스트 모드에서는 발동하지 않는다.',
+  },
+  {
+    id: 'in-hurt',
+    name: '피격',
+    kind: 'input',
+    icon: '✚',
+    trigger: 'hurt',
+    damage: 25,
+    cooldown: 1,
+    per: 1,
+    wire: 8,
+    desc: '플레이어가 맞을 때 반격한다. 게임 모드에서만 발동한다.',
+  },
+  {
+    id: 'in-graze',
+    name: '스침',
+    kind: 'input',
+    icon: '≈',
+    trigger: 'graze',
+    damage: 30,
+    cooldown: 0.5,
+    per: 2,
+    wire: 8,
+    desc: '적 탄이 맞지 않고 아슬아슬하게 스쳐 갈 때 쌓인다. 게임 모드에서만 발동한다.',
+  },
+  {
     id: 'sniper',
     name: '저격',
     kind: 'effect',
@@ -181,7 +282,72 @@ export const PARTS: PartDef[] = [
     mod: { damageMul: 1.5, rate: -0.3 },
   },
   {
+    id: 'long',
+    name: '장거리',
+    kind: 'effect',
+    icon: '장',
+    desc: '탄이 더 멀리, 레이저가 더 길게 나간다.',
+    mod: { speedMul: 1.6, damageMul: 1.1 },
+  },
+  {
+    id: 'mini',
+    name: '소형화',
+    kind: 'effect',
+    icon: '소',
+    desc: '탄이 작아지는 대신 한 발 더 쏜다.',
+    mod: { sizeMul: 0.6, extraCount: 1, damageMul: 0.75 },
+  },
+  {
+    id: 'charge',
+    name: '차징',
+    kind: 'effect',
+    icon: '차',
+    desc: '오래 모아 크고 강하게 쏜다.',
+    mod: { rate: -0.8, damageMul: 2.5, sizeMul: 1.3 },
+  },
+  {
+    id: 'repeat',
+    name: '연발',
+    kind: 'effect',
+    icon: '연',
+    desc: '잠깐 뒤 같은 공격을 한 번 더 한다.',
+    mod: { repeatCoef: 0.7 },
+  },
+  {
+    id: 'back',
+    name: '후방 사격',
+    kind: 'effect',
+    icon: '후',
+    desc: '반대쪽으로도 같은 공격을 한다. 방향이 없는 형태(충격파·오라·낙뢰·사슬 번개)에는 효과가 없다.',
+    mod: { backCoef: 1 },
+  },
+  {
+    id: 'omni',
+    name: '전방위',
+    kind: 'effect',
+    icon: '방',
+    desc: '조준을 무시하고 사방으로 쏜다. 방향이 없는 형태에는 효과가 없다.',
+    mod: { omni: 8, damageMul: 0.7 },
+  },
+  {
+    id: 'wild',
+    name: '무작위',
+    kind: 'effect',
+    icon: '무',
+    desc: '방향이 제멋대로 흔들리는 대신 강하다.',
+    mod: { scatter: 0.6, damageMul: 1.4 },
+  },
+  {
+    id: 'accelshot',
+    name: '가속탄',
+    kind: 'effect',
+    icon: '가',
+    desc: '탄이 날아갈수록 빨라지고 강해진다. 투사체·부메랑에만 효과가 있다.',
+    mod: { accelShot: 0.6 },
+  },
+  {
     id: 'explode',
+    hit: true,
     name: '폭발',
     kind: 'effect',
     icon: '폭',
@@ -190,6 +356,7 @@ export const PARTS: PartDef[] = [
   },
   {
     id: 'split',
+    hit: true,
     name: '분열',
     kind: 'effect',
     icon: '분',
@@ -199,6 +366,7 @@ export const PARTS: PartDef[] = [
   },
   {
     id: 'burn',
+    hit: true,
     name: '화상',
     kind: 'effect',
     icon: '화',
@@ -207,6 +375,7 @@ export const PARTS: PartDef[] = [
   },
   {
     id: 'pierce',
+    hit: true,
     name: '관통',
     kind: 'effect',
     icon: '관',
@@ -215,11 +384,102 @@ export const PARTS: PartDef[] = [
   },
   {
     id: 'homing',
+    hit: true,
     name: '유도',
     kind: 'effect',
     icon: '유',
     desc: '탄이 적 쪽으로 휘어 따라간다. 레이저는 적 쪽으로 구부러진다.',
     mod: { homing: 5 },
+  },
+  {
+    id: 'poison',
+    name: '독',
+    kind: 'effect',
+    icon: '독',
+    hit: true,
+    desc: '맞은 적이 중독된다. 여러 번 맞으면 겹친다.',
+    mod: { poisonCoef: 0.2 },
+  },
+  {
+    id: 'shock',
+    name: '감전',
+    kind: 'effect',
+    icon: '감',
+    hit: true,
+    desc: '맞은 적 근처의 다른 적 1명에게 피해가 튄다.',
+    mod: { shockCoef: 0.5 },
+  },
+  {
+    id: 'bounce',
+    name: '튕김',
+    kind: 'effect',
+    icon: '튕',
+    hit: true,
+    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체와 사슬 번개에만 효과가 있다.',
+    mod: { bounce: 2 },
+  },
+  {
+    id: 'mark',
+    name: '표식',
+    kind: 'effect',
+    icon: '표',
+    hit: true,
+    desc: '맞은 적이 잠시 모든 공격에 더 아프게 맞는다.',
+    mod: { markCoef: 0.25 },
+  },
+  {
+    id: 'crit',
+    name: '치명타',
+    kind: 'effect',
+    icon: '치',
+    hit: true,
+    desc: '가끔 피해가 2배가 된다.',
+    mod: { critChance: 0.15 },
+  },
+  {
+    id: 'ember',
+    name: '잔불',
+    kind: 'effect',
+    icon: '잔',
+    hit: true,
+    desc: '맞은 자리에 잠깐 불바닥이 남는다.',
+    mod: { emberCoef: 0.3 },
+  },
+  {
+    id: 'freeze',
+    name: '빙결',
+    kind: 'effect',
+    icon: '빙',
+    hit: true,
+    desc: '맞은 적이 잠시 느려진다.',
+    mod: { slow: 0.4 },
+  },
+  {
+    id: 'knock',
+    name: '넉백',
+    kind: 'effect',
+    icon: '넉',
+    hit: true,
+    desc: '맞은 적을 밀어낸다. 큰 적일수록 덜 밀린다.',
+    mod: { knockback: 60 },
+  },
+  {
+    id: 'execute',
+    name: '처형',
+    kind: 'effect',
+    icon: '처',
+    hit: true,
+    desc: '체력이 조금 남은 적을 바로 쓰러뜨린다. 보스에게는 효과가 없다.',
+    mod: { executeAt: 0.2 },
+  },
+  {
+    id: 'leech',
+    name: '흡혈',
+    kind: 'effect',
+    icon: '흡',
+    hit: true,
+    desc: '준 피해의 일부만큼 체력을 회복한다. 게임 모드에서만 의미가 있다.',
+    mod: { lifesteal: 0.03 },
   },
   {
     id: 'laser',
@@ -239,6 +499,51 @@ export const PARTS: PartDef[] = [
     form: 'shockwave',
     desc: '공격이 퍼져 나가는 고리가 된다. 고리가 지나가는 적을 모두 한 번씩 맞힌다.',
     mod: { damageMul: 0.7 },
+  },
+  {
+    id: 'swing',
+    name: '휘두르기',
+    kind: 'effect',
+    icon: '⌒',
+    form: 'swing',
+    desc: '가까운 적 쪽으로 넓게 벤다. 범위 안의 적을 모두 맞힌다. 관통·유도는 효과가 없다.',
+    mod: { damageMul: 1.4 },
+  },
+  {
+    id: 'aura',
+    name: '오라',
+    kind: 'effect',
+    icon: '◎',
+    form: 'aura',
+    desc: '플레이어 둘레에 잠깐 피해를 주는 영역이 생긴다. 폭발·화상 같은 명중 효과는 오라 한 번에 적마다 한 번만.',
+  },
+  {
+    id: 'strike',
+    name: '낙뢰',
+    kind: 'effect',
+    icon: 'ϟ',
+    form: 'strike',
+    desc: '목표 자리에 잠깐 뒤 번개가 떨어진다. 탄이 날아가지 않아 빗나가지 않지만 늦게 맞는다.',
+    mod: { damageMul: 1.5 },
+  },
+  {
+    id: 'chain',
+    name: '사슬 번개',
+    kind: 'effect',
+    icon: '⚡',
+    form: 'chain',
+    weight: 2,
+    desc: '가장 가까운 적에게서 다음 적으로 번개가 튕긴다. 튕김 파츠는 튕기는 수를 늘린다.',
+    mod: { damageMul: 0.8 },
+  },
+  {
+    id: 'boomerang',
+    name: '부메랑',
+    kind: 'effect',
+    icon: '↺',
+    form: 'boomerang',
+    desc: '날아갔다가 플레이어에게 돌아온다. 적을 모두 뚫고 지나가며 갈 때와 올 때 모두 맞힌다.',
+    mod: { damageMul: 0.9 },
   },
   {
     id: 'boost',
@@ -266,6 +571,53 @@ export const PARTS: PartDef[] = [
     range: 'plus',
     accelRate: 0.33,
     desc: '와이어에 잇지 않아도 범위 안의 입력 파츠를 더 자주 발동시킨다.',
+  },
+  {
+    id: 'overcharge',
+    name: '과충전',
+    kind: 'boost',
+    icon: '⇑',
+    range: 'plus',
+    accelRate: -0.5,
+    inputBoost: 0.8,
+    desc: '범위 안 입력 파츠가 느리게 발동하는 대신 공격이 크게 강해진다.',
+  },
+  {
+    id: 'cooler',
+    name: '냉각기',
+    kind: 'boost',
+    icon: '❄',
+    range: 'plus',
+    accelRate: 0.67,
+    inputBoost: -0.25,
+    desc: '범위 안 입력 파츠가 자주 발동하는 대신 공격이 약해진다. 과충전의 반대.',
+  },
+  {
+    id: 'extend',
+    name: '확장',
+    kind: 'boost',
+    icon: '⇔',
+    range: 'plus',
+    wireBonus: 2,
+    desc: '범위 안 입력 파츠의 와이어를 더 길게 그을 수 있다. 빼면 넘치는 칸부터 와이어가 끊긴다.',
+  },
+  {
+    id: 'blast-amp',
+    name: '폭발 증폭기',
+    kind: 'boost',
+    icon: '✺',
+    range: 'ring',
+    catalyst: { keys: ['explodeRadius'], bonus: 0.5, label: '폭발 반경' },
+    desc: '범위 안 효과 파츠의 폭발 반경을 넓힌다. 폭발 파츠 옆에 둔다.',
+  },
+  {
+    id: 'fire-cat',
+    name: '화염 촉매',
+    kind: 'boost',
+    icon: '♨',
+    range: 'ring',
+    catalyst: { keys: ['burnCoef', 'emberCoef'], bonus: 1, label: '화상·잔불 피해' },
+    desc: '범위 안 효과 파츠의 화상·잔불 피해를 키운다.',
   },
   {
     id: 'scale-up',
@@ -315,7 +667,25 @@ const ADD_KEYS = [
   'burnCoef',
   'pierce',
   'homing',
+  'repeatCoef',
+  'backCoef',
+  'omni',
+  'scatter',
+  'accelShot',
+  'poisonCoef',
+  'shockCoef',
+  'bounce',
+  'markCoef',
+  'critChance',
+  'emberCoef',
+  'slow',
+  'knockback',
+  'executeAt',
+  'lifesteal',
 ] as const;
+
+// 클수록 나쁜 계수(무작위의 흔들림). 등급과 색을 정할 때 반대로 본다.
+const BAD_UP = new Set<string>(['scatter']);
 
 // 곱하는 계수는 설명에 보이는 증감(%)에 k를 곱한다. 예: ×1.5(+50%) → k=2면 +100%(×2).
 const scaleMul = (m: number, k: number) => Math.max(MIN_MUL, 1 + (m - 1) * k);
@@ -336,6 +706,9 @@ export function scalePart(p: PartDef, k: number): PartDef {
   }
   if (p.boostDamage !== undefined) out.boostDamage = p.boostDamage * k;
   if (p.accelRate !== undefined) out.accelRate = p.accelRate * k;
+  if (p.inputBoost !== undefined) out.inputBoost = p.inputBoost * k;
+  if (p.wireBonus !== undefined) out.wireBonus = p.wireBonus * k;
+  if (p.catalyst) out.catalyst = { ...p.catalyst, bonus: p.catalyst.bonus * k };
   return out;
 }
 
@@ -345,7 +718,7 @@ export const GRADE_RULE = {
   [-1]: { good: 0.7, bad: 1.3, input: 0.75, suffix: '-', label: '저하형' },
 } as const;
 
-const COUNT_KEYS = new Set(['extraCount', 'splitCount', 'pierce']);
+const COUNT_KEYS = new Set(['extraCount', 'splitCount', 'pierce', 'omni', 'bounce']);
 
 // 등급 파츠: 장점과 단점을 따로 키우거나 줄인다. 계수 배율 파츠(증폭기 등)에는 등급이 없다.
 export function gradePart(p: PartDef, g: Grade): PartDef {
@@ -368,14 +741,23 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
     for (const key of MUL_KEYS) if (mod[key] !== undefined) mod[key] = 1 + adjust(mod[key]! - 1);
     for (const key of ADD_KEYS) {
       if (mod[key] === undefined) continue;
-      const v = adjust(mod[key]!);
+      const v = BAD_UP.has(key) ? -adjust(-mod[key]!) : adjust(mod[key]!);
       mod[key] = COUNT_KEYS.has(key) ? Math.max(1, Math.round(v)) : Math.round(v * 100) / 100;
     }
     out.mod = mod;
   }
   if (p.boostDamage !== undefined) out.boostDamage = adjust(p.boostDamage);
   if (p.accelRate !== undefined) out.accelRate = adjust(p.accelRate);
+  if (p.inputBoost !== undefined) out.inputBoost = adjust(p.inputBoost);
+  if (p.wireBonus !== undefined) out.wireBonus = Math.max(1, Math.round(adjust(p.wireBonus)));
+  if (p.catalyst) out.catalyst = { ...p.catalyst, bonus: adjust(p.catalyst.bonus) };
   return out;
+}
+
+export function partGroup(p: PartDef): PartGroup {
+  if (p.kind !== 'effect') return p.kind;
+  if (p.form) return 'form';
+  return p.hit ? 'hit' : 'trait';
 }
 
 export const gradable = (p: PartDef) => p.coefScale === undefined;
@@ -420,6 +802,12 @@ export function statLines(p: PartDef): StatLine[] {
       plain(`쿨타임 ${num(cd)}초 × ${p.per} = 적중 ${num(cd * (p.per ?? 0))}번마다 발동`);
     } else if (p.trigger === 'damage') {
       plain(`쿨타임 ${num(cd)}초 × ${p.per} = 피해 ${num(cd * (p.per ?? 0))}마다 발동`);
+    } else if (p.trigger === 'kill') {
+      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 처치 ${num(cd * (p.per ?? 0))}번마다 발동`);
+    } else if (p.trigger === 'hurt') {
+      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 맞을 때마다 발동 (맞은 뒤 무적 시간 동안은 다시 맞지 않음)`);
+    } else if (p.trigger === 'graze') {
+      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 스침 ${num(cd * (p.per ?? 0))}번마다 발동`);
     }
     plain(`와이어 용량 ${p.wire ?? 0}칸`);
   }
@@ -431,6 +819,7 @@ export function statLines(p: PartDef): StatLine[] {
     plain(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번 피해 = 공격 피해 × ${num(LASER_TICK_DAMAGE)}`);
   }
   if (p.form === 'shockwave') plain(`충격파: 반경 ${SHOCK_RADIUS}px까지 퍼짐`);
+  if (p.form && FORM_RULE[p.form]) plain(FORM_RULE[p.form]!);
   const mul = (v: number | undefined, label: string, up = true) => {
     if (v !== undefined) out.push({ text: `${label} ${change(v)}`, tone: toneOf(v - 1, up) });
   };
@@ -453,8 +842,31 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.burnCoef, (v) => `화상: 초당 공격 피해 × ${num(v)}, ${BURN_TIME}초`);
   add(m.pierce, (v) => `관통 ${signed(v)}명`);
   add(m.homing, (v) => `유도 세기 ${num(v)} (초당 회전 각도, 라디안)`);
+  add(m.repeatCoef, (v) => `연발: ${REPEAT_DELAY}초 뒤 한 번 더, 피해 = 공격 피해 × ${num(v)}`);
+  add(m.backCoef, (v) => `후방 사격: 반대쪽으로도, 피해 = 공격 피해 × ${num(v)}`);
+  add(m.omni, (v) => `전방위: ${Math.round(v)}방향으로 쏨 (조준 무시)`);
+  if (m.scatter !== undefined) {
+    out.push({ text: `방향이 무작위로 ±${Math.round((m.scatter * 180) / Math.PI)}° 흔들림`, tone: toneOf(m.scatter, false) });
+  }
+  add(m.accelShot, (v) => `가속탄: 날아갈수록 빨라지고 피해 최대 ${v >= 0 ? '+' : ''}${pct(v)}`);
+  add(m.poisonCoef, (v) => `독: 초당 공격 피해 × ${num(v)}, ${POISON_TIME}초, 최대 ${POISON_STACKS}번 겹침`);
+  add(m.shockCoef, (v) => `감전: 근처 적 1명에게 공격 피해 × ${num(v)}`);
+  add(m.bounce, (v) => `튕김: 다음 적에게 ${signed(v)}번 더`);
+  add(m.markCoef, (v) => `표식: ${MARK_TIME}초 동안 받는 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
+  add(m.critChance, (v) => `치명타: ${pct(v)} 확률로 피해 2배`);
+  add(m.emberCoef, (v) => `잔불: 맞은 자리에 ${EMBER_TIME}초 불바닥, 초당 공격 피해 × ${num(v)}`);
+  add(m.slow, (v) => `빙결: 이동속도 -${pct(v)}, ${SLOW_TIME}초`);
+  add(m.knockback, (v) => `넉백: ${num(v)}px 밀어냄`);
+  add(m.executeAt, (v) => `처형: 체력 ${pct(v)} 이하인 적을 바로 처치 (보스 제외)`);
+  add(m.lifesteal, (v) => `흡혈: 준 피해의 ${pct(v)}만큼 회복`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 ${change(1 + v)}`);
+  add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
+  add(p.wireBonus, (v) => `범위 안 입력 파츠 와이어 용량 ${signed(Math.round(v))}칸`);
+  if (p.catalyst) {
+    const c = p.catalyst;
+    out.push({ text: `범위 안 효과 파츠의 ${c.label} ${c.bonus >= 0 ? '+' : ''}${pct(c.bonus)}`, tone: toneOf(c.bonus, true) });
+  }
   if (p.coefScale !== undefined) plain(`범위 안 파츠 설명의 모든 숫자 ×${num(p.coefScale)}`);
   return out;
 }

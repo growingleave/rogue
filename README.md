@@ -59,6 +59,7 @@ npm run playtest
 - `src/board.ts`: 판, 와이어 규칙, 자동 연계, 발동 간격.
 - `src/game.ts`: 이동, 체력, 투사체·레이저·충격파, 폭발·분열·화상·관통·유도, 적 탄. 무엇이 나오는지는 Director가 정한다.
 - `src/field.ts`: 테스트 모드 허수아비.
+- 맵·카메라: `src/game.ts`(맵 크기와 카메라), `src/waves.ts`(맵 장식, 작은 지도).
 - `src/waves.ts`: 적 종류와 패턴, 웨이브 구성, 난이도 곡선.
 - `src/shop.ts`: 가격, 상점, 보유 파츠, 판 확장. `src/shopui.ts`: 상점 화면.
 - `src/values.ts`: 측정으로 만든 파츠 가치(직접 고치지 않음).

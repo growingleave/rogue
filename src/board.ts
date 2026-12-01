@@ -20,7 +20,48 @@ export interface AttackSpec {
   burnCoef: number;
   pierce: number;
   homing: number;
+  repeatCoef: number;
+  backCoef: number;
+  omni: number;
+  scatter: number;
+  accelShot: number;
+  poisonCoef: number;
+  shockCoef: number;
+  bounce: number;
+  markCoef: number;
+  critChance: number;
+  emberCoef: number;
+  slow: number;
+  knockback: number;
+  executeAt: number;
+  lifesteal: number;
 }
+
+// 더하는 계수: 와이어의 효과 파츠 값을 모두 더한다.
+const ADD_SPEC = [
+  'explodeRadius',
+  'explodeCoef',
+  'splitCount',
+  'splitCoef',
+  'burnCoef',
+  'pierce',
+  'homing',
+  'repeatCoef',
+  'backCoef',
+  'omni',
+  'scatter',
+  'accelShot',
+  'poisonCoef',
+  'shockCoef',
+  'bounce',
+  'markCoef',
+  'critChance',
+  'emberCoef',
+  'slow',
+  'knockback',
+  'executeAt',
+  'lifesteal',
+] as const;
 
 export interface Activation {
   cells: Cell[];
@@ -42,6 +83,21 @@ export const BASE_ATTACK: AttackSpec = {
   burnCoef: 0,
   pierce: 0,
   homing: 0,
+  repeatCoef: 0,
+  backCoef: 0,
+  omni: 0,
+  scatter: 0,
+  accelShot: 0,
+  poisonCoef: 0,
+  shockCoef: 0,
+  bounce: 0,
+  markCoef: 0,
+  critChance: 0,
+  emberCoef: 0,
+  slow: 0,
+  knockback: 0,
+  executeAt: 0,
+  lifesteal: 0,
 };
 
 const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
@@ -160,9 +216,12 @@ export class Board {
     return null;
   }
 
+  // 와이어 용량: 입력 파츠의 기본 용량 + 범위 안 확장 파츠.
   capacity(input: Cell): number {
     const part = this.get(input.r, input.c);
-    return part?.kind === 'input' ? (part.wire ?? 0) : 0;
+    if (part?.kind !== 'input') return 0;
+    const bonus = this.boostsFor([input]).reduce((s, p) => s + (p.wireBonus ?? 0), 0);
+    return Math.max(0, (part.wire ?? 0) + Math.round(bonus));
   }
 
   // 와이어가 쓰는 용량. 무거운 파츠는 무게만큼, 빈 칸과 그 밖의 칸은 1칸으로 센다.
@@ -276,10 +335,28 @@ export class Board {
     return i <= 0 ? 1 : SIGNAL_DECAY ** i;
   }
 
-  // 계수 배율과 신호 세기까지 적용된 파츠.
+  // 계수 배율과 신호 세기, 촉매까지 적용된 파츠.
   effective(r: number, c: number): PartDef | null {
     const part = this.get(r, c);
-    return part ? scalePart(part, this.scaleAt({ r, c }) * this.signalAt({ r, c })) : null;
+    if (!part) return null;
+    const scaled = scalePart(part, this.scaleAt({ r, c }) * this.signalAt({ r, c }));
+    return part.kind === 'effect' ? this.catalyze(scaled, { r, c }) : scaled;
+  }
+
+  // 범위 안 촉매 파츠(폭발 증폭기·화염 촉매)가 이 효과 파츠의 계수를 늘린다.
+  private catalyze(p: PartDef, cell: Cell): PartDef {
+    if (!p.mod) return p;
+    let mod = p.mod;
+    for (const { r, c, part } of this.entries()) {
+      if (!part.catalyst || !part.range) continue;
+      if (!this.rangeCells({ r, c }, part.range).some((x) => sameCell(x, cell))) continue;
+      const cat = scalePart(part, this.scaleAt({ r, c })).catalyst!;
+      for (const key of cat.keys) {
+        if (mod[key] === undefined) continue;
+        mod = { ...mod, [key]: mod[key]! * (1 + cat.bonus) };
+      }
+    }
+    return mod === p.mod ? p : { ...p, mod };
   }
 
   // 와이어에서 실제로 작동하는 효과 파츠들(효과 없는 형태 파츠는 뺀다).
@@ -300,9 +377,11 @@ export class Board {
     return out;
   }
 
+  // 강화류(범위 안 입력·효과 파츠) + 과충전·냉각기(범위 안 입력 파츠만)의 피해 증감 합.
   boostBonus(input: Cell): number {
     const cells = [input, ...this.effectsOn(input).map((e) => e.cell)];
-    return this.boostsFor(cells).reduce((s, p) => s + (p.boostDamage ?? 0), 0);
+    const shared = this.boostsFor(cells).reduce((s, p) => s + (p.boostDamage ?? 0), 0);
+    return shared + this.boostsFor([input]).reduce((s, p) => s + (p.inputBoost ?? 0), 0);
   }
 
   accelFor(input: Cell): number {
@@ -323,22 +402,19 @@ export function combine(
     a.speed *= m.speedMul ?? 1;
     a.size *= m.sizeMul ?? 1;
     a.count += m.extraCount ?? 0;
-    a.explodeRadius += m.explodeRadius ?? 0;
-    a.explodeCoef += m.explodeCoef ?? 0;
-    a.splitCount += m.splitCount ?? 0;
-    a.splitCoef += m.splitCoef ?? 0;
-    a.burnCoef += m.burnCoef ?? 0;
-    a.pierce += m.pierce ?? 0;
-    a.homing += m.homing ?? 0;
+    for (const key of ADD_SPEC) a[key] += m[key] ?? 0;
   }
   a.damage *= Math.max(MIN_MUL, 1 + boostBonus);
   // 반전기 같은 음수 배율로 생길 수 있는 값을 정리한다.
   a.count = Math.max(1, Math.round(a.count));
   a.splitCount = Math.max(0, Math.round(a.splitCount));
   a.pierce = Math.max(0, Math.round(a.pierce));
-  for (const key of ['explodeRadius', 'explodeCoef', 'splitCoef', 'burnCoef', 'homing'] as const) {
-    a[key] = Math.max(0, a[key]);
-  }
+  a.omni = Math.max(0, Math.round(a.omni));
+  a.bounce = Math.max(0, Math.round(a.bounce));
+  for (const key of ADD_SPEC) a[key] = Math.max(0, a[key]);
+  a.critChance = Math.min(1, a.critChance);
+  a.slow = Math.min(0.8, a.slow);
+  a.executeAt = Math.min(0.5, a.executeAt);
   return a;
 }
 

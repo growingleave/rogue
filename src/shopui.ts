@@ -1,5 +1,6 @@
 // 웨이브 사이 상점 화면. 전투 화면 위에 겹쳐 보인다.
-import { PART_BY_ID, statLines } from './parts';
+import { PART_BY_ID, partGroup, statLines } from './parts';
+import { TABS } from './ui';
 import { rerollPrice, type Run } from './shop';
 
 export interface ShopHandlers {
@@ -10,7 +11,6 @@ export interface ShopHandlers {
   preview(id: string): void;
 }
 
-const KIND: Record<string, string> = { input: '입력', effect: '효과', boost: '독립' };
 
 export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
   const next = run.wave + 1;
@@ -22,7 +22,7 @@ export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
     const part = PART_BY_ID.get(o.id)!;
     const card = el('div', `card kind-${part.kind}${part.grade === 1 ? ' grade-up' : part.grade === -1 ? ' grade-down' : ''}${o.sold ? ' sold' : ''}`);
     const top = el('div', 'card-top');
-    top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', KIND[part.kind]));
+    top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', TABS.find((t) => t.group === partGroup(part))!.label));
     const stats = el('ul', 'card-stats');
     for (const line of statLines(part).filter((l) => l.tone !== 'plain').slice(0, 2)) {
       stats.append(el('li', `stat-${line.tone}`, line.text));

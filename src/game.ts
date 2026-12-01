@@ -2,23 +2,50 @@ import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
 import {
+  AURA_RADIUS,
+  AURA_TICKS,
+  AURA_TICK_DAMAGE,
+  AURA_TIME,
+  BOOMERANG_TURN,
+  BOUNCE_RANGE,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
+  CHAIN_FALLOFF,
+  CHAIN_FIRST_RANGE,
+  CHAIN_HITS,
+  CHAIN_RANGE,
+  EMBER_RADIUS,
+  EMBER_TIME,
   LASER_LENGTH,
   LASER_TICKS,
   LASER_TICK_DAMAGE,
   LASER_TIME,
+  MARK_TIME,
   MAX_PROJECTILES,
   PLAYER_SPEED,
+  POISON_STACKS,
+  POISON_TIME,
+  REPEAT_DELAY,
   SHOCK_RADIUS,
+  SHOCK_RANGE,
   SHOCK_TIME,
+  SLOW_TIME,
+  STRIKE_DELAY,
+  STRIKE_RADIUS,
+  SWING_ANGLE,
+  SWING_EXTRA,
+  SWING_RADIUS,
+  TARGET_RANGE,
 } from './tuning';
 
 export const PLAYER_RADIUS = 12;
 const SPREAD = 0.2;
 export const DPS_WINDOW = 5;
 const INVULN_TIME = 0.6;
+// 적 탄이 이 거리(플레이어 가장자리에서) 안을 맞지 않고 지나가면 스침.
+const GRAZE_GAP = 22;
+const BASE_SIZE = BASE_ATTACK.size;
 
 // 공격받는 대상. 테스트 모드의 허수아비(체력 무한)와 웨이브의 적이 모두 Foe다.
 export interface Foe {
@@ -33,6 +60,11 @@ export interface Foe {
   burnUntil: number;
   burnShown: number;
   burnSource: string;
+  poison: { dps: number; until: number; source: string }[];
+  mark: number;
+  markUntil: number;
+  slow: number;
+  slowUntil: number;
   flash: number;
   dead: boolean;
 }
@@ -45,6 +77,7 @@ interface EnemyBullet {
   r: number;
   damage: number;
   life: number;
+  grazed: boolean;
 }
 
 // 판에 무엇이 나오는지 정한다: 테스트 허수아비(DummyField), 웨이브(WaveDirector), 수치 측정용 배치.
@@ -58,35 +91,46 @@ export interface Director {
 }
 
 // source: 이 공격을 만든 입력 파츠의 칸 키. 적중 누적·피해 누적이 자기 와이어를 빼고 세는 데 쓴다.
-// next: 이 공격이 맞은 자리에서 이어서 발동할 뒤 구간들.
 interface Projectile {
+  spec: AttackSpec;
   source: string;
-  next: AttackSpec[];
   x: number;
   y: number;
   vx: number;
   vy: number;
+  speed: number;
   size: number;
   damage: number;
   life: number;
+  maxLife: number;
   explodeRadius: number;
-  explodeCoef: number;
   splitCount: number;
-  splitCoef: number;
-  burnDps: number;
   pierce: number;
+  bounce: number;
   homing: number;
   hit: number[];
   child: boolean;
+  boomerang: 'out' | 'back' | null;
 }
 
-// origin이 없으면 플레이어를 따라다니며 가장 가까운 적을 겨눈다. 뒤 구간 레이저는 맞은 자리에서 고정 방향으로 나간다.
+// 명중 하나의 정보. 폭발·분열·넉백 등은 이 값을 기준으로 한다.
+interface Hit {
+  spec: AttackSpec;
+  source: string;
+  damage: number;
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  size: number;
+  explodeRadius: number;
+  splitCount: number;
+  child: boolean;
+}
+
+// origin이 없으면 플레이어를 따라다니며 가장 가까운 적을 겨눈다.
 interface Beam {
   source: string;
-  next: AttackSpec[];
-  origin: Point | null;
-  angle: number;
-  skip: number;
   attack: AttackSpec;
   offset: number;
   life: number;
@@ -100,7 +144,6 @@ interface Beam {
 
 interface Ring {
   source: string;
-  next: AttackSpec[];
   attack: AttackSpec;
   x: number;
   y: number;
@@ -110,11 +153,56 @@ interface Ring {
   hit: Set<number>;
 }
 
+interface Aura {
+  source: string;
+  attack: AttackSpec;
+  radius: number;
+  life: number;
+  ticksLeft: number;
+  nextTick: number;
+  effectsDone: Set<number>;
+}
+
+interface Strike {
+  source: string;
+  attack: AttackSpec;
+  x: number;
+  y: number;
+  radius: number;
+  t: number;
+}
+
+interface Ember {
+  source: string;
+  x: number;
+  y: number;
+  radius: number;
+  dps: number;
+  life: number;
+}
+
+// 잠깐 보이는 선(사슬 번개, 감전)과 부채꼴(휘두르기).
+interface Zap {
+  points: Point[];
+  life: number;
+  color: string;
+}
+
+interface Slash {
+  x: number;
+  y: number;
+  angle: number;
+  width: number;
+  radius: number;
+  life: number;
+}
+
 export interface Blast {
   x: number;
   y: number;
   radius: number;
   life: number;
+  color?: string;
 }
 
 interface Floater {
@@ -125,33 +213,54 @@ interface Floater {
   life: number;
 }
 
+interface Delayed {
+  t: number;
+  attack: AttackSpec;
+  source: string;
+}
+
 export class Game {
   onActivate: (cells: Cell[]) => void = () => {};
-
   onDeath: () => void = () => {};
+
   // 체력은 웨이브 모드에서만 줄어든다. 수치는 임시값.
   maxHp = 100;
   hp = 100;
   invuln = 0;
+  // 화면(보이는 영역) 크기와 맵 크기. 맵이 화면보다 크면 카메라가 플레이어를 따라간다.
   w = 0;
   h = 0;
+  worldW = 0;
+  worldH = 0;
+  cam = { x: 0, y: 0 };
   time = 0;
   player = { x: 0, y: 0 };
   foes: Foe[] = [];
+  enemyBullets: EnemyBullet[] = [];
+  blasts: Blast[] = [];
   showDamage = true;
 
   private ctx: CanvasRenderingContext2D;
   private placed = false;
+  private worldSet = false;
   private nextId = 1;
-  private enemyBullets: EnemyBullet[] = [];
   private projectiles: Projectile[] = [];
   private spawned: Projectile[] = [];
   private beams: Beam[] = [];
   private rings: Ring[] = [];
-  blasts: (Blast & { color?: string })[] = [];
+  private auras: Aura[] = [];
+  private strikes: Strike[] = [];
+  private embers: Ember[] = [];
+  private zaps: Zap[] = [];
+  private slashes: Slash[] = [];
+  private delayed: Delayed[] = [];
   private floaters: Floater[] = [];
   private progress = new Map<string, number>();
   private events: { source: string; hits: number; damage: number }[] = [];
+  // 이번 프레임에 일어난 처치·피격·스침 수. 처치·피격·스침 입력이 센다.
+  private kills = 0;
+  private hurts = 0;
+  private grazes = 0;
   private damageLog: { t: number; amount: number }[] = [];
 
   constructor(
@@ -164,7 +273,13 @@ export class Game {
     this.resize();
   }
 
-  // 새 대상을 만든다. 체력을 주지 않으면 무한(허수아비)이다.
+  // 맵 크기를 정한다. 정하지 않으면 맵은 화면과 같다(테스트 모드).
+  setWorld(w: number, h: number): void {
+    this.worldW = w;
+    this.worldH = h;
+    this.worldSet = true;
+  }
+
   addFoe(kind: string, x: number, y: number, r: number, hp = Infinity): Foe {
     const foe: Foe = {
       id: this.nextId++,
@@ -178,6 +293,11 @@ export class Game {
       burnUntil: 0,
       burnShown: 0,
       burnSource: '',
+      poison: [],
+      mark: 0,
+      markUntil: 0,
+      slow: 0,
+      slowUntil: 0,
       flash: 0,
       dead: false,
     };
@@ -185,17 +305,32 @@ export class Game {
     return foe;
   }
 
+  // 빙결로 느려진 적의 이동속도 배수.
+  speedFactor(f: Foe): number {
+    return f.slowUntil > this.time ? 1 - f.slow : 1;
+  }
+
   // 적이 플레이어를 맞힌다. 맞은 뒤 잠깐은 다시 맞지 않는다.
   hurtPlayer(amount: number): void {
     if (this.invuln > 0 || this.hp <= 0) return;
     this.hp = Math.max(0, this.hp - amount);
     this.invuln = INVULN_TIME;
+    this.hurts++;
     this.floater(this.player.x, this.player.y - 20, `-${Math.round(amount)}`, '#ff6b6b');
     if (this.hp <= 0) this.onDeath();
   }
 
   shootAtPlayer(x: number, y: number, angle: number, speed: number, damage: number, r = 5): void {
-    this.enemyBullets.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r, damage, life: 5 });
+    this.enemyBullets.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r,
+      damage,
+      life: 5,
+      grazed: false,
+    });
   }
 
   floater(x: number, y: number, text: string, color: string): void {
@@ -210,15 +345,20 @@ export class Game {
     this.spawned = [];
     this.beams = [];
     this.rings = [];
+    this.auras = [];
+    this.strikes = [];
+    this.embers = [];
+    this.delayed = [];
     this.progress.clear();
     this.events = [];
   }
 
-  // 플레이어를 가운데로 돌려놓는다(새 웨이브).
+  // 플레이어를 맵 가운데로 돌려놓는다(새 웨이브).
   resetPlayer(): void {
-    this.player.x = this.w / 2;
-    this.player.y = this.h / 2;
+    this.player.x = this.worldW / 2;
+    this.player.y = this.worldH / 2;
     this.invuln = 0;
+    this.updateCamera();
   }
 
   private live(): Foe[] {
@@ -233,28 +373,44 @@ export class Game {
     this.canvas.width = Math.round(rect.width * dpr);
     this.canvas.height = Math.round(rect.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.director.resize?.(this);
+    if (!this.worldSet) {
+      this.worldW = this.w;
+      this.worldH = this.h;
+    }
     if (!this.placed && this.w > 0) {
-      this.player.x = this.w * 0.2;
-      this.player.y = this.h * 0.5;
+      this.player.x = this.worldW * 0.2;
+      this.player.y = this.worldH * 0.5;
       this.placed = true;
     }
-    this.director.resize?.(this);
     this.clampPlayer();
+    this.updateCamera();
   }
 
   update(dt: number): void {
     this.time += dt;
     const moved = this.movePlayer(dt);
     this.runInputs(dt, moved);
+    this.runDelayed(dt);
     this.updateBeams(dt);
     this.updateRings(dt);
+    this.updateAuras(dt);
+    this.updateStrikes(dt);
     this.moveProjectiles(dt);
-    this.tickBurns(dt);
+    this.tickDots(dt);
     this.director.update?.(dt, this);
     this.moveEnemyBullets(dt);
     this.foes = this.foes.filter((f) => !f.dead);
     this.invuln = Math.max(0, this.invuln - dt);
     this.tickVisuals(dt);
+    this.updateCamera();
+  }
+
+  private updateCamera(): void {
+    const fit = (p: number, view: number, world: number) =>
+      world <= view ? (world - view) / 2 : Math.min(Math.max(p - view / 2, 0), world - view);
+    this.cam.x = fit(this.player.x, this.w, this.worldW);
+    this.cam.y = fit(this.player.y, this.h, this.worldH);
   }
 
   private moveEnemyBullets(dt: number): void {
@@ -262,12 +418,21 @@ export class Game {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
-      if (Math.hypot(b.x - this.player.x, b.y - this.player.y) <= b.r + PLAYER_RADIUS) {
+      const d = Math.hypot(b.x - this.player.x, b.y - this.player.y);
+      if (d <= b.r + PLAYER_RADIUS) {
         this.hurtPlayer(b.damage);
         return false;
       }
-      return b.life > 0 && b.x > -20 && b.x < this.w + 20 && b.y > -20 && b.y < this.h + 20;
+      if (!b.grazed && d <= b.r + PLAYER_RADIUS + GRAZE_GAP) {
+        b.grazed = true;
+        this.grazes++;
+      }
+      return b.life > 0 && this.inWorld(b.x, b.y, 20);
     });
+  }
+
+  private inWorld(x: number, y: number, margin: number): boolean {
+    return x > -margin && x < this.worldW + margin && y > -margin && y < this.worldH + margin;
   }
 
   private movePlayer(dt: number): number {
@@ -281,8 +446,8 @@ export class Game {
   }
 
   private clampPlayer(): void {
-    this.player.x = Math.min(Math.max(this.player.x, PLAYER_RADIUS), this.w - PLAYER_RADIUS);
-    this.player.y = Math.min(Math.max(this.player.y, PLAYER_RADIUS), this.h - PLAYER_RADIUS);
+    this.player.x = Math.min(Math.max(this.player.x, PLAYER_RADIUS), this.worldW - PLAYER_RADIUS);
+    this.player.y = Math.min(Math.max(this.player.y, PLAYER_RADIUS), this.worldH - PLAYER_RADIUS);
   }
 
   // 모든 입력의 발동 기준은 쿨타임에서 나온다. 그래서 속사·가속 같은 쿨타임 파츠가 모든 입력에 똑같이 듣는다.
@@ -290,7 +455,11 @@ export class Game {
   private runInputs(dt: number, moved: number): void {
     const live = new Set<string>();
     const events = this.events;
+    const counts = { kill: this.kills, hurt: this.hurts, graze: this.grazes };
     this.events = [];
+    this.kills = 0;
+    this.hurts = 0;
+    this.grazes = 0;
     for (const cell of this.board.inputs()) {
       const part = this.board.get(cell.r, cell.c)!;
       const me = cellKey(cell);
@@ -309,6 +478,9 @@ export class Game {
         gain = events
           .filter((e) => e.source !== me)
           .reduce((s, e) => s + (part.trigger === 'hits' ? e.hits : e.damage), 0);
+      } else if (part.trigger === 'kill' || part.trigger === 'hurt' || part.trigger === 'graze') {
+        need = cd * (part.per ?? 1);
+        gain = counts[part.trigger];
       }
       let p = (this.progress.get(k) ?? 0) + gain;
       if (p >= need) {
@@ -321,34 +493,70 @@ export class Game {
   }
 
   private fire(cell: Cell): void {
-    const target = this.nearestFoe(this.player.x, this.player.y, []);
     const act = activate(this.board, cell);
-    if (!target || !act) return;
-    const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
-    // 이어 터지기(맞은 자리에서 다음 공격)는 지금 쓰지 않는다. 나중에 특수 조합에서 next로 쓸 수 있게 남겨둔다.
-    this.launch(act.attack, [], null, angle, cellKey(cell), -1);
+    if (!act || !this.aimAt(act.attack)) return;
+    this.launch(act.attack, cellKey(cell));
     this.onActivate(act.cells);
   }
 
-  // origin이 null이면 플레이어에게서 쏜다. skip은 이 공격이 다시 맞히지 않을 적(이어 터진 자리의 적).
-  private launch(a: AttackSpec, next: AttackSpec[], origin: Point | null, angle: number, source: string, skip: number): void {
-    if (a.form === 'laser') this.fireLaser(a, next, origin, angle, source, skip);
-    else if (a.form === 'shockwave') this.fireShockwave(a, next, origin, source, skip);
-    else this.shoot(a, next, origin, angle, source, skip);
+  // 이 공격이 노릴 적이 있는지. 전방위·오라처럼 조준이 필요 없는 공격도 사거리 안에 적이 있어야 쏜다.
+  private aimAt(_a: AttackSpec): Foe | null {
+    return this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE);
   }
 
-  // 앞 구간의 공격이 맞은 자리에서 뒤 구간을 발동한다. 맞은 적을 빼고 가장 가까운 적을 겨눈다.
-  private follow(next: AttackSpec[], x: number, y: number, hitId: number, source: string, fallback: number): void {
-    if (next.length === 0) return;
-    const [a, ...rest] = next;
-    const target = this.nearestFoe(x, y, [hitId]);
-    const angle = target ? Math.atan2(target.y - y, target.x - x) : fallback;
-    this.launch(a, rest, [x, y], angle, source, hitId);
+  private launch(a: AttackSpec, source: string): void {
+    const target = this.aimAt(a);
+    if (!target) return;
+    const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
+    for (const [ang, mul] of this.angles(a, angle)) {
+      this.launchOne(mul === 1 ? a : { ...a, damage: a.damage * mul }, ang, angle, source);
+    }
+    if (a.repeatCoef > 0) {
+      this.delayed.push({ t: REPEAT_DELAY, attack: { ...a, damage: a.damage * a.repeatCoef, repeatCoef: 0 }, source });
+    }
   }
 
-  private nearestFoe(x: number, y: number, skip: number[]): Foe | null {
+  // 전방위·후방 사격·무작위가 정하는 발사 방향들과 각 방향의 피해 배수. 방향이 없는 형태는 한 번만.
+  private angles(a: AttackSpec, aim: number): [number, number][] {
+    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'chain') return [[aim, 1]];
+    const out: [number, number][] =
+      a.omni > 0
+        ? Array.from({ length: a.omni }, (_, i) => [aim + (i * Math.PI * 2) / a.omni, 1] as [number, number])
+        : [[aim, 1]];
+    if (a.backCoef > 0) out.push([aim + Math.PI, a.backCoef]);
+    if (a.scatter > 0) for (const o of out) o[0] += (Math.random() * 2 - 1) * a.scatter;
+    return out;
+  }
+
+  private launchOne(a: AttackSpec, angle: number, aim: number, source: string): void {
+    switch (a.form) {
+      case 'laser':
+        return this.fireLaser(a, angle - aim, source);
+      case 'shockwave':
+        return this.fireShockwave(a, source);
+      case 'swing':
+        return this.swing(a, angle, source);
+      case 'aura':
+        return this.fireAura(a, source);
+      case 'strike':
+        return this.fireStrike(a, source);
+      case 'chain':
+        return this.fireChain(a, source);
+      default:
+        return this.shoot(a, angle, source);
+    }
+  }
+
+  private runDelayed(dt: number): void {
+    if (this.delayed.length === 0) return;
+    const due = this.delayed.filter((d) => (d.t -= dt) <= 0);
+    this.delayed = this.delayed.filter((d) => d.t > 0);
+    for (const d of due) this.launch(d.attack, d.source);
+  }
+
+  private nearestFoe(x: number, y: number, skip: number[], range = Infinity): Foe | null {
     let best: Foe | null = null;
-    let bestD = Infinity;
+    let bestD = range;
     for (const d of this.foes) {
       if (d.dead || skip.includes(d.id)) continue;
       const dist = Math.hypot(d.x - x, d.y - y);
@@ -364,44 +572,41 @@ export class Game {
     return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * SPREAD);
   }
 
-  private shoot(a: AttackSpec, next: AttackSpec[], origin: Point | null, base: number, source: string, skip: number): void {
-    const [x, y] = origin ?? [this.player.x, this.player.y];
+  private shoot(a: AttackSpec, base: number, source: string): void {
+    const boomerang = a.form === 'boomerang';
     for (const ang of this.offsets(a.count).map((o) => base + o)) {
       this.addProjectile({
+        spec: a,
         source,
-        next,
-        x,
-        y,
+        x: this.player.x,
+        y: this.player.y,
         vx: Math.cos(ang) * a.speed,
         vy: Math.sin(ang) * a.speed,
+        speed: a.speed,
         size: a.size,
         damage: a.damage,
         life: a.lifetime,
+        maxLife: a.lifetime,
         explodeRadius: a.explodeRadius,
-        explodeCoef: a.explodeCoef,
         splitCount: a.splitCount,
-        splitCoef: a.splitCoef,
-        burnDps: a.damage * a.burnCoef,
-        pierce: a.pierce,
-        homing: a.homing,
-        hit: skip >= 0 ? [skip] : [],
+        pierce: boomerang ? Infinity : a.pierce,
+        bounce: boomerang ? 0 : a.bounce,
+        homing: boomerang ? 0 : a.homing,
+        hit: [],
         child: false,
+        boomerang: boomerang ? 'out' : null,
       });
     }
   }
 
   // 레이저는 잠깐 유지되며 여러 번 연달아 피해를 준다.
   // 유도: 적 쪽으로 구부러짐. 관통: 효과 없음. 분열: 처음 닿은 적에서 갈래로 갈라짐.
-  private fireLaser(a: AttackSpec, next: AttackSpec[], origin: Point | null, angle: number, source: string, skip: number): void {
+  private fireLaser(a: AttackSpec, turn: number, source: string): void {
     for (const offset of this.offsets(a.count)) {
       this.beams.push({
         source,
-        next,
-        origin,
-        angle,
-        skip,
         attack: a,
-        offset,
+        offset: offset + turn,
         life: LASER_TIME,
         ticksLeft: LASER_TICKS,
         nextTick: 0,
@@ -413,20 +618,113 @@ export class Game {
     }
   }
 
-  private fireShockwave(a: AttackSpec, next: AttackSpec[], origin: Point | null, source: string, skip: number): void {
-    const [x, y] = origin ?? [this.player.x, this.player.y];
+  private fireShockwave(a: AttackSpec, source: string): void {
     for (let i = 0; i < a.count; i++) {
       this.rings.push({
         source,
-        next,
         attack: a,
-        x,
-        y,
+        x: this.player.x,
+        y: this.player.y,
         r: 0,
         maxR: SHOCK_RADIUS * (a.speed / BASE_ATTACK.speed),
         delay: i * 0.12,
-        hit: new Set(skip >= 0 ? [skip] : []),
+        hit: new Set(),
       });
+    }
+  }
+
+  // 휘두르기: 조준 방향 부채꼴 안의 적을 한 번에 모두 맞힌다.
+  private swing(a: AttackSpec, angle: number, source: string): void {
+    const radius = SWING_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.speed / BASE_ATTACK.speed);
+    const width = SWING_ANGLE + SWING_EXTRA * (a.count - 1);
+    const { x, y } = this.player;
+    this.slashes.push({ x, y, angle, width, radius, life: 0.18 });
+    for (const d of this.live()) {
+      const dist = Math.hypot(d.x - x, d.y - y);
+      if (dist > radius + d.r) continue;
+      const diff = Math.atan2(Math.sin(Math.atan2(d.y - y, d.x - x) - angle), Math.cos(Math.atan2(d.y - y, d.x - x) - angle));
+      if (Math.abs(diff) > width / 2 && dist > d.r) continue;
+      this.strikeFoe(d, a.damage, a, source);
+      this.effects(this.hitFrom(a, source, d, Math.atan2(d.y - y, d.x - x)), d);
+    }
+  }
+
+  private fireAura(a: AttackSpec, source: string): void {
+    this.auras.push({
+      source,
+      attack: a,
+      radius: AURA_RADIUS * (a.size / BASE_SIZE) * (1 + 0.3 * (a.count - 1)),
+      life: AURA_TIME,
+      ticksLeft: AURA_TICKS,
+      nextTick: 0,
+      effectsDone: new Set(),
+    });
+  }
+
+  private updateAuras(dt: number): void {
+    for (const au of this.auras) {
+      au.life -= dt;
+      au.nextTick -= dt;
+      while (au.ticksLeft > 0 && au.nextTick <= 0) {
+        au.ticksLeft--;
+        au.nextTick += AURA_TIME / AURA_TICKS;
+        for (const d of this.live()) {
+          if (Math.hypot(d.x - this.player.x, d.y - this.player.y) > au.radius + d.r) continue;
+          this.strikeFoe(d, au.attack.damage * AURA_TICK_DAMAGE, au.attack, au.source);
+          if (au.effectsDone.has(d.id) || d.dead) continue;
+          au.effectsDone.add(d.id);
+          this.effects(this.hitFrom(au.attack, au.source, d, Math.atan2(d.y - this.player.y, d.x - this.player.x)), d);
+        }
+      }
+    }
+    this.auras = this.auras.filter((au) => au.life > 0);
+  }
+
+  // 낙뢰: 가까운 적부터 탄 수만큼 골라, 그 자리에 잠깐 뒤 번개가 떨어진다.
+  private fireStrike(a: AttackSpec, source: string): void {
+    const picked: number[] = [];
+    for (let i = 0; i < a.count; i++) {
+      const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE);
+      if (!t) break;
+      picked.push(t.id);
+      this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY });
+    }
+  }
+
+  private updateStrikes(dt: number): void {
+    const due = this.strikes.filter((s) => (s.t -= dt) <= 0);
+    this.strikes = this.strikes.filter((s) => s.t > 0);
+    for (const s of due) {
+      this.blasts.push({ x: s.x, y: s.y, radius: s.radius, life: 0.25, color: 'rgb(170, 200, 255)' });
+      this.zaps.push({ points: [[s.x, s.y - 260], [s.x + 12, s.y - 150], [s.x - 10, s.y - 70], [s.x, s.y]], life: 0.2, color: '#cfe3ff' });
+      for (const d of this.live()) {
+        if (Math.hypot(d.x - s.x, d.y - s.y) > s.radius + d.r) continue;
+        this.strikeFoe(d, s.attack.damage, s.attack, s.source);
+        this.effects(this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), d);
+      }
+    }
+  }
+
+  // 사슬 번개: 가까운 적부터 튕기며 피해가 줄어든다. 튕김 파츠는 튕기는 수를 늘린다.
+  private fireChain(a: AttackSpec, source: string): void {
+    const starts: number[] = [];
+    for (let c = 0; c < a.count; c++) {
+      let cur = this.nearestFoe(this.player.x, this.player.y, starts, CHAIN_FIRST_RANGE);
+      if (!cur) break;
+      starts.push(cur.id);
+      const hit: number[] = [];
+      const points: Point[] = [[this.player.x, this.player.y]];
+      let damage = a.damage;
+      for (let j = 0; j < CHAIN_HITS + a.bounce && cur; j++) {
+        hit.push(cur.id);
+        points.push([cur.x, cur.y]);
+        const from = points[points.length - 2];
+        this.strikeFoe(cur, damage, a, source);
+        this.effects({ ...this.hitFrom(a, source, cur, Math.atan2(cur.y - from[1], cur.x - from[0])), damage }, cur);
+        damage *= CHAIN_FALLOFF;
+        cur = this.nearestFoe(cur.x, cur.y, hit, CHAIN_RANGE);
+      }
+      this.zaps.push({ points, life: 0.2, color: '#bfe0ff' });
     }
   }
 
@@ -442,50 +740,42 @@ export class Game {
         const band = d.r + ring.attack.size * 2;
         if (ring.hit.has(d.id) || Math.abs(Math.hypot(d.x - ring.x, d.y - ring.y) - ring.r) > band) continue;
         ring.hit.add(d.id);
-        const ang = Math.atan2(d.y - ring.y, d.x - ring.x);
         const a = ring.attack;
-        this.onHit(
-          {
-            source: ring.source,
-            next: ring.next,
-            x: d.x,
-            y: d.y,
-            vx: Math.cos(ang) * a.speed,
-            vy: Math.sin(ang) * a.speed,
-            size: a.size,
-            damage: a.damage,
-            life: 0,
-            explodeRadius: a.explodeRadius,
-            explodeCoef: a.explodeCoef,
-            splitCount: a.splitCount,
-            splitCoef: a.splitCoef,
-            burnDps: a.damage * a.burnCoef,
-            pierce: 0,
-            homing: 0,
-            hit: [],
-            child: false,
-          },
-          d,
-        );
+        this.strikeFoe(d, a.damage, a, ring.source);
+        this.effects(this.hitFrom(a, ring.source, d, Math.atan2(d.y - ring.y, d.x - ring.x)), d);
       }
     }
     this.rings = this.rings.filter((ring) => ring.r < ring.maxR);
   }
 
+  private hitFrom(a: AttackSpec, source: string, d: Foe, angle: number): Hit {
+    return {
+      spec: a,
+      source,
+      damage: a.damage,
+      x: d.x,
+      y: d.y,
+      angle,
+      speed: a.speed,
+      size: a.size,
+      explodeRadius: a.explodeRadius,
+      splitCount: a.splitCount,
+      child: false,
+    };
+  }
+
   private updateBeams(dt: number): void {
-    const target = this.nearestFoe(this.player.x, this.player.y, []);
+    const target = this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE);
     const toTarget = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
     const all = this.live().map((d) => ({ x: d.x, y: d.y, r: d.r, id: d.id }));
     for (const b of this.beams) {
       const a = b.attack;
       const length = LASER_LENGTH * (a.speed / BASE_ATTACK.speed);
       const turn = a.homing / a.speed;
-      const targets = all.filter((t) => t.id !== b.skip);
-      const from: Point = b.origin ?? [this.player.x, this.player.y];
-      const base = b.origin ? b.angle : toTarget;
+      const from: Point = [this.player.x, this.player.y];
       b.life -= dt;
-      b.path = laserPath(from, base + b.offset, length, turn, targets);
-      const fork = forkPaths(b.path, targets, a.size * 1.2, a.splitCount, length * BRANCH_LENGTH, turn);
+      b.path = laserPath(from, toTarget + b.offset, length, turn, all);
+      const fork = forkPaths(b.path, all, a.size * 1.2, a.splitCount, length * BRANCH_LENGTH, turn);
       b.branches = fork?.branches ?? [];
       b.forkFrom = fork?.target.id ?? null;
       b.nextTick -= dt;
@@ -500,7 +790,6 @@ export class Game {
 
   private laserTick(b: Beam): void {
     for (const d of this.live()) {
-      if (d.id === b.skip) continue;
       const reach = d.r + b.attack.size * 1.2;
       if (distToPath(d.x, d.y, b.path) <= reach) this.laserHit(b, d, 1);
       for (const branch of b.branches) {
@@ -513,14 +802,88 @@ export class Game {
   // 틱마다 피해를 주지만, 폭발·화상 같은 명중 효과는 레이저 한 번에 적마다 한 번만 터진다.
   private laserHit(b: Beam, d: Foe, mul: number): void {
     const a = b.attack;
-    this.countHit(b.source);
-    this.damage(d, a.damage * LASER_TICK_DAMAGE * mul, '#e8f4ff', b.source);
-    if (b.effectsDone.has(d.id)) return;
+    this.strikeFoe(d, a.damage * LASER_TICK_DAMAGE * mul, a, b.source);
+    if (b.effectsDone.has(d.id) || d.dead) return;
     b.effectsDone.add(d.id);
-    this.burn(d, a.damage * mul * a.burnCoef, b.source);
-    this.explode(d.x, d.y, a.explodeRadius, a.damage * mul * a.explodeCoef, b.source);
-    const [ox, oy] = b.origin ?? [this.player.x, this.player.y];
-    this.follow(b.next, d.x, d.y, d.id, b.source, Math.atan2(d.y - oy, d.x - ox));
+    const hit = this.hitFrom(a, b.source, d, Math.atan2(d.y - this.player.y, d.x - this.player.x));
+    // 레이저의 분열은 갈래로 처리했으므로 작은 탄은 만들지 않는다.
+    this.effects({ ...hit, damage: a.damage * mul, splitCount: 0 }, d);
+  }
+
+  // 직접 맞힘: 적중으로 세고, 치명타·표식을 적용해 피해를 주고, 흡혈한다.
+  private strikeFoe(d: Foe, amount: number, a: AttackSpec, source: string): void {
+    if (d.dead) return;
+    this.countHit(source);
+    const crit = a.critChance > 0 && Math.random() < a.critChance;
+    const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source);
+    if (a.lifesteal > 0 && dealt > 0) this.hp = Math.min(this.maxHp, this.hp + dealt * a.lifesteal);
+    if (a.executeAt > 0 && !d.dead && d.kind !== 'boss' && d.hp <= d.maxHp * a.executeAt) {
+      this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
+      this.hurtFoe(d, d.hp);
+    }
+  }
+
+  // 명중 효과: 화상·독·표식·빙결·넉백·감전·잔불·폭발·분열.
+  private effects(h: Hit, d: Foe): void {
+    const a = h.spec;
+    const base = h.damage;
+    this.burn(d, base * a.burnCoef, h.source);
+    if (a.poisonCoef > 0) {
+      d.poison.push({ dps: base * a.poisonCoef, until: this.time + POISON_TIME, source: h.source });
+      if (d.poison.length > POISON_STACKS) d.poison.shift();
+    }
+    if (a.markCoef > 0) {
+      d.mark = d.markUntil > this.time ? Math.max(d.mark, a.markCoef) : a.markCoef;
+      d.markUntil = this.time + MARK_TIME;
+    }
+    if (a.slow > 0) {
+      d.slow = d.slowUntil > this.time ? Math.max(d.slow, a.slow) : a.slow;
+      d.slowUntil = this.time + SLOW_TIME;
+    }
+    if (a.knockback > 0 && !d.dead) {
+      const push = a.knockback / Math.max(1, d.r / 13) / (d.kind === 'boss' ? 4 : 1);
+      d.x = Math.min(Math.max(d.x + Math.cos(h.angle) * push, d.r), this.worldW - d.r);
+      d.y = Math.min(Math.max(d.y + Math.sin(h.angle) * push, d.r), this.worldH - d.r);
+    }
+    if (a.shockCoef > 0) {
+      const next = this.nearestFoe(d.x, d.y, [d.id], SHOCK_RANGE);
+      if (next) {
+        this.damage(next, base * a.shockCoef, '#bfe0ff', h.source);
+        this.zaps.push({ points: [[d.x, d.y], [(d.x + next.x) / 2 + 8, (d.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
+      }
+    }
+    if (a.emberCoef > 0) {
+      this.embers.push({ source: h.source, x: h.x, y: h.y, radius: EMBER_RADIUS * (h.size / BASE_SIZE), dps: base * a.emberCoef, life: EMBER_TIME });
+    }
+    this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
+    if (h.splitCount > 0 && !h.child) {
+      const start = h.angle + Math.PI / 2;
+      const speed = h.speed * 0.8;
+      for (let i = 0; i < h.splitCount; i++) {
+        const ang = start + (i * Math.PI * 2) / h.splitCount;
+        this.addProjectile({
+          spec: a,
+          source: h.source,
+          x: h.x,
+          y: h.y,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          speed,
+          size: h.size * 0.7,
+          damage: base * a.splitCoef,
+          life: 0.6,
+          maxLife: 0.6,
+          explodeRadius: h.explodeRadius * 0.6,
+          splitCount: 0,
+          pierce: 0,
+          bounce: 0,
+          homing: a.homing,
+          hit: [d.id],
+          child: true,
+          boomerang: null,
+        });
+      }
+    }
   }
 
   private burn(d: Foe, dps: number, source: string): void {
@@ -543,7 +906,7 @@ export class Game {
     this.events.push({ source, hits: 1, damage: 0 });
   }
 
-  // 투사체 목록을 도는 중에도 새 투사체가 생기므로(분열, 이어 터지기) 대기열에 모았다가 프레임 끝에 합친다.
+  // 투사체 목록을 도는 중에도 새 투사체가 생기므로(분열) 대기열에 모았다가 프레임 끝에 합친다.
   private addProjectile(p: Projectile): void {
     this.spawned.push(p);
   }
@@ -551,22 +914,60 @@ export class Game {
   private moveProjectiles(dt: number): void {
     const margin = 40;
     this.projectiles = this.projectiles.filter((p) => {
-      if (p.homing > 0) this.steer(p, dt);
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      const age = 1 - p.life / p.maxLife;
+      if (p.boomerang === 'out' && age >= BOOMERANG_TURN) {
+        p.boomerang = 'back';
+        p.hit = [];
+      }
+      if (p.boomerang === 'back') {
+        const dx = this.player.x - p.x;
+        const dy = this.player.y - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < PLAYER_RADIUS + p.size) return false;
+        p.vx = (dx / dist) * p.speed;
+        p.vy = (dy / dist) * p.speed;
+        p.life = Math.max(p.life, 0.05);
+      } else if (p.homing > 0) this.steer(p, dt);
+      const boost = 1 + p.spec.accelShot * age;
+      p.x += p.vx * boost * dt;
+      p.y += p.vy * boost * dt;
       p.life -= dt;
       const hit = this.foes.find(
         (d) => !d.dead && !p.hit.includes(d.id) && Math.hypot(d.x - p.x, d.y - p.y) <= d.r + p.size,
       );
       if (hit) {
-        this.onHit(p, hit);
+        const damage = p.damage * boost;
+        this.strikeFoe(hit, damage, p.spec, p.source);
+        this.effects(
+          {
+            spec: p.spec,
+            source: p.source,
+            damage,
+            x: p.x,
+            y: p.y,
+            angle: Math.atan2(p.vy, p.vx),
+            speed: p.speed,
+            size: p.size,
+            explodeRadius: p.explodeRadius,
+            splitCount: p.splitCount,
+            child: p.child,
+          },
+          hit,
+        );
         p.hit.push(hit.id);
-        if (p.pierce <= 0) return false;
-        p.pierce--;
+        if (p.pierce > 0) p.pierce--;
+        else if (p.bounce > 0) {
+          // 튕김: 다음으로 가까운 적에게 방향을 바꾼다. 없으면 사라진다.
+          const next = this.nearestFoe(p.x, p.y, p.hit, BOUNCE_RANGE);
+          if (!next) return false;
+          p.bounce--;
+          const ang = Math.atan2(next.y - p.y, next.x - p.x);
+          p.vx = Math.cos(ang) * p.speed;
+          p.vy = Math.sin(ang) * p.speed;
+          p.life = Math.max(p.life, p.maxLife * 0.5);
+        } else return false;
       }
-      return (
-        p.life > 0 && p.x > -margin && p.x < this.w + margin && p.y > -margin && p.y < this.h + margin
-      );
+      return p.life > 0 && this.inWorld(p.x, p.y, margin);
     });
     for (const p of this.spawned) {
       if (this.projectiles.length >= MAX_PROJECTILES) this.projectiles.shift();
@@ -578,47 +979,18 @@ export class Game {
   private steer(p: Projectile, dt: number): void {
     const target = this.nearestFoe(p.x, p.y, p.hit);
     if (!target) return;
-    const speed = Math.hypot(p.vx, p.vy);
     const cur = Math.atan2(p.vy, p.vx);
     const want = Math.atan2(target.y - p.y, target.x - p.x);
     const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
     const turn = Math.max(-p.homing * dt, Math.min(p.homing * dt, diff));
-    p.vx = Math.cos(cur + turn) * speed;
-    p.vy = Math.sin(cur + turn) * speed;
+    p.vx = Math.cos(cur + turn) * p.speed;
+    p.vy = Math.sin(cur + turn) * p.speed;
   }
 
-  private onHit(p: Projectile, d: Foe): void {
-    this.countHit(p.source);
-    this.damage(d, p.damage, '#e8f4ff', p.source);
-    this.burn(d, p.burnDps, p.source);
-    this.explode(p.x, p.y, p.explodeRadius, p.damage * p.explodeCoef, p.source);
-    if (!p.child) this.follow(p.next, d.x, d.y, d.id, p.source, Math.atan2(p.vy, p.vx));
-    if (p.splitCount > 0 && !p.child) {
-      const base = Math.atan2(p.vy, p.vx) + Math.PI / 2;
-      const speed = Math.hypot(p.vx, p.vy) * 0.8;
-      for (let i = 0; i < p.splitCount; i++) {
-        const ang = base + (i * Math.PI * 2) / p.splitCount;
-        this.addProjectile({
-          ...p,
-          next: [],
-          vx: Math.cos(ang) * speed,
-          vy: Math.sin(ang) * speed,
-          size: p.size * 0.7,
-          damage: p.damage * p.splitCoef,
-          burnDps: p.burnDps * p.splitCoef,
-          life: 0.6,
-          explodeRadius: p.explodeRadius * 0.6,
-          splitCount: 0,
-          pierce: 0,
-          hit: [d.id],
-          child: true,
-        });
-      }
-    }
-  }
-
-  private damage(d: Foe, amount: number, color: string, source: string): void {
-    if (d.dead) return;
+  // 피해를 주고, 실제로 깎은 체력을 돌려준다(흡혈용). 표식이 있으면 더 아프다.
+  private damage(d: Foe, amount: number, color: string, source: string): number {
+    if (d.dead) return 0;
+    if (d.markUntil > this.time) amount *= 1 + d.mark;
     this.damageLog.push({ t: this.time, amount });
     this.events.push({ source, hits: 0, damage: amount });
     d.flash = 0.1;
@@ -631,23 +1003,46 @@ export class Game {
         life: 0.7,
       });
     }
+    const before = Math.max(0, d.hp);
     this.hurtFoe(d, amount);
+    return before === Infinity ? amount : before - Math.max(0, d.hp);
   }
 
   private hurtFoe(d: Foe, amount: number): void {
     d.hp -= amount;
     if (d.hp <= 0 && !d.dead) {
       d.dead = true;
+      this.kills++;
       this.director.onKill?.(d, this);
     }
   }
 
-  private tickBurns(dt: number): void {
+  // 화상·독·잔불 같은 지속 피해. 적중이 아니라 피해로만 센다.
+  private tickDots(dt: number): void {
     for (const d of this.live()) {
-      if (d.burnUntil <= this.time) continue;
-      const amount = d.burnDps * dt;
+      let dps = 0;
+      let source = '';
+      if (d.burnUntil > this.time) {
+        dps += d.burnDps;
+        source = d.burnSource;
+      }
+      if (d.poison.length > 0) {
+        d.poison = d.poison.filter((p) => p.until > this.time);
+        for (const p of d.poison) {
+          dps += p.dps;
+          source = p.source;
+        }
+      }
+      for (const e of this.embers) {
+        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r) {
+          dps += e.dps;
+          source = e.source;
+        }
+      }
+      if (dps <= 0) continue;
+      const amount = dps * dt;
       this.damageLog.push({ t: this.time, amount });
-      this.events.push({ source: d.burnSource, hits: 0, damage: amount });
+      this.events.push({ source, hits: 0, damage: amount });
       this.hurtFoe(d, amount);
       d.burnShown += amount;
       if (d.burnShown >= 3 && this.showDamage) {
@@ -661,11 +1056,15 @@ export class Game {
         d.burnShown = 0;
       }
     }
+    for (const e of this.embers) e.life -= dt;
+    this.embers = this.embers.filter((e) => e.life > 0);
   }
 
   private tickVisuals(dt: number): void {
     for (const d of this.foes) d.flash = Math.max(0, d.flash - dt);
     this.blasts = this.blasts.filter((b) => (b.life -= dt) > 0);
+    this.zaps = this.zaps.filter((z) => (z.life -= dt) > 0);
+    this.slashes = this.slashes.filter((s) => (s.life -= dt) > 0);
     this.floaters = this.floaters.filter((f) => {
       f.y -= 40 * dt;
       return (f.life -= dt) > 0;
@@ -679,28 +1078,72 @@ export class Game {
     return total / Math.max(1, Math.min(DPS_WINDOW, this.time));
   }
 
+  projectileCount(): number {
+    return this.projectiles.length;
+  }
+
   render(): void {
     const g = this.ctx;
-    g.fillStyle = '#0a1628';
+    g.fillStyle = '#050d1a';
     g.fillRect(0, 0, this.w, this.h);
+    g.save();
+    g.translate(-this.cam.x, -this.cam.y);
 
+    g.fillStyle = '#0a1628';
+    g.fillRect(0, 0, this.worldW, this.worldH);
     g.strokeStyle = 'rgba(80, 200, 230, 0.07)';
     g.lineWidth = 1;
-    for (let x = 0; x < this.w; x += 40) {
+    const x0 = Math.max(0, Math.floor(this.cam.x / 40) * 40);
+    const y0 = Math.max(0, Math.floor(this.cam.y / 40) * 40);
+    const x1 = Math.min(this.worldW, this.cam.x + this.w);
+    const y1 = Math.min(this.worldH, this.cam.y + this.h);
+    for (let x = x0; x <= x1; x += 40) {
       g.beginPath();
-      g.moveTo(x, 0);
-      g.lineTo(x, this.h);
+      g.moveTo(x, Math.max(0, this.cam.y));
+      g.lineTo(x, y1);
       g.stroke();
     }
-    for (let y = 0; y < this.h; y += 40) {
+    for (let y = y0; y <= y1; y += 40) {
       g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(this.w, y);
+      g.moveTo(Math.max(0, this.cam.x), y);
+      g.lineTo(x1, y);
+      g.stroke();
+    }
+
+    for (const e of this.embers) {
+      g.fillStyle = `rgba(255, 110, 50, ${0.15 + 0.15 * Math.min(1, e.life)})`;
+      g.beginPath();
+      g.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (const s of this.strikes) {
+      g.strokeStyle = 'rgba(170, 200, 255, 0.7)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(s.x, s.y, s.radius * (1 - s.t / STRIKE_DELAY) + 4, 0, Math.PI * 2);
       g.stroke();
     }
 
     this.director.drawBack?.(g, this);
     for (const d of this.foes) this.director.drawFoe(g, d, this);
+    for (const d of this.foes) {
+      if (d.poison.length > 0) {
+        g.fillStyle = '#9be36a';
+        for (let i = 0; i < d.poison.length; i++) g.fillRect(d.x - d.r + i * 5, d.y + d.r + 3, 3, 3);
+      }
+      if (d.markUntil > this.time) {
+        g.strokeStyle = '#ff9fb0';
+        g.lineWidth = 1.5;
+        g.strokeRect(d.x - d.r - 4, d.y - d.r - 4, (d.r + 4) * 2, (d.r + 4) * 2);
+      }
+      if (d.slowUntil > this.time) {
+        g.strokeStyle = '#9fdcff';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(d.x, d.y, d.r + 5, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
 
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -719,9 +1162,33 @@ export class Game {
       g.lineWidth = b.attack.size * 1.6;
       for (const branch of b.branches) line(branch);
     }
+    for (const z of this.zaps) {
+      g.globalAlpha = Math.min(1, z.life / 0.15);
+      g.strokeStyle = z.color;
+      g.lineWidth = 3;
+      line(z.points);
+    }
     g.globalAlpha = 1;
     g.lineCap = 'butt';
     g.lineJoin = 'miter';
+
+    for (const s of this.slashes) {
+      g.fillStyle = `rgba(200, 245, 255, ${0.35 * (s.life / 0.18)})`;
+      g.beginPath();
+      g.moveTo(s.x, s.y);
+      g.arc(s.x, s.y, s.radius, s.angle - s.width / 2, s.angle + s.width / 2);
+      g.closePath();
+      g.fill();
+    }
+    for (const au of this.auras) {
+      g.fillStyle = `rgba(120, 230, 255, ${0.12 + 0.1 * (au.life / AURA_TIME)})`;
+      g.strokeStyle = 'rgba(120, 230, 255, 0.6)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(this.player.x, this.player.y, au.radius, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
 
     for (const ring of this.rings) {
       if (ring.delay > 0) continue;
@@ -743,7 +1210,16 @@ export class Game {
     g.globalAlpha = 1;
 
     for (const p of this.projectiles) {
-      g.fillStyle = p.explodeRadius > 0 ? '#ffb35c' : p.burnDps > 0 ? '#ff6b4a' : '#bff3ff';
+      const a = p.spec;
+      g.fillStyle = p.boomerang
+        ? '#d6c3ff'
+        : p.explodeRadius > 0
+          ? '#ffb35c'
+          : a.burnCoef > 0 || a.emberCoef > 0
+            ? '#ff6b4a'
+            : a.poisonCoef > 0
+              ? '#9be36a'
+              : '#bff3ff';
       g.beginPath();
       g.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       g.fill();
@@ -774,6 +1250,7 @@ export class Game {
       g.fillText(f.text, f.x, f.y);
     }
     g.globalAlpha = 1;
+    g.restore();
 
     const joy = this.input.joy;
     if (joy) {
@@ -793,9 +1270,5 @@ export class Game {
     }
 
     this.director.hud?.(g, this);
-  }
-
-  projectileCount(): number {
-    return this.projectiles.length;
   }
 }

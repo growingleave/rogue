@@ -7,9 +7,37 @@ import { FOE_COUNT, SECONDS, dps, supplier, timerWith } from './bench';
 const base = dps(timerWith());
 const rows: { id: string; value: number; note: string }[] = [];
 
+// DPS로 잴 수 없는 파츠(방어·편의)는 가정한 값을 쓴다. 강화형 ×1.5, 저하형 ×0.7.
+const ASSUMED: Record<string, { value: number; note: string }> = {
+  freeze: { value: 0.35, note: '가정: 적을 늦추는 방어 가치' },
+  knock: { value: 0.25, note: '가정: 적을 밀어내는 방어 가치' },
+  leech: { value: 0.35, note: '가정: 회복 가치' },
+  extend: { value: 0.4, note: '가정: 와이어 2칸 ≈ 효과 파츠 하나 더' },
+};
+// 피격·스침 입력: 초당 일어나는 횟수를 가정해 기본 피해로 계산한다.
+const ASSUMED_RATE: Record<string, number> = { hurt: 0.3, graze: 0.3 };
+
 function valueOf(p: PartDef): { value: number; note: string } {
+  const assumed = ASSUMED[p.base ?? p.id];
+  if (assumed) {
+    const k = p.grade === 1 ? 1.5 : p.grade === -1 ? 0.7 : 1;
+    return { value: assumed.value * k, note: assumed.note };
+  }
+  if (p.kind === 'input' && p.trigger && ASSUMED_RATE[p.trigger] !== undefined) {
+    const rate = ASSUMED_RATE[p.trigger];
+    return { value: ((p.damage ?? 0) * rate) / 10, note: `가정: 초당 ${rate}번 일어남` };
+  }
+  if (p.catalyst) {
+    const target = p.catalyst.keys.includes('explodeRadius') ? 'explode' : 'burn';
+    const ref = dps(timerWith(target));
+    const withIt = dps((b) => {
+      timerWith(target)(b);
+      b.set(0, 1, p.id);
+    });
+    return { value: withIt / ref - 1, note: `${target === 'explode' ? '폭발' : '화상'} 옆에 두었을 때` };
+  }
   if (p.kind === 'input') {
-    if (p.trigger === 'hits' || p.trigger === 'damage') {
+    if (p.trigger === 'hits' || p.trigger === 'damage' || p.trigger === 'kill') {
       const supply = dps(supplier);
       const both = dps((b) => {
         supplier(b);
@@ -19,6 +47,9 @@ function valueOf(p: PartDef): { value: number; note: string } {
     }
     if (p.trigger === 'still') {
       return { value: dps((b) => b.set(1, 0, p.id), false) / dps(timerWith(), false), note: '멈춰 서서' };
+    }
+    if (p.trigger === 'move') {
+      return { value: dps((b) => b.set(1, 0, p.id), true) / dps(timerWith(), true), note: '계속 움직이며' };
     }
     return { value: dps((b) => b.set(1, 0, p.id)) / base, note: '' };
   }
@@ -60,7 +91,7 @@ writeFileSync(
   `// scripts/values.ts가 만든 파일. 직접 고치지 말고 npm run values로 다시 만든다.
 // 효과·독립 파츠: 타이머 와이어에 붙였을 때 DPS 증가율(0.5 = +50%).
 // 입력 파츠: 혼자 쓸 때의 DPS를 타이머 하나의 DPS로 나눈 값.
-// 기준: 타이머 하나 DPS ${base.toFixed(1)}. 체력 25~120짜리 적 ${FOE_COUNT}마리가 계속 걸어오는 곳에서 ${SECONDS}초.
+// 기준: 타이머 하나 DPS ${base.toFixed(1)}. 체력 25~120짜리 적 ${FOE_COUNT}마리가 계속 걸어오는 곳에서 ${SECONDS}초,\n// 계속 움직일 때와 멈춰 설 때의 평균(이동·정지 입력은 그 상황에서만).
 export const BASE_DPS = ${base.toFixed(2)};
 
 export const PART_VALUE: Record<string, number> = {

@@ -21,3 +21,37 @@ export const SIGNAL_DECAY = 0.9;
 
 export const SHOCK_RADIUS = 160;
 export const SHOCK_TIME = 0.3;
+
+// 자동 조준은 이 거리 안의 적만 노린다(넓은 맵).
+export const TARGET_RANGE = 650;
+
+// 휘두르기: 조준 방향 부채꼴. 탄 수가 하나 늘 때마다 각도 +40°.
+export const SWING_RADIUS = 110;
+export const SWING_ANGLE = (120 * Math.PI) / 180;
+export const SWING_EXTRA = (40 * Math.PI) / 180;
+// 오라: 플레이어 둘레. 1초 동안 5번, 1번에 공격 피해의 25%. 탄 수가 하나 늘 때마다 반경 +30%.
+export const AURA_RADIUS = 100;
+export const AURA_TIME = 1;
+export const AURA_TICKS = 5;
+export const AURA_TICK_DAMAGE = 0.25;
+// 낙뢰: 목표 자리에 0.3초 뒤 떨어진다.
+export const STRIKE_DELAY = 0.3;
+export const STRIKE_RADIUS = 45;
+// 사슬 번개: 가장 가까운 적부터 4명까지, 튕길 때마다 피해 ×0.85.
+export const CHAIN_HITS = 4;
+export const CHAIN_FIRST_RANGE = 380;
+export const CHAIN_RANGE = 170;
+export const CHAIN_FALLOFF = 0.85;
+// 부메랑: 사거리의 45% 지점에서 돌아온다.
+export const BOOMERANG_TURN = 0.45;
+
+// 명중 효과
+export const REPEAT_DELAY = 0.12;
+export const POISON_TIME = 4;
+export const POISON_STACKS = 5;
+export const MARK_TIME = 3;
+export const EMBER_TIME = 2;
+export const EMBER_RADIUS = 40;
+export const SLOW_TIME = 2;
+export const SHOCK_RANGE = 130;
+export const BOUNCE_RANGE = 300;
