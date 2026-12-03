@@ -25,7 +25,6 @@ import {
   MAX_PROJECTILES,
   MAX_TURRETS,
   PLAYER_SPEED,
-  ORBIT_HITS,
   ORBIT_RADIUS,
   ORBIT_SPEED,
   ORBIT_TIME,
@@ -122,6 +121,9 @@ interface Projectile {
   outLeft: number;
   bounced: boolean;
   age: number;
+  // 궤도: null이 아니면 vx/vy 대신 이 각도로 플레이어 주위를 돈다(반지름 orbitRadius).
+  orbitAngle: number | null;
+  orbitRadius: number;
 }
 
 // 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
@@ -184,19 +186,6 @@ interface Strike {
   y: number;
   radius: number;
   t: number;
-}
-
-// 궤도: 플레이어 주위를 돈다. overlapping은 지금 닿아 있는 적(다시 멀어져야 같은 적을 또 맞힐 수 있다).
-interface Orbit {
-  source: string;
-  attack: AttackSpec;
-  angle: number;
-  radius: number;
-  x: number;
-  y: number;
-  hitsLeft: number;
-  life: number;
-  overlapping: Set<number>;
 }
 
 // 터렛: 설치된 자리에서 스스로 쏜다.
@@ -287,7 +276,6 @@ export class Game {
   private rings: Ring[] = [];
   private auras: Aura[] = [];
   private strikes: Strike[] = [];
-  private orbits: Orbit[] = [];
   private turrets: Turret[] = [];
   private embers: Ember[] = [];
   private zaps: Zap[] = [];
@@ -386,7 +374,6 @@ export class Game {
     this.rings = [];
     this.auras = [];
     this.strikes = [];
-    this.orbits = [];
     this.turrets = [];
     this.embers = [];
     this.delayed = [];
@@ -437,7 +424,6 @@ export class Game {
     this.updateRings(dt);
     this.updateAuras(dt);
     this.updateStrikes(dt);
-    this.updateOrbits(dt);
     this.updateTurrets(dt);
     this.moveProjectiles(dt);
     this.tickDots(dt);
@@ -648,6 +634,8 @@ export class Game {
         outLeft: a.lifetime * BOOMERANG_TURN,
         bounced: false,
         age: 0,
+        orbitAngle: null,
+        orbitRadius: 0,
       });
     }
   }
@@ -758,47 +746,41 @@ export class Game {
     }
   }
 
-  // 궤도: 플레이어 주위를 도는 구체. 닿은 적을 맞히고, 떨어지면 다시 맞힐 수 있다. 정해진 횟수를 맞히거나 시간이 지나면 사라진다.
+  // 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 피해·관통·분열 등은 평소 공격과 똑같고, 날아가는 길만 다르다.
+  // 보통 투사체처럼 한 번 맞힌 적은 다시 맞히지 않지만(관통 효과가 이미 들어있음), 계속 돌며 다른 적을 새로 맞힐 수 있다.
+  // 시간이 지나면 사라진다. 탄 수가 늘면 도는 구체도 늘어난다.
   private fireOrbit(a: AttackSpec, source: string): void {
     const n = a.count;
+    const radius = ORBIT_RADIUS * (a.size / BASE_SIZE);
     for (let i = 0; i < n; i++) {
       const angle = (i * Math.PI * 2) / n;
-      const radius = ORBIT_RADIUS * (a.size / BASE_SIZE);
-      this.orbits.push({
+      this.addProjectile({
+        spec: a,
         source,
-        attack: a,
-        angle,
-        radius,
         x: this.player.x + Math.cos(angle) * radius,
         y: this.player.y + Math.sin(angle) * radius,
-        hitsLeft: ORBIT_HITS,
+        vx: 0,
+        vy: 0,
+        speed: a.speed,
+        size: a.size,
+        damage: a.damage,
         life: ORBIT_TIME,
-        overlapping: new Set(),
+        maxLife: ORBIT_TIME,
+        explodeRadius: a.explodeRadius,
+        splitCount: a.splitCount,
+        pierce: Infinity,
+        bounce: 0,
+        homing: 0,
+        hit: [],
+        child: false,
+        boomerang: null,
+        outLeft: 0,
+        bounced: false,
+        age: 0,
+        orbitAngle: angle,
+        orbitRadius: radius,
       });
     }
-  }
-
-  private updateOrbits(dt: number): void {
-    for (const o of this.orbits) {
-      o.life -= dt;
-      o.angle += ORBIT_SPEED * dt;
-      o.x = this.player.x + Math.cos(o.angle) * o.radius;
-      o.y = this.player.y + Math.sin(o.angle) * o.radius;
-      const size = o.attack.size * 0.8;
-      for (const d of this.live()) {
-        const touching = Math.hypot(d.x - o.x, d.y - o.y) <= d.r + size;
-        if (!touching) {
-          o.overlapping.delete(d.id);
-          continue;
-        }
-        if (o.overlapping.has(d.id) || o.hitsLeft <= 0) continue;
-        o.overlapping.add(d.id);
-        o.hitsLeft--;
-        this.strikeFoe(d, o.attack.damage, o.attack, o.source);
-        this.effects(this.hitFrom(o.attack, o.source, d, o.angle), d);
-      }
-    }
-    this.orbits = this.orbits.filter((o) => o.life > 0 && o.hitsLeft > 0);
   }
 
   // 터렛: 지금 선 자리에 설치되어 스스로 쏜다. 한 번에 MAX_TURRETS개까지만 있을 수 있다(오래된 것부터 사라짐).
@@ -1001,6 +983,8 @@ export class Game {
           outLeft: 0,
           bounced: false,
           age: 0,
+          orbitAngle: null,
+          orbitRadius: 0,
         });
       }
     }
@@ -1036,22 +1020,30 @@ export class Game {
     this.projectiles = this.projectiles.filter((p) => {
       p.age += dt;
       const age = Math.min(1, p.age / p.maxLife);
-      if (p.boomerang) {
-        if (p.age > BOOMERANG_MAX_AGE) return false;
-        p.life = Math.max(p.life, 0.05);
-        if (p.boomerang === 'out' && (p.outLeft -= dt) <= 0) this.turnBack(p);
+      // 궤도는 날아가면서 빨라지는 가속탄 효과를 받지 않는다(제자리를 돈다).
+      const boost = p.orbitAngle !== null ? 1 : 1 + p.spec.accelShot * age;
+      if (p.orbitAngle !== null) {
+        // 궤도: 평소처럼 날아가지 않고 플레이어를 중심으로 돈다. 효과·피해는 평소 공격과 같다.
+        p.orbitAngle += ORBIT_SPEED * dt;
+        p.x = this.player.x + Math.cos(p.orbitAngle) * p.orbitRadius;
+        p.y = this.player.y + Math.sin(p.orbitAngle) * p.orbitRadius;
+      } else {
+        if (p.boomerang) {
+          if (p.age > BOOMERANG_MAX_AGE) return false;
+          p.life = Math.max(p.life, 0.05);
+          if (p.boomerang === 'out' && (p.outLeft -= dt) <= 0) this.turnBack(p);
+        }
+        if (p.boomerang === 'back') {
+          const dx = this.player.x - p.x;
+          const dy = this.player.y - p.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < PLAYER_RADIUS + p.size) return false;
+          p.vx = (dx / dist) * p.speed;
+          p.vy = (dy / dist) * p.speed;
+        } else if (p.homing > 0) this.steer(p, dt);
+        p.x += p.vx * boost * dt;
+        p.y += p.vy * boost * dt;
       }
-      if (p.boomerang === 'back') {
-        const dx = this.player.x - p.x;
-        const dy = this.player.y - p.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < PLAYER_RADIUS + p.size) return false;
-        p.vx = (dx / dist) * p.speed;
-        p.vy = (dy / dist) * p.speed;
-      } else if (p.homing > 0) this.steer(p, dt);
-      const boost = 1 + p.spec.accelShot * age;
-      p.x += p.vx * boost * dt;
-      p.y += p.vy * boost * dt;
       p.life -= dt;
       const hit = this.foes.find(
         (d) => !d.dead && !p.hit.includes(d.id) && Math.hypot(d.x - p.x, d.y - p.y) <= d.r + p.size,
@@ -1346,13 +1338,6 @@ export class Game {
       g.stroke();
     }
 
-    for (const o of this.orbits) {
-      g.fillStyle = '#c9a0ff';
-      g.beginPath();
-      g.arc(o.x, o.y, o.attack.size * 0.8, 0, Math.PI * 2);
-      g.fill();
-    }
-
     for (const t of this.turrets) {
       g.fillStyle = '#ffb35c';
       g.fillRect(t.x - 9, t.y - 9, 18, 18);
@@ -1378,7 +1363,9 @@ export class Game {
 
     for (const p of this.projectiles) {
       const a = p.spec;
-      g.fillStyle = p.boomerang
+      g.fillStyle = p.orbitAngle !== null
+        ? '#c9a0ff'
+        : p.boomerang
         ? '#d6c3ff'
         : p.explodeRadius > 0
           ? '#ffb35c'

@@ -164,36 +164,45 @@ describe('boomerang', () => {
 });
 
 describe('orbit', () => {
-  it('circles the player and hits a nearby enemy repeatedly until it runs out', () => {
+  it('makes the shot circle the player instead of flying straight, carrying its full power', () => {
     const { game, board } = setup(
-      [[1, 0, 'in-timer'], [1, 1, 'orbit']],
-      [[1, 1]],
+      // power를 먼저 두어 신호 감쇠 없이 100% 세기로 적용되게 한다(와이어 순서가 신호 세기를 정한다).
+      [[1, 0, 'in-timer'], [1, 1, 'power'], [1, 2, 'orbit']],
+      [[1, 1], [1, 2]],
       [{ x: 250, y: 300, hp: 1e6 }, { x: 900, y: 300, hp: 1e6 }],
     );
-    run(game, 1.05); // one timer fire creates one orbiting body
+    run(game, 1.05); // one timer fire creates one orbiting shot, starting right next to the near enemy
     board.set(1, 0, null); // stop making new ones
-    run(game, 7); // let it run its full course (life 6s)
+    run(game, 0.3);
     const [near, far] = game.foes;
-    expect(lost(near)).toBeGreaterThan(0);
+    // 10(기본 피해) × 1.3(공격력) = 13. 궤도 자체는 피해를 깎지 않는다.
+    expect(lost(near)).toBeCloseTo(13);
     expect(lost(far)).toBe(0);
-    const after = lost(near);
-    run(game, 2);
-    expect(lost(near)).toBe(after); // it has disappeared by now, no more hits
   });
 
-  it('makes more orbiting bodies (and lands more total hits) with a higher shot count', () => {
-    const single = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], [{ x: 250, y: 300, hp: 1e6 }]);
-    const triple = setup(
-      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'shotgun']],
-      [[1, 1], [1, 2]],
-      [{ x: 250, y: 300, hp: 1e6 }],
-    );
-    for (const { game, board } of [single, triple]) {
-      run(game, 1.05);
-      board.set(1, 0, null);
-      run(game, 7);
-    }
-    expect(lost(triple.game.foes[0])).toBeGreaterThan(lost(single.game.foes[0]));
+  it('hits a given enemy only once, even across several revolutions, then disappears after its time is up', () => {
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], [{ x: 250, y: 300, hp: 1e6 }]);
+    run(game, 1.05);
+    board.set(1, 0, null);
+    run(game, 0.3);
+    const firstHit = lost(game.foes[0]);
+    expect(firstHit).toBeGreaterThan(0);
+    run(game, 4.5); // several more revolutions (period ≈ 2s), still well within its 6s life
+    expect(lost(game.foes[0])).toBe(firstHit);
+    expect(game.projectileCount()).toBe(1);
+    run(game, 2); // past its 6s life
+    expect(game.projectileCount()).toBe(0);
+  });
+
+  it('spawns one orbiting shot per count, evenly spaced around the player', () => {
+    // 와이어 하나로 발동하는지 확인하려면 조준할 대상이 하나는 있어야 한다(사거리 안 적이 없으면 아예 발동하지 않는다).
+    const spots = [{ x: 400, y: 300, hp: 1e6 }];
+    const single = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], spots);
+    const triple = setup([[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'shotgun']], [[1, 1], [1, 2]], spots);
+    run(single.game, 1.05);
+    run(triple.game, 1.05);
+    expect(single.game.projectileCount()).toBe(1);
+    expect(triple.game.projectileCount()).toBe(3);
   });
 });
 

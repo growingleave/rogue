@@ -56,10 +56,9 @@ export const SLOW_TIME = 2;
 export const SHOCK_RANGE = 130;
 export const BOUNCE_RANGE = 300;
 
-// 궤도: 플레이어 주위를 돈다. 정해진 횟수를 맞히거나 시간이 지나면 사라진다(피해 계수는 parts.ts의 mod.damageMul).
+// 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 피해는 보통 공격과 같다(계수 없음). 시간이 지나면 사라진다.
 export const ORBIT_RADIUS = 50;
 export const ORBIT_SPEED = 3.2; // 초당 회전 각도(라디안)
-export const ORBIT_HITS = 3;
 export const ORBIT_TIME = 6;
 
 // 터렛: 지금 선 자리에 설치되어 스스로 쏜다(설치 중엔 플레이어가 직접 쏘지 않는다).
