@@ -26,6 +26,7 @@ import {
   MAX_TURRETS,
   PLAYER_SPEED,
   ORBIT_RADIUS,
+  ORBIT_SOLO_DAMAGE,
   ORBIT_SPEED,
   ORBIT_TIME,
   POISON_STACKS,
@@ -749,12 +750,14 @@ export class Game {
     }
   }
 
-  // 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 피해·관통·분열 등은 평소 공격과 똑같고, 날아가는 길만 다르다.
-  // 보통 투사체처럼 한 번 맞힌 적은 다시 맞히지 않지만(관통 효과가 이미 들어있음), 계속 돌며 다른 적을 새로 맞힐 수 있다.
-  // 시간이 지나면 사라진다. 탄 수가 늘면 도는 구체도 늘어난다.
+  // 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 피해·분열 등은 평소 공격과 같고, 날아가는 길만 다르다.
+  // 사거리는 도는 시간이 된다. 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해가 커지고,
+  // 관통이 있으면 관통 수만큼 뚫고 계속 돈다(한 번 맞힌 적은 다시 맞히지 않음). 탄 수가 늘면 도는 구체도 늘어난다.
   private fireOrbit(a: AttackSpec, source: string): void {
     const n = a.count;
-    const radius = ORBIT_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.range);
+    const radius = ORBIT_RADIUS * (a.size / BASE_SIZE);
+    const life = ORBIT_TIME * a.range;
+    const damage = a.pierce > 0 ? a.damage : a.damage * ORBIT_SOLO_DAMAGE;
     for (let i = 0; i < n; i++) {
       const angle = (i * Math.PI * 2) / n;
       this.addProjectile({
@@ -766,12 +769,12 @@ export class Game {
         vy: 0,
         speed: a.speed,
         size: a.size,
-        damage: a.damage,
-        life: ORBIT_TIME,
-        maxLife: ORBIT_TIME,
+        damage,
+        life,
+        maxLife: life,
         explodeRadius: a.explodeRadius,
         splitCount: a.splitCount,
-        pierce: Infinity,
+        pierce: a.pierce,
         bounce: 0,
         homing: 0,
         hit: [],

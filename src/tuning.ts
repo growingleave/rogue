@@ -56,10 +56,12 @@ export const SLOW_TIME = 2;
 export const SHOCK_RANGE = 130;
 export const BOUNCE_RANGE = 300;
 
-// 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 피해는 보통 공격과 같다(계수 없음). 시간이 지나면 사라진다.
-export const ORBIT_RADIUS = 50;
+// 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 도는 시간 = ORBIT_TIME × 사거리 배수.
+// 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해 ×ORBIT_SOLO_DAMAGE, 관통이 있으면 관통 수만큼 뚫고 계속 돈다.
+export const ORBIT_RADIUS = 120;
 export const ORBIT_SPEED = 3.2; // 초당 회전 각도(라디안)
 export const ORBIT_TIME = 6;
+export const ORBIT_SOLO_DAMAGE = 2;
 
 // 터렛: 지금 선 자리에 설치되어 스스로 쏜다(설치 중엔 플레이어가 직접 쏘지 않는다).
 // 터렛의 쿨타임(아래 TURRET_TICK)은 레이저·오라 같은 다른 형태의 5틱 관례에 맞춘 값(4 ÷ 5 = 0.8초)이다.

@@ -16,6 +16,7 @@ import {
   MARK_TIME,
   MAX_TURRETS,
   ORBIT_RADIUS,
+  ORBIT_SOLO_DAMAGE,
   ORBIT_TIME,
   PLAYER_SPEED,
   POISON_STACKS,
@@ -66,7 +67,7 @@ const FORM_RULE: Partial<Record<Form, string>> = {
   strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
   chain: `사슬 번개: 가장 가까운 적부터 ${CHAIN_HITS}명까지 튕김, 튕길 때마다 피해 ×${CHAIN_FALLOFF}. 탄 수만큼 사슬이 늘어남`,
   boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘. 유도면 가는 길에 휘고, 튕김이면 맞힌 뒤 다음 적으로 튕기다 돌아옴',
-  orbit: `궤도: 공격이 똑바로 날아가는 대신 플레이어 주위 반경 ${ORBIT_RADIUS}px를 돈다. 관통하듯 계속 돌며, 한 번 맞힌 적은 다시 맞히지 않는다. ${ORBIT_TIME}초가 지나면 사라짐. 탄 수가 하나 늘 때마다 구체가 하나 늘어남`,
+  orbit: `궤도: 공격이 똑바로 날아가는 대신 플레이어 주위 반경 ${ORBIT_RADIUS}px를 돈다. 도는 시간 ${ORBIT_TIME}초 × 사거리. 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해 ×${ORBIT_SOLO_DAMAGE}, 관통이 있으면 관통 수만큼 뚫고 계속 돈다. 탄 수가 하나 늘 때마다 구체가 하나 늘어남`,
   turret: `터렛: 지금 선 자리에 설치되어 ${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 스스로 쏨(투사체, 사거리 안 가장 가까운 적을 겨눔). 터렛은 최대 ${MAX_TURRETS}개까지 있을 수 있고, 더 놓으면 오래된 것부터 사라짐`,
 };
 
@@ -573,7 +574,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '⊙',
     form: 'orbit',
-    desc: '지금 공격이 똑바로 날아가지 않고 플레이어 주위를 돈다. 피해·관통·분열 등은 그대로고, 날아가는 길만 바뀐다.',
+    desc: '지금 공격이 똑바로 날아가지 않고 플레이어 주위를 돈다. 관통이 없으면 한 번 맞히고 사라지지만 더 아프고, 관통을 붙이면 여러 적을 맞히며 계속 돈다.',
   },
   {
     id: 'turret',

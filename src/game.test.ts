@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
-import { MAX_TURRETS } from './tuning';
+import { MAX_TURRETS, ORBIT_RADIUS } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -164,39 +164,58 @@ describe('boomerang', () => {
 });
 
 describe('orbit', () => {
-  it('makes the shot circle the player instead of flying straight, carrying its full power', () => {
+  // 플레이어는 (200, 300). 궤도 구체는 반경 ORBIT_RADIUS에서 각도 0, 즉 (200 + 반경, 300)에서 출발한다.
+  const ring = (angle: number) => ({ x: 200 + Math.cos(angle) * ORBIT_RADIUS, y: 300 + Math.sin(angle) * ORBIT_RADIUS, hp: 1e6 });
+
+  it('without pierce, vanishes on its first hit but hits twice as hard', () => {
     const { game, board } = setup(
       // power를 먼저 두어 신호 감쇠 없이 100% 세기로 적용되게 한다(와이어 순서가 신호 세기를 정한다).
       [[1, 0, 'in-timer'], [1, 1, 'power'], [1, 2, 'orbit']],
       [[1, 1], [1, 2]],
-      [{ x: 250, y: 300, hp: 1e6 }, { x: 900, y: 300, hp: 1e6 }],
+      [ring(0), { x: 900, y: 300, hp: 1e6 }],
     );
-    run(game, 1.05); // one timer fire creates one orbiting shot, starting right next to the near enemy
-    board.set(1, 0, null); // stop making new ones
-    run(game, 0.3);
-    const [near, far] = game.foes;
-    // 10(기본 피해) × 1.3(공격력) = 13. 궤도 자체는 피해를 깎지 않는다.
-    expect(lost(near)).toBeCloseTo(13);
-    expect(lost(far)).toBe(0);
-  });
-
-  it('hits a given enemy only once, even across several revolutions, then disappears after its time is up', () => {
-    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], [{ x: 250, y: 300, hp: 1e6 }]);
     run(game, 1.05);
     board.set(1, 0, null);
     run(game, 0.3);
-    const firstHit = lost(game.foes[0]);
-    expect(firstHit).toBeGreaterThan(0);
-    run(game, 4.5); // several more revolutions (period ≈ 2s), still well within its 6s life
-    expect(lost(game.foes[0])).toBe(firstHit);
-    expect(game.projectileCount()).toBe(1);
-    run(game, 2); // past its 6s life
+    const [near, far] = game.foes;
+    // 10(기본 피해) × 1.3(공격력) × 2(관통 없는 궤도) = 26.
+    expect(lost(near)).toBeCloseTo(26);
+    expect(lost(far)).toBe(0);
     expect(game.projectileCount()).toBe(0);
   });
 
+  it('with pierce, keeps circling through enemies at normal damage, hitting each only once', () => {
+    const { game, board } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'pierce']],
+      [[1, 1], [1, 2]],
+      [ring(0), ring(Math.PI / 2)],
+    );
+    run(game, 1.05);
+    board.set(1, 0, null);
+    run(game, 4.5); // 여러 바퀴(한 바퀴 약 2초)
+    const [a, b] = game.foes;
+    expect(lost(a)).toBeCloseTo(10);
+    expect(lost(b)).toBeCloseTo(10);
+    expect(game.projectileCount()).toBe(1);
+    run(game, 2); // 6초가 지나면 사라진다
+    expect(game.projectileCount()).toBe(0);
+  });
+
+  it('turns range into how long it circles', () => {
+    const target = [{ x: 700, y: 300, hp: 1e6 }]; // 조준할 대상(반경 밖이라 맞지 않음)
+    const plain = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], target);
+    const long = setup([[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'long']], [[1, 1], [1, 2]], target);
+    for (const { game, board } of [plain, long]) {
+      run(game, 1.05);
+      board.set(1, 0, null);
+      run(game, 7);
+    }
+    expect(plain.game.projectileCount()).toBe(0);
+    expect(long.game.projectileCount()).toBe(1);
+  });
+
   it('spawns one orbiting shot per count, evenly spaced around the player', () => {
-    // 와이어 하나로 발동하는지 확인하려면 조준할 대상이 하나는 있어야 한다(사거리 안 적이 없으면 아예 발동하지 않는다).
-    const spots = [{ x: 400, y: 300, hp: 1e6 }];
+    const spots = [{ x: 700, y: 300, hp: 1e6 }];
     const single = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], spots);
     const triple = setup([[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'shotgun']], [[1, 1], [1, 2]], spots);
     run(single.game, 1.05);
