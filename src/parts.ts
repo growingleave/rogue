@@ -48,7 +48,7 @@ const FORM_RULE: Partial<Record<Form, string>> = {
   aura: `오라: 플레이어 둘레 반경 ${AURA_RADIUS}px, ${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번 피해 = 공격 피해 × ${AURA_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 반경 +30%`,
   strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
   chain: `사슬 번개: 가장 가까운 적부터 ${CHAIN_HITS}명까지 튕김, 튕길 때마다 피해 ×${CHAIN_FALLOFF}. 탄 수만큼 사슬이 늘어남`,
-  boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘',
+  boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘. 유도면 가는 길에 휘고, 튕김이면 맞힌 뒤 다음 적으로 튕기다 돌아옴',
 };
 
 export const RANGE_NAME: Record<RangeShape, string> = {
@@ -388,7 +388,7 @@ export const PARTS: PartDef[] = [
     name: '유도',
     kind: 'effect',
     icon: '유',
-    desc: '탄이 적 쪽으로 휘어 따라간다. 레이저는 적 쪽으로 구부러진다.',
+    desc: '탄이 적 쪽으로 휘어 따라간다. 레이저는 적 쪽으로 구부러지고, 부메랑은 가는 길에 휜다.',
     mod: { homing: 5 },
   },
   {
@@ -415,7 +415,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '튕',
     hit: true,
-    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체와 사슬 번개에만 효과가 있다.',
+    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체·부메랑·사슬 번개에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
     mod: { bounce: 2 },
   },
   {
@@ -542,7 +542,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '↺',
     form: 'boomerang',
-    desc: '날아갔다가 플레이어에게 돌아온다. 적을 모두 뚫고 지나가며 갈 때와 올 때 모두 맞힌다.',
+    desc: '날아갔다가 플레이어에게 돌아온다. 적을 모두 뚫고 지나가며 갈 때와 올 때 모두 맞힌다. 튕김을 붙이면 맞힌 적에서 다음 적으로 튕긴 뒤 돌아온다.',
     mod: { damageMul: 0.9 },
   },
   {

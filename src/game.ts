@@ -110,8 +110,15 @@ interface Projectile {
   homing: number;
   hit: number[];
   child: boolean;
+  // 부메랑: 날아가는 중(out)·돌아오는 중(back). outLeft초 뒤 돌아온다. 튕긴 적이 있으면 튕김을 다 쓰면 바로 돌아온다.
   boomerang: 'out' | 'back' | null;
+  outLeft: number;
+  bounced: boolean;
+  age: number;
 }
+
+// 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
+const BOOMERANG_MAX_AGE = 6;
 
 // 명중 하나의 정보. 폭발·분열·넉백 등은 이 값을 기준으로 한다.
 interface Hit {
@@ -590,11 +597,14 @@ export class Game {
         explodeRadius: a.explodeRadius,
         splitCount: a.splitCount,
         pierce: boomerang ? Infinity : a.pierce,
-        bounce: boomerang ? 0 : a.bounce,
-        homing: boomerang ? 0 : a.homing,
+        bounce: a.bounce,
+        homing: a.homing,
         hit: [],
         child: false,
         boomerang: boomerang ? 'out' : null,
+        outLeft: a.lifetime * BOOMERANG_TURN,
+        bounced: false,
+        age: 0,
       });
     }
   }
@@ -881,6 +891,9 @@ export class Game {
           hit: [d.id],
           child: true,
           boomerang: null,
+          outLeft: 0,
+          bounced: false,
+          age: 0,
         });
       }
     }
@@ -914,10 +927,12 @@ export class Game {
   private moveProjectiles(dt: number): void {
     const margin = 40;
     this.projectiles = this.projectiles.filter((p) => {
-      const age = 1 - p.life / p.maxLife;
-      if (p.boomerang === 'out' && age >= BOOMERANG_TURN) {
-        p.boomerang = 'back';
-        p.hit = [];
+      p.age += dt;
+      const age = Math.min(1, p.age / p.maxLife);
+      if (p.boomerang) {
+        if (p.age > BOOMERANG_MAX_AGE) return false;
+        p.life = Math.max(p.life, 0.05);
+        if (p.boomerang === 'out' && (p.outLeft -= dt) <= 0) this.turnBack(p);
       }
       if (p.boomerang === 'back') {
         const dx = this.player.x - p.x;
@@ -926,7 +941,6 @@ export class Game {
         if (dist < PLAYER_RADIUS + p.size) return false;
         p.vx = (dx / dist) * p.speed;
         p.vy = (dy / dist) * p.speed;
-        p.life = Math.max(p.life, 0.05);
       } else if (p.homing > 0) this.steer(p, dt);
       const boost = 1 + p.spec.accelShot * age;
       p.x += p.vx * boost * dt;
@@ -955,7 +969,23 @@ export class Game {
           hit,
         );
         p.hit.push(hit.id);
-        if (p.pierce > 0) p.pierce--;
+        if (p.boomerang === 'out') {
+          // 부메랑 + 튕김: 다음 적에게 방향을 바꾸고, 튕김을 다 쓰거나 다음 적이 없으면 돌아온다.
+          if (p.bounce > 0) {
+            const next = this.nearestFoe(p.x, p.y, p.hit, BOUNCE_RANGE);
+            if (next) {
+              p.bounce--;
+              p.bounced = true;
+              const dist = Math.hypot(next.x - p.x, next.y - p.y);
+              const ang = Math.atan2(next.y - p.y, next.x - p.x);
+              p.vx = Math.cos(ang) * p.speed;
+              p.vy = Math.sin(ang) * p.speed;
+              p.outLeft = Math.max(p.outLeft, dist / p.speed + 0.1);
+            } else this.turnBack(p);
+          } else if (p.bounced) this.turnBack(p);
+        } else if (p.boomerang === 'back') {
+          // 돌아오는 길에는 모두 뚫고 지나간다.
+        } else if (p.pierce > 0) p.pierce--;
         else if (p.bounce > 0) {
           // 튕김: 다음으로 가까운 적에게 방향을 바꾼다. 없으면 사라진다.
           const next = this.nearestFoe(p.x, p.y, p.hit, BOUNCE_RANGE);
@@ -974,6 +1004,12 @@ export class Game {
       this.projectiles.push(p);
     }
     this.spawned = [];
+  }
+
+  // 부메랑을 돌아오게 한다. 돌아오는 길에 같은 적을 다시 맞힐 수 있다.
+  private turnBack(p: Projectile): void {
+    p.boomerang = 'back';
+    p.hit = [];
   }
 
   private steer(p: Projectile, dt: number): void {

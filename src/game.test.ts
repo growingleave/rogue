@@ -121,3 +121,43 @@ describe('hit effects', () => {
     expect(lost(marked.game.foes[0])).toBeGreaterThan(lost(plain.game.foes[0]));
   });
 });
+
+describe('boomerang', () => {
+  const spots = [
+    { x: 300, y: 300, hp: 1e6 },
+    { x: 320, y: 420, hp: 1e6 },
+  ];
+
+  it('flies straight past enemies off its line and comes back', () => {
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'boomerang']], [[1, 1]], spots);
+    run(game, 1.2);
+    expect(game.projectileCount()).toBe(1);
+    // 타이머를 빼서 새 부메랑이 나가지 않게 하고, 떠 있던 부메랑이 돌아와 사라지는지 본다.
+    board.set(1, 0, null);
+    run(game, 2);
+    const [front, off] = game.foes;
+    expect(lost(front)).toBeGreaterThan(0);
+    expect(lost(off)).toBe(0);
+    expect(game.projectileCount()).toBe(0);
+  });
+
+  it('bounces to the next enemy after a hit, then comes back', () => {
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'boomerang'], [1, 2, 'bounce']], [[1, 1], [1, 2]], spots);
+    run(game, 1.2);
+    board.set(1, 0, null);
+    run(game, 2);
+    const [, off] = game.foes;
+    expect(lost(off)).toBeGreaterThan(0);
+    expect(game.projectileCount()).toBe(0);
+  });
+
+  it('curves toward the next enemy on the way out when homing', () => {
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'boomerang'], [1, 2, 'homing']], [[1, 1], [1, 2]], spots);
+    run(game, 1.2);
+    board.set(1, 0, null);
+    run(game, 2);
+    const [, off] = game.foes;
+    expect(lost(off)).toBeGreaterThan(0);
+    expect(game.projectileCount()).toBe(0);
+  });
+});
