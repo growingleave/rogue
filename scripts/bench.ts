@@ -72,6 +72,9 @@ export function dps(setup: Setup, moving?: boolean): number {
 }
 
 function run(setup: Setup, moving: boolean): number {
+  // 치명타·무작위 같은 확률을 매번 같은 순서로 뽑아, 다시 재도 같은 값이 나오게 한다.
+  let seed = 12345;
+  Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const board = new Board(5, 5);
   setup(board);
   const canvas = {

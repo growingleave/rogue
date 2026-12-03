@@ -326,8 +326,9 @@ export const PARTS: PartDef[] = [
     name: '전방위',
     kind: 'effect',
     icon: '방',
-    desc: '조준을 무시하고 사방으로 쏜다. 방향이 없는 형태에는 효과가 없다.',
-    mod: { omni: 8, damageMul: 0.7 },
+    weight: 2,
+    desc: '조준을 무시하고 네 방향으로 쏜다. 방향이 없는 형태에는 효과가 없다.',
+    mod: { omni: 4, damageMul: 0.7 },
   },
   {
     id: 'wild',
