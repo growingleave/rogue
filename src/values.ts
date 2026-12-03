@@ -138,6 +138,12 @@ export const PART_VALUE: Record<string, number> = {
   'boomerang': 2.267,
   'boomerang+': 2.301,
   'boomerang-': 1.903,
+  'orbit': -0.031,
+  'orbit+': 0.254,
+  'orbit-': -0.199,
+  'turret': 2.687,
+  'turret+': 2.687,
+  'turret-': 2.687,
   'boost': 0.268, // 타이머 옆
   'boost+': 0.426, // 타이머 옆
   'boost-': 0.201, // 타이머 옆

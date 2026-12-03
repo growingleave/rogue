@@ -14,6 +14,10 @@ import {
   LASER_TICK_DAMAGE,
   LASER_TIME,
   MARK_TIME,
+  MAX_TURRETS,
+  ORBIT_HITS,
+  ORBIT_RADIUS,
+  ORBIT_TIME,
   PLAYER_SPEED,
   POISON_STACKS,
   POISON_TIME,
@@ -23,10 +27,22 @@ import {
   STRIKE_DELAY,
   STRIKE_RADIUS,
   SWING_RADIUS,
+  TURRET_TICK,
+  TURRET_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
-export type Form = 'projectile' | 'laser' | 'shockwave' | 'swing' | 'aura' | 'strike' | 'chain' | 'boomerang';
+export type Form =
+  | 'projectile'
+  | 'laser'
+  | 'shockwave'
+  | 'swing'
+  | 'aura'
+  | 'strike'
+  | 'chain'
+  | 'boomerang'
+  | 'orbit'
+  | 'turret';
 export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage' | 'kill' | 'hurt' | 'graze';
 // 파츠 목록 탭: 입력, 형태, 성격, 명중, 독립.
 export type PartGroup = 'input' | 'form' | 'trait' | 'hit' | 'boost';
@@ -41,6 +57,8 @@ export const FORM_NAME: Record<Form, string> = {
   strike: '낙뢰',
   chain: '사슬 번개',
   boomerang: '부메랑',
+  orbit: '궤도',
+  turret: '터렛',
 };
 
 const FORM_RULE: Partial<Record<Form, string>> = {
@@ -49,6 +67,8 @@ const FORM_RULE: Partial<Record<Form, string>> = {
   strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
   chain: `사슬 번개: 가장 가까운 적부터 ${CHAIN_HITS}명까지 튕김, 튕길 때마다 피해 ×${CHAIN_FALLOFF}. 탄 수만큼 사슬이 늘어남`,
   boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘. 유도면 가는 길에 휘고, 튕김이면 맞힌 뒤 다음 적으로 튕기다 돌아옴',
+  orbit: `궤도: 플레이어 주위 반경 ${ORBIT_RADIUS}px를 돎. ${ORBIT_HITS}번 맞히거나 ${ORBIT_TIME}초가 지나면 사라짐. 탄 수가 하나 늘 때마다 구체가 하나 늘어남`,
+  turret: `터렛: 지금 선 자리에 설치되어 ${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 스스로 쏨(투사체, 사거리 안 가장 가까운 적을 겨눔). 터렛은 최대 ${MAX_TURRETS}개까지 있을 수 있고, 더 놓으면 오래된 것부터 사라짐`,
 };
 
 export const RANGE_NAME: Record<RangeShape, string> = {
@@ -545,6 +565,24 @@ export const PARTS: PartDef[] = [
     form: 'boomerang',
     desc: '날아갔다가 플레이어에게 돌아온다. 적을 모두 뚫고 지나가며 갈 때와 올 때 모두 맞힌다. 튕김을 붙이면 맞힌 적에서 다음 적으로 튕긴 뒤 돌아온다.',
     mod: { damageMul: 0.9 },
+  },
+  {
+    id: 'orbit',
+    name: '궤도',
+    kind: 'effect',
+    icon: '⊙',
+    form: 'orbit',
+    desc: '플레이어 주위를 도는 구체가 생겨 닿는 적을 맞힌다. 일정 횟수를 맞히거나 시간이 지나면 사라진다.',
+    mod: { damageMul: 0.6 },
+  },
+  {
+    id: 'turret',
+    name: '터렛',
+    kind: 'effect',
+    icon: '⊡',
+    weight: 2,
+    form: 'turret',
+    desc: '공격 대신 그 자리에 터렛을 설치해, 터렛이 잠깐 동안 같은 공격을 대신 쏜다. 터렛은 한 번에 일정 수까지만 있을 수 있다.',
   },
   {
     id: 'boost',

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
+import { MAX_TURRETS } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -159,5 +160,71 @@ describe('boomerang', () => {
     const [, off] = game.foes;
     expect(lost(off)).toBeGreaterThan(0);
     expect(game.projectileCount()).toBe(0);
+  });
+});
+
+describe('orbit', () => {
+  it('circles the player and hits a nearby enemy repeatedly until it runs out', () => {
+    const { game, board } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'orbit']],
+      [[1, 1]],
+      [{ x: 250, y: 300, hp: 1e6 }, { x: 900, y: 300, hp: 1e6 }],
+    );
+    run(game, 1.05); // one timer fire creates one orbiting body
+    board.set(1, 0, null); // stop making new ones
+    run(game, 7); // let it run its full course (life 6s)
+    const [near, far] = game.foes;
+    expect(lost(near)).toBeGreaterThan(0);
+    expect(lost(far)).toBe(0);
+    const after = lost(near);
+    run(game, 2);
+    expect(lost(near)).toBe(after); // it has disappeared by now, no more hits
+  });
+
+  it('makes more orbiting bodies (and lands more total hits) with a higher shot count', () => {
+    const single = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], [{ x: 250, y: 300, hp: 1e6 }]);
+    const triple = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'shotgun']],
+      [[1, 1], [1, 2]],
+      [{ x: 250, y: 300, hp: 1e6 }],
+    );
+    for (const { game, board } of [single, triple]) {
+      run(game, 1.05);
+      board.set(1, 0, null);
+      run(game, 7);
+    }
+    expect(lost(triple.game.foes[0])).toBeGreaterThan(lost(single.game.foes[0]));
+  });
+});
+
+describe('turret', () => {
+  it('stays put and keeps firing from where it was placed, even after the player moves away', () => {
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'turret']], [[1, 1]], [{ x: 250, y: 300, hp: 1e6 }]);
+    run(game, 1.05); // places a turret at the player's spot (200, 300)
+    board.set(1, 0, null); // stop placing new ones
+    game.player.x = 900;
+    game.player.y = 300;
+    run(game, 4.5); // let it fire out its lifetime (4s)
+    expect(lost(game.foes[0])).toBeGreaterThan(0);
+  });
+
+  it('caps the number of turrets at once, dropping the oldest', () => {
+    const board = new Board(5, 5);
+    for (const r of [0, 1, 2, 3]) {
+      board.set(r, 0, 'in-timer');
+      board.set(r, 1, 'turret');
+      board.setWire(at(r, 0), [at(r, 1)]);
+    }
+    const canvas = {
+      width: 0,
+      height: 0,
+      getBoundingClientRect: () => ({ width: 1000, height: 600 }),
+      getContext: () => ({ setTransform() {} }),
+    } as unknown as HTMLCanvasElement;
+    const field = new Field([{ x: 250, y: 300, hp: 1e6 }]);
+    const game = new Game(canvas, { move: () => ({ x: 0, y: 0 }), joy: null, joyRadius: 50 } as never, board, field);
+    game.showDamage = false;
+    run(game, 1.05); // all four timers fire within the same frame
+    expect(game.turretCount()).toBe(MAX_TURRETS);
   });
 });

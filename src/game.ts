@@ -23,7 +23,12 @@ import {
   LASER_TIME,
   MARK_TIME,
   MAX_PROJECTILES,
+  MAX_TURRETS,
   PLAYER_SPEED,
+  ORBIT_HITS,
+  ORBIT_RADIUS,
+  ORBIT_SPEED,
+  ORBIT_TIME,
   POISON_STACKS,
   POISON_TIME,
   REPEAT_DELAY,
@@ -37,6 +42,8 @@ import {
   SWING_EXTRA,
   SWING_RADIUS,
   TARGET_RANGE,
+  TURRET_TICK,
+  TURRET_TIME,
 } from './tuning';
 
 export const PLAYER_RADIUS = 12;
@@ -179,6 +186,29 @@ interface Strike {
   t: number;
 }
 
+// 궤도: 플레이어 주위를 돈다. overlapping은 지금 닿아 있는 적(다시 멀어져야 같은 적을 또 맞힐 수 있다).
+interface Orbit {
+  source: string;
+  attack: AttackSpec;
+  angle: number;
+  radius: number;
+  x: number;
+  y: number;
+  hitsLeft: number;
+  life: number;
+  overlapping: Set<number>;
+}
+
+// 터렛: 설치된 자리에서 스스로 쏜다.
+interface Turret {
+  source: string;
+  attack: AttackSpec;
+  x: number;
+  y: number;
+  life: number;
+  nextTick: number;
+}
+
 interface Ember {
   source: string;
   x: number;
@@ -257,6 +287,8 @@ export class Game {
   private rings: Ring[] = [];
   private auras: Aura[] = [];
   private strikes: Strike[] = [];
+  private orbits: Orbit[] = [];
+  private turrets: Turret[] = [];
   private embers: Ember[] = [];
   private zaps: Zap[] = [];
   private slashes: Slash[] = [];
@@ -354,6 +386,8 @@ export class Game {
     this.rings = [];
     this.auras = [];
     this.strikes = [];
+    this.orbits = [];
+    this.turrets = [];
     this.embers = [];
     this.delayed = [];
     this.progress.clear();
@@ -403,6 +437,8 @@ export class Game {
     this.updateRings(dt);
     this.updateAuras(dt);
     this.updateStrikes(dt);
+    this.updateOrbits(dt);
+    this.updateTurrets(dt);
     this.moveProjectiles(dt);
     this.tickDots(dt);
     this.director.update?.(dt, this);
@@ -525,7 +561,9 @@ export class Game {
 
   // 전방위·후방 사격·무작위가 정하는 발사 방향들과 각 방향의 피해 배수. 방향이 없는 형태는 한 번만.
   private angles(a: AttackSpec, aim: number): [number, number][] {
-    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'chain') return [[aim, 1]];
+    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'chain' || a.form === 'orbit' || a.form === 'turret') {
+      return [[aim, 1]];
+    }
     const out: [number, number][] =
       a.omni > 0
         ? Array.from({ length: a.omni }, (_, i) => [aim + (i * Math.PI * 2) / a.omni, 1] as [number, number])
@@ -549,6 +587,10 @@ export class Game {
         return this.fireStrike(a, source);
       case 'chain':
         return this.fireChain(a, source);
+      case 'orbit':
+        return this.fireOrbit(a, source);
+      case 'turret':
+        return this.placeTurret(a, source);
       default:
         return this.shoot(a, angle, source);
     }
@@ -579,14 +621,15 @@ export class Game {
     return Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * SPREAD);
   }
 
-  private shoot(a: AttackSpec, base: number, source: string): void {
+  private shoot(a: AttackSpec, base: number, source: string, origin: Point = [this.player.x, this.player.y]): void {
     const boomerang = a.form === 'boomerang';
+    const [ox, oy] = origin;
     for (const ang of this.offsets(a.count).map((o) => base + o)) {
       this.addProjectile({
         spec: a,
         source,
-        x: this.player.x,
-        y: this.player.y,
+        x: ox,
+        y: oy,
         vx: Math.cos(ang) * a.speed,
         vy: Math.sin(ang) * a.speed,
         speed: a.speed,
@@ -713,6 +756,70 @@ export class Game {
         this.effects(this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), d);
       }
     }
+  }
+
+  // 궤도: 플레이어 주위를 도는 구체. 닿은 적을 맞히고, 떨어지면 다시 맞힐 수 있다. 정해진 횟수를 맞히거나 시간이 지나면 사라진다.
+  private fireOrbit(a: AttackSpec, source: string): void {
+    const n = a.count;
+    for (let i = 0; i < n; i++) {
+      const angle = (i * Math.PI * 2) / n;
+      const radius = ORBIT_RADIUS * (a.size / BASE_SIZE);
+      this.orbits.push({
+        source,
+        attack: a,
+        angle,
+        radius,
+        x: this.player.x + Math.cos(angle) * radius,
+        y: this.player.y + Math.sin(angle) * radius,
+        hitsLeft: ORBIT_HITS,
+        life: ORBIT_TIME,
+        overlapping: new Set(),
+      });
+    }
+  }
+
+  private updateOrbits(dt: number): void {
+    for (const o of this.orbits) {
+      o.life -= dt;
+      o.angle += ORBIT_SPEED * dt;
+      o.x = this.player.x + Math.cos(o.angle) * o.radius;
+      o.y = this.player.y + Math.sin(o.angle) * o.radius;
+      const size = o.attack.size * 0.8;
+      for (const d of this.live()) {
+        const touching = Math.hypot(d.x - o.x, d.y - o.y) <= d.r + size;
+        if (!touching) {
+          o.overlapping.delete(d.id);
+          continue;
+        }
+        if (o.overlapping.has(d.id) || o.hitsLeft <= 0) continue;
+        o.overlapping.add(d.id);
+        o.hitsLeft--;
+        this.strikeFoe(d, o.attack.damage, o.attack, o.source);
+        this.effects(this.hitFrom(o.attack, o.source, d, o.angle), d);
+      }
+    }
+    this.orbits = this.orbits.filter((o) => o.life > 0 && o.hitsLeft > 0);
+  }
+
+  // 터렛: 지금 선 자리에 설치되어 스스로 쏜다. 한 번에 MAX_TURRETS개까지만 있을 수 있다(오래된 것부터 사라짐).
+  private placeTurret(a: AttackSpec, source: string): void {
+    if (this.turrets.length >= MAX_TURRETS) this.turrets.shift();
+    this.turrets.push({ source, attack: a, x: this.player.x, y: this.player.y, life: TURRET_TIME, nextTick: 0 });
+  }
+
+  private updateTurrets(dt: number): void {
+    for (const t of this.turrets) {
+      t.life -= dt;
+      t.nextTick -= dt;
+      while (t.nextTick <= 0 && t.life > 0) {
+        t.nextTick += TURRET_TICK;
+        const target = this.nearestFoe(t.x, t.y, [], TARGET_RANGE);
+        if (!target) continue;
+        const angle = Math.atan2(target.y - t.y, target.x - t.x);
+        this.shoot(t.attack, angle, t.source, [t.x, t.y]);
+      }
+    }
+    this.turrets = this.turrets.filter((t) => t.life > 0);
   }
 
   // 사슬 번개: 가까운 적부터 튕기며 피해가 줄어든다. 튕김 파츠는 튕기는 수를 늘린다.
@@ -1118,6 +1225,10 @@ export class Game {
     return this.projectiles.length;
   }
 
+  turretCount(): number {
+    return this.turrets.length;
+  }
+
   render(): void {
     const g = this.ctx;
     g.fillStyle = '#050d1a';
@@ -1232,6 +1343,26 @@ export class Game {
       g.lineWidth = ring.attack.size * 2;
       g.beginPath();
       g.arc(ring.x, ring.y, Math.max(1, ring.r), 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    for (const o of this.orbits) {
+      g.fillStyle = '#c9a0ff';
+      g.beginPath();
+      g.arc(o.x, o.y, o.attack.size * 0.8, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    for (const t of this.turrets) {
+      g.fillStyle = '#ffb35c';
+      g.fillRect(t.x - 9, t.y - 9, 18, 18);
+      g.strokeStyle = '#e8fbff';
+      g.lineWidth = 1.5;
+      g.strokeRect(t.x - 9, t.y - 9, 18, 18);
+      g.strokeStyle = 'rgba(255, 200, 120, 0.85)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(t.x, t.y, 14, -Math.PI / 2, -Math.PI / 2 + (Math.max(0, t.life) / TURRET_TIME) * Math.PI * 2);
       g.stroke();
     }
 
