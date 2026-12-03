@@ -2,7 +2,7 @@ import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
 import { ALL_PARTS, FORM_NAME, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
 import { sellPrice, type Run } from './shop';
-import { PLAYER_SPEED } from './tuning';
+import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const UNIT = 100;
@@ -638,7 +638,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
                     : `${cd.toFixed(2)}초마다`;
     const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', chain: '줄기' };
     const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
-    return [`지금 이 입력의 공격 (${every}): ${chain}`, `와이어 ${wireUse(cell)}`];
+    return [
+      `지금 이 입력의 공격 (${every}): ${chain}`,
+      `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
+      `와이어 ${wireUse(cell)}`,
+    ];
   }
 
   function wireUse(input: Cell): string {

@@ -529,8 +529,9 @@ export class Game {
   }
 
   // 이 공격이 노릴 적이 있는지. 전방위·오라처럼 조준이 필요 없는 공격도 사거리 안에 적이 있어야 쏜다.
-  private aimAt(_a: AttackSpec): Foe | null {
-    return this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE);
+  // 조준 거리는 사거리 배수만큼 늘거나 준다.
+  private aimAt(a: AttackSpec): Foe | null {
+    return this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE * a.range);
   }
 
   private launch(a: AttackSpec, source: string): void {
@@ -610,6 +611,8 @@ export class Game {
   private shoot(a: AttackSpec, base: number, source: string, origin: Point = [this.player.x, this.player.y]): void {
     const boomerang = a.form === 'boomerang';
     const [ox, oy] = origin;
+    // 날아가는 거리 = 기본 사거리(기본 탄속 × 기본 수명) × 사거리 배수. 탄속이 빠르면 같은 거리를 더 빨리 간다.
+    const life = (BASE_ATTACK.speed * BASE_ATTACK.lifetime * a.range) / a.speed;
     for (const ang of this.offsets(a.count).map((o) => base + o)) {
       this.addProjectile({
         spec: a,
@@ -621,8 +624,8 @@ export class Game {
         speed: a.speed,
         size: a.size,
         damage: a.damage,
-        life: a.lifetime,
-        maxLife: a.lifetime,
+        life,
+        maxLife: life,
         explodeRadius: a.explodeRadius,
         splitCount: a.splitCount,
         pierce: boomerang ? Infinity : a.pierce,
@@ -631,7 +634,7 @@ export class Game {
         hit: [],
         child: false,
         boomerang: boomerang ? 'out' : null,
-        outLeft: a.lifetime * BOOMERANG_TURN,
+        outLeft: life * BOOMERANG_TURN,
         bounced: false,
         age: 0,
         orbitAngle: null,
@@ -667,7 +670,7 @@ export class Game {
         x: this.player.x,
         y: this.player.y,
         r: 0,
-        maxR: SHOCK_RADIUS * (a.speed / BASE_ATTACK.speed),
+        maxR: SHOCK_RADIUS * a.range,
         delay: i * 0.12,
         hit: new Set(),
       });
@@ -676,7 +679,7 @@ export class Game {
 
   // 휘두르기: 조준 방향 부채꼴 안의 적을 한 번에 모두 맞힌다.
   private swing(a: AttackSpec, angle: number, source: string): void {
-    const radius = SWING_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.speed / BASE_ATTACK.speed);
+    const radius = SWING_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.range);
     const width = SWING_ANGLE + SWING_EXTRA * (a.count - 1);
     const { x, y } = this.player;
     this.slashes.push({ x, y, angle, width, radius, life: 0.18 });
@@ -694,7 +697,7 @@ export class Game {
     this.auras.push({
       source,
       attack: a,
-      radius: AURA_RADIUS * (a.size / BASE_SIZE) * (1 + 0.3 * (a.count - 1)),
+      radius: AURA_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.range) * (1 + 0.3 * (a.count - 1)),
       life: AURA_TIME,
       ticksLeft: AURA_TICKS,
       nextTick: 0,
@@ -725,7 +728,7 @@ export class Game {
   private fireStrike(a: AttackSpec, source: string): void {
     const picked: number[] = [];
     for (let i = 0; i < a.count; i++) {
-      const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE);
+      const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE * a.range);
       if (!t) break;
       picked.push(t.id);
       this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY });
@@ -751,7 +754,7 @@ export class Game {
   // 시간이 지나면 사라진다. 탄 수가 늘면 도는 구체도 늘어난다.
   private fireOrbit(a: AttackSpec, source: string): void {
     const n = a.count;
-    const radius = ORBIT_RADIUS * (a.size / BASE_SIZE);
+    const radius = ORBIT_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.range);
     for (let i = 0; i < n; i++) {
       const angle = (i * Math.PI * 2) / n;
       this.addProjectile({
@@ -795,7 +798,7 @@ export class Game {
       t.nextTick -= dt;
       while (t.nextTick <= 0 && t.life > 0) {
         t.nextTick += TURRET_TICK;
-        const target = this.nearestFoe(t.x, t.y, [], TARGET_RANGE);
+        const target = this.nearestFoe(t.x, t.y, [], TARGET_RANGE * t.attack.range);
         if (!target) continue;
         const angle = Math.atan2(target.y - t.y, target.x - t.x);
         this.shoot(t.attack, angle, t.source, [t.x, t.y]);
@@ -808,7 +811,7 @@ export class Game {
   private fireChain(a: AttackSpec, source: string): void {
     const starts: number[] = [];
     for (let c = 0; c < a.count; c++) {
-      let cur = this.nearestFoe(this.player.x, this.player.y, starts, CHAIN_FIRST_RANGE);
+      let cur = this.nearestFoe(this.player.x, this.player.y, starts, CHAIN_FIRST_RANGE * a.range);
       if (!cur) break;
       starts.push(cur.id);
       const hit: number[] = [];
@@ -821,7 +824,7 @@ export class Game {
         this.strikeFoe(cur, damage, a, source);
         this.effects({ ...this.hitFrom(a, source, cur, Math.atan2(cur.y - from[1], cur.x - from[0])), damage }, cur);
         damage *= CHAIN_FALLOFF;
-        cur = this.nearestFoe(cur.x, cur.y, hit, CHAIN_RANGE);
+        cur = this.nearestFoe(cur.x, cur.y, hit, CHAIN_RANGE * a.range);
       }
       this.zaps.push({ points, life: 0.2, color: '#bfe0ff' });
     }
@@ -864,12 +867,12 @@ export class Game {
   }
 
   private updateBeams(dt: number): void {
-    const target = this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE);
-    const toTarget = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
     const all = this.live().map((d) => ({ x: d.x, y: d.y, r: d.r, id: d.id }));
     for (const b of this.beams) {
       const a = b.attack;
-      const length = LASER_LENGTH * (a.speed / BASE_ATTACK.speed);
+      const target = this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE * a.range);
+      const toTarget = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
+      const length = LASER_LENGTH * a.range;
       const turn = a.homing / a.speed;
       const from: Point = [this.player.x, this.player.y];
       b.life -= dt;

@@ -237,3 +237,25 @@ describe('turret', () => {
     expect(game.turretCount()).toBe(MAX_TURRETS);
   });
 });
+
+describe('range', () => {
+  // 적이 기본 조준 거리(650px) 바깥 800px에 있다. 장거리(사거리 +60%)면 닿고, 기본이면 쏘지도 않는다.
+  const far = [{ x: 1000 - 1, y: 300, hp: 1e6 }];
+  it('lets long range aim at and reach enemies beyond the base range', () => {
+    const plain = setup([[1, 0, 'in-timer']], [], far);
+    const long = setup([[1, 0, 'in-timer'], [1, 1, 'long']], [[1, 1]], far);
+    plain.game.player.x = 200;
+    long.game.player.x = 200;
+    run(plain.game, 4);
+    run(long.game, 4);
+    expect(lost(plain.game.foes[0])).toBe(0);
+    expect(lost(long.game.foes[0])).toBeGreaterThan(0);
+  });
+
+  it('keeps the same reach when only bullet speed changes', () => {
+    const { game } = setup([[1, 0, 'in-timer'], [1, 1, 'giant']], [[1, 1]], far);
+    run(game, 4);
+    // 거대화는 탄속만 줄이고 사거리는 그대로라, 기본 조준 거리 밖의 적은 여전히 못 맞힌다.
+    expect(lost(game.foes[0])).toBe(0);
+  });
+});

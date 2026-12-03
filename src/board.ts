@@ -10,6 +10,8 @@ export interface AttackSpec {
   form: Form;
   damage: number;
   speed: number;
+  // 사거리 배수. 투사체가 날아가는 거리, 레이저 길이, 충격파·휘두르기·오라·궤도 반경, 조준 거리에 곱한다.
+  range: number;
   count: number;
   size: number;
   lifetime: number;
@@ -73,6 +75,7 @@ export const BASE_ATTACK: AttackSpec = {
   form: 'projectile',
   damage: 10,
   speed: 420,
+  range: 1,
   count: 1,
   size: 5,
   lifetime: 1.6,
@@ -400,6 +403,7 @@ export function combine(
     const m = e.mod ?? {};
     a.damage *= m.damageMul ?? 1;
     a.speed *= m.speedMul ?? 1;
+    a.range *= m.rangeMul ?? 1;
     a.size *= m.sizeMul ?? 1;
     a.count += m.extraCount ?? 0;
     for (const key of ADD_SPEC) a[key] += m[key] ?? 0;

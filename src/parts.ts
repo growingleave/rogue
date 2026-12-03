@@ -82,6 +82,8 @@ export const RANGE_NAME: Record<RangeShape, string> = {
 export interface EffectMod {
   damageMul?: number;
   speedMul?: number;
+  // 사거리 배수.
+  rangeMul?: number;
   // 공격 속도 증감. +0.8 = 1.8배 자주 발동, -0.3 = 쿨타임 1.3배. 어느 쪽도 0에 닿지 않는다.
   rate?: number;
   sizeMul?: number;
@@ -258,7 +260,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '저',
     desc: '한 발이 강하고 빠르지만 느리게 쏜다.',
-    mod: { damageMul: 2.2, speedMul: 1.6, rate: -0.5 },
+    mod: { damageMul: 2.2, speedMul: 1.6, rangeMul: 1.3, rate: -0.5 },
   },
   {
     id: 'shotgun',
@@ -306,7 +308,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '장',
     desc: '탄이 더 멀리, 레이저가 더 길게 나간다.',
-    mod: { speedMul: 1.6, damageMul: 1.1 },
+    mod: { rangeMul: 1.6, damageMul: 1.1 },
   },
   {
     id: 'mini',
@@ -693,7 +695,7 @@ export const cooldownMulOf = (rate: number) => (rate >= 0 ? 1 / (1 + rate) : 1 -
 // 곱하는 계수(피해·탄속·크기)의 하한(임시값). "모든 숫자 ×2"로 0 아래로 내려가는 것을 막는다.
 export const MIN_MUL = 0.1;
 
-const MUL_KEYS = ['damageMul', 'speedMul', 'sizeMul'] as const;
+const MUL_KEYS = ['damageMul', 'speedMul', 'rangeMul', 'sizeMul'] as const;
 const ADD_KEYS = [
   'rate',
   'extraCount',
@@ -865,7 +867,8 @@ export function statLines(p: PartDef): StatLine[] {
   };
   mul(m.damageMul, '피해');
   add(m.rate, (v) => `공격 속도 ${change(1 + v)}`);
-  mul(m.speedMul, '탄속·레이저 길이·충격파 반경');
+  mul(m.speedMul, '탄속');
+  mul(m.rangeMul, '사거리');
   mul(m.sizeMul, '탄 크기');
   add(m.extraCount, (v) => `탄 수 ${signed(v)}`);
   add(m.explodeRadius, (v) => `폭발 반경 ${num(v)}px`);

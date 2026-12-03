@@ -245,7 +245,8 @@ describe('statLines', () => {
     expect(statLines(PART_BY_ID.get('sniper')!)).toEqual([
       { text: '피해 +120%', tone: 'good' },
       { text: '공격 속도 -50%', tone: 'bad' },
-      { text: '탄속·레이저 길이·충격파 반경 +60%', tone: 'good' },
+      { text: '탄속 +60%', tone: 'good' },
+      { text: '사거리 +30%', tone: 'good' },
     ]);
     expect(statLines(PART_BY_ID.get('rapid')!)).toEqual([
       { text: '피해 -20%', tone: 'bad' },
