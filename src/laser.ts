@@ -12,8 +12,6 @@ export interface Fork {
   branches: Point[][];
 }
 
-const BRANCH_SPREAD = 0.6;
-
 const SEGMENTS = 40;
 
 // 레이저 경로. 유도가 있으면 가장 가까운 적 쪽으로 구부러지고,
@@ -62,7 +60,7 @@ function nearest(x: number, y: number, targets: Target[], skip: Set<Target>): Ta
   return best;
 }
 
-// 분열이 붙은 레이저는 처음 닿은 적에서 앞쪽으로 여러 갈래로 갈라진다.
+// 분열이 붙은 레이저는 처음 닿은 적에서 사방으로 고르게(360° ÷ 갈래 수) 갈라진다. 첫 갈래는 레이저가 가던 방향이다.
 // 갈래는 그 적을 다시 노리지 않는다.
 export function forkPaths(
   main: Point[],
@@ -80,7 +78,7 @@ export function forkPaths(
     const others = targets.filter((t) => t !== hit);
     const from: Point = [hit.x, hit.y];
     const branches = Array.from({ length: count }, (_, k) =>
-      laserPath(from, dir + (k - (count - 1) / 2) * BRANCH_SPREAD, length, turnPerPx, others),
+      laserPath(from, dir + (k * Math.PI * 2) / count, length, turnPerPx, others),
     );
     return { target: hit, branches };
   }

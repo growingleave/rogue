@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
-import { MAX_TURRETS, ORBIT_RADIUS } from './tuning';
+import { MAX_TURRETS, MINI_STRIKE_DIST, ORBIT_RADIUS, STRIKE_RADIUS } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -63,25 +63,6 @@ describe('combat forms', () => {
     expect(lost(front)).toBeGreaterThan(0);
     expect(lost(side)).toBeGreaterThan(0);
     expect(lost(behind)).toBe(0);
-    expect(lost(far)).toBe(0);
-  });
-
-  it('chains lightning to nearby enemies with falling damage', () => {
-    const { game } = setup(
-      [[1, 0, 'in-timer'], [1, 1, 'chain']],
-      [[1, 1]],
-      [
-        { x: 300, y: 300, hp: 1e6 },
-        { x: 400, y: 300, hp: 1e6 },
-        { x: 500, y: 300, hp: 1e6 },
-        { x: 900, y: 300, hp: 1e6 },
-      ],
-    );
-    run(game, 1.05);
-    const [a, b, c, far] = game.foes;
-    expect(lost(a)).toBeCloseTo(8);
-    expect(lost(b)).toBeCloseTo(8 * 0.85);
-    expect(lost(c)).toBeCloseTo(8 * 0.85 ** 2);
     expect(lost(far)).toBe(0);
   });
 
@@ -276,5 +257,32 @@ describe('range', () => {
     run(game, 4);
     // 거대화는 탄속만 줄이고 사거리는 그대로라, 기본 조준 거리 밖의 적은 여전히 못 맞힌다.
     expect(lost(game.foes[0])).toBe(0);
+  });
+});
+
+describe('split by form', () => {
+  it('drops small strikes around a strike when split', () => {
+    // 낙뢰는 (400, 300)에 떨어진다. 작은 낙뢰 하나는 오른쪽 (400 + 반경 × 1.8, 300)에 떨어진다.
+    const side = { x: 400 + STRIKE_RADIUS * MINI_STRIKE_DIST, y: 300, hp: 1e6 };
+    const plain = setup([[1, 0, 'in-timer'], [1, 1, 'strike']], [[1, 1]], [{ x: 400, y: 300, hp: 1e6 }, side]);
+    const split = setup([[1, 0, 'in-timer'], [1, 1, 'strike'], [1, 2, 'split']], [[1, 1], [1, 2]], [{ x: 400, y: 300, hp: 1e6 }, side]);
+    run(plain.game, 1.6);
+    run(split.game, 1.6);
+    expect(lost(plain.game.foes[1])).toBe(0);
+    expect(lost(split.game.foes[1])).toBeGreaterThan(0);
+  });
+
+  it('makes split shots from an orbit circle the player as satellites', () => {
+    const { game, board } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'split']],
+      [[1, 1], [1, 2]],
+      [{ x: 200 + ORBIT_RADIUS, y: 300, hp: 1e6 }],
+    );
+    run(game, 1.05);
+    board.set(1, 0, null);
+    run(game, 1.5); // 보통 작은 탄은 0.6초면 사라지지만, 궤도의 작은 탄은 계속 돈다
+    expect(game.projectileCount()).toBe(3);
+    run(game, 3);
+    expect(game.projectileCount()).toBe(0);
   });
 });

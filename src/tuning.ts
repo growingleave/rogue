@@ -37,11 +37,10 @@ export const AURA_TICK_DAMAGE = 0.25;
 // 낙뢰: 목표 자리에 0.3초 뒤 떨어진다.
 export const STRIKE_DELAY = 0.3;
 export const STRIKE_RADIUS = 45;
-// 사슬 번개: 가장 가까운 적부터 4명까지, 튕길 때마다 피해 ×0.85.
-export const CHAIN_HITS = 4;
-export const CHAIN_FIRST_RANGE = 380;
-export const CHAIN_RANGE = 170;
-export const CHAIN_FALLOFF = 0.85;
+// 낙뢰 + 분열: 떨어진 자리 둘레에 작은 낙뢰가 분열 수만큼 고르게 떨어진다(피해 = 공격 피해 × 분열 계수).
+export const MINI_STRIKE_SIZE = 0.5; // 반경 배수
+export const MINI_STRIKE_DIST = 1.8; // 큰 낙뢰 반경의 몇 배 떨어진 곳에
+export const MINI_STRIKE_DELAY = 0.15;
 // 부메랑: 사거리의 45% 지점에서 돌아온다.
 export const BOOMERANG_TURN = 0.45;
 
@@ -58,10 +57,14 @@ export const BOUNCE_RANGE = 300;
 
 // 궤도: 공격이 똑바로 날아가는 대신 플레이어 주위를 돈다. 도는 시간 = ORBIT_TIME × 사거리 배수.
 // 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해 ×ORBIT_SOLO_DAMAGE, 관통이 있으면 관통 수만큼 뚫고 계속 돈다.
-export const ORBIT_RADIUS = 120;
+export const ORBIT_RADIUS = 80;
 export const ORBIT_SPEED = 3.2; // 초당 회전 각도(라디안)
 export const ORBIT_TIME = 6;
 export const ORBIT_SOLO_DAMAGE = 2;
+
+// 분열로 갈라진 작은 탄: 부메랑이면 잠깐 날아갔다가(초) 플레이어에게 돌아오고, 궤도면 플레이어 주위를 이 시간(초) 동안 돈다.
+export const SPLIT_BOOMERANG_OUT = 0.25;
+export const SPLIT_ORBIT_TIME = 3;
 
 // 터렛: 지금 선 자리에 설치되어 스스로 쏜다(설치 중엔 플레이어가 직접 쏘지 않는다).
 // 터렛의 쿨타임(아래 TURRET_TICK)은 레이저·오라 같은 다른 형태의 5틱 관례에 맞춘 값(4 ÷ 5 = 0.8초)이다.

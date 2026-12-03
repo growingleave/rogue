@@ -11,10 +11,6 @@ import {
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
-  CHAIN_FALLOFF,
-  CHAIN_FIRST_RANGE,
-  CHAIN_HITS,
-  CHAIN_RANGE,
   EMBER_RADIUS,
   EMBER_TIME,
   LASER_LENGTH,
@@ -36,8 +32,13 @@ import {
   SHOCK_RANGE,
   SHOCK_TIME,
   SLOW_TIME,
+  SPLIT_BOOMERANG_OUT,
+  SPLIT_ORBIT_TIME,
   STRIKE_DELAY,
   STRIKE_RADIUS,
+  MINI_STRIKE_DELAY,
+  MINI_STRIKE_DIST,
+  MINI_STRIKE_SIZE,
   SWING_ANGLE,
   SWING_EXTRA,
   SWING_RADIUS,
@@ -187,6 +188,9 @@ interface Strike {
   y: number;
   radius: number;
   t: number;
+  damage: number;
+  // 분열로 생긴 작은 낙뢰는 다시 갈라지지 않는다.
+  child: boolean;
 }
 
 // 터렛: 설치된 자리에서 스스로 쏜다.
@@ -208,7 +212,7 @@ interface Ember {
   life: number;
 }
 
-// 잠깐 보이는 선(사슬 번개, 감전)과 부채꼴(휘두르기).
+// 잠깐 보이는 선(낙뢰, 감전)과 부채꼴(휘두르기).
 interface Zap {
   points: Point[];
   life: number;
@@ -549,7 +553,7 @@ export class Game {
 
   // 전방위·후방 사격·무작위가 정하는 발사 방향들과 각 방향의 피해 배수. 방향이 없는 형태는 한 번만.
   private angles(a: AttackSpec, aim: number): [number, number][] {
-    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'chain' || a.form === 'orbit' || a.form === 'turret') {
+    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'orbit' || a.form === 'turret') {
       return [[aim, 1]];
     }
     const out: [number, number][] =
@@ -573,8 +577,6 @@ export class Game {
         return this.fireAura(a, source);
       case 'strike':
         return this.fireStrike(a, source);
-      case 'chain':
-        return this.fireChain(a, source);
       case 'orbit':
         return this.fireOrbit(a, source);
       case 'turret':
@@ -732,7 +734,7 @@ export class Game {
       const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE * a.range);
       if (!t) break;
       picked.push(t.id);
-      this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY });
+      this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY, damage: a.damage, child: false });
     }
   }
 
@@ -740,12 +742,31 @@ export class Game {
     const due = this.strikes.filter((s) => (s.t -= dt) <= 0);
     this.strikes = this.strikes.filter((s) => s.t > 0);
     for (const s of due) {
+      const h = s.child ? 130 : 260;
       this.blasts.push({ x: s.x, y: s.y, radius: s.radius, life: 0.25, color: 'rgb(170, 200, 255)' });
-      this.zaps.push({ points: [[s.x, s.y - 260], [s.x + 12, s.y - 150], [s.x - 10, s.y - 70], [s.x, s.y]], life: 0.2, color: '#cfe3ff' });
+      this.zaps.push({ points: [[s.x, s.y - h], [s.x + 12, s.y - h * 0.58], [s.x - 10, s.y - h * 0.27], [s.x, s.y]], life: 0.2, color: '#cfe3ff' });
       for (const d of this.live()) {
         if (Math.hypot(d.x - s.x, d.y - s.y) > s.radius + d.r) continue;
-        this.strikeFoe(d, s.attack.damage, s.attack, s.source);
-        this.effects(this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), d);
+        this.strikeFoe(d, s.damage, s.attack, s.source);
+        // 낙뢰의 분열은 작은 낙뢰로 처리하므로 작은 탄은 만들지 않는다.
+        this.effects({ ...this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), damage: s.damage, splitCount: 0, child: s.child }, d);
+      }
+      const n = s.attack.splitCount;
+      if (!s.child && n > 0) {
+        for (let k = 0; k < n; k++) {
+          const ang = (k * Math.PI * 2) / n;
+          const dist = s.radius * MINI_STRIKE_DIST;
+          this.strikes.push({
+            source: s.source,
+            attack: s.attack,
+            x: s.x + Math.cos(ang) * dist,
+            y: s.y + Math.sin(ang) * dist,
+            radius: s.radius * MINI_STRIKE_SIZE,
+            t: MINI_STRIKE_DELAY,
+            damage: s.damage * s.attack.splitCoef,
+            child: true,
+          });
+        }
       }
     }
   }
@@ -808,29 +829,6 @@ export class Game {
       }
     }
     this.turrets = this.turrets.filter((t) => t.life > 0);
-  }
-
-  // 사슬 번개: 가까운 적부터 튕기며 피해가 줄어든다. 튕김 파츠는 튕기는 수를 늘린다.
-  private fireChain(a: AttackSpec, source: string): void {
-    const starts: number[] = [];
-    for (let c = 0; c < a.count; c++) {
-      let cur = this.nearestFoe(this.player.x, this.player.y, starts, CHAIN_FIRST_RANGE * a.range);
-      if (!cur) break;
-      starts.push(cur.id);
-      const hit: number[] = [];
-      const points: Point[] = [[this.player.x, this.player.y]];
-      let damage = a.damage;
-      for (let j = 0; j < CHAIN_HITS + a.bounce && cur; j++) {
-        hit.push(cur.id);
-        points.push([cur.x, cur.y]);
-        const from = points[points.length - 2];
-        this.strikeFoe(cur, damage, a, source);
-        this.effects({ ...this.hitFrom(a, source, cur, Math.atan2(cur.y - from[1], cur.x - from[0])), damage }, cur);
-        damage *= CHAIN_FALLOFF;
-        cur = this.nearestFoe(cur.x, cur.y, hit, CHAIN_RANGE * a.range);
-      }
-      this.zaps.push({ points, life: 0.2, color: '#bfe0ff' });
-    }
   }
 
   // 충격파는 퍼지면서 고리에 닿은 적을 한 번씩 맞힌다. 관통·유도는 효과가 없다.
@@ -962,35 +960,42 @@ export class Game {
     }
     this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
     if (h.splitCount > 0 && !h.child) {
+      // 갈라진 작은 탄은 형태를 따른다: 부메랑이면 잠깐 날아갔다 돌아오고, 궤도면 위성처럼 플레이어 주위를 돈다.
+      const boomerang = a.form === 'boomerang';
+      const orbit = a.form === 'orbit';
       const start = h.angle + Math.PI / 2;
       const speed = h.speed * 0.8;
+      const orbitRadius = ORBIT_RADIUS * (a.size / BASE_SIZE);
+      const orbitStart = Math.atan2(h.y - this.player.y, h.x - this.player.x);
       for (let i = 0; i < h.splitCount; i++) {
         const ang = start + (i * Math.PI * 2) / h.splitCount;
+        const orbitAngle = orbit ? orbitStart + ((i + 1) * Math.PI * 2) / (h.splitCount + 1) : null;
+        const life = orbit ? SPLIT_ORBIT_TIME : 0.6;
         this.addProjectile({
           spec: a,
           source: h.source,
-          x: h.x,
-          y: h.y,
+          x: orbitAngle !== null ? this.player.x + Math.cos(orbitAngle) * orbitRadius : h.x,
+          y: orbitAngle !== null ? this.player.y + Math.sin(orbitAngle) * orbitRadius : h.y,
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           speed,
           size: h.size * 0.7,
           damage: base * a.splitCoef,
-          life: 0.6,
-          maxLife: 0.6,
+          life,
+          maxLife: life,
           explodeRadius: h.explodeRadius * 0.6,
           splitCount: 0,
-          pierce: 0,
+          pierce: boomerang ? Infinity : 0,
           bounce: 0,
-          homing: a.homing,
+          homing: boomerang || orbit ? 0 : a.homing,
           hit: [d.id],
           child: true,
-          boomerang: null,
-          outLeft: 0,
+          boomerang: boomerang ? 'out' : null,
+          outLeft: SPLIT_BOOMERANG_OUT,
           bounced: false,
           age: 0,
-          orbitAngle: null,
-          orbitRadius: 0,
+          orbitAngle,
+          orbitRadius,
         });
       }
     }

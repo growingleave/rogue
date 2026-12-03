@@ -50,13 +50,15 @@ describe('forkPaths', () => {
     for (const b of fork.branches) expect(b[0]).toEqual([150, 0]);
   });
 
-  it('fans the branches out around the beam direction', () => {
+  it('spreads the branches evenly all around the hit point (360° / count)', () => {
     const t = { x: 150, y: 0, r: 20 };
     const main = laserPath([0, 0], 0, 500, 0, [t]);
-    const ends = forkPaths(main, [t], 6, 3, 200, 0)!.branches.map((b) => b[b.length - 1]);
-    expect(ends[0][1]).toBeLessThan(-50);
-    expect(ends[1][1]).toBeCloseTo(0);
-    expect(ends[2][1]).toBeGreaterThan(50);
+    const angles = forkPaths(main, [t], 6, 4, 200, 0)!.branches.map((b) => {
+      const end = b[b.length - 1];
+      return Math.round((Math.atan2(end[1] - 0, end[0] - 150) * 180) / Math.PI);
+    });
+    // 첫 갈래는 레이저가 가던 방향(0°), 나머지는 90°씩.
+    expect(angles).toEqual([0, 90, 180, -90]);
   });
 
   it('does not fork without split or without touching a target', () => {

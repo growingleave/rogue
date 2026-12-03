@@ -636,7 +636,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
                   : part.trigger === 'graze'
                     ? `스침 ${Number((cd * per).toFixed(1))}번마다`
                     : `${cd.toFixed(2)}초마다`;
-    const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', chain: '줄기' };
+    const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번' };
     const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
     return [
       `지금 이 입력의 공격 (${every}): ${chain}`,

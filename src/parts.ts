@@ -7,8 +7,6 @@ import {
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
-  CHAIN_FALLOFF,
-  CHAIN_HITS,
   EMBER_TIME,
   LASER_TICKS,
   LASER_TICK_DAMAGE,
@@ -39,7 +37,6 @@ export type Form =
   | 'swing'
   | 'aura'
   | 'strike'
-  | 'chain'
   | 'boomerang'
   | 'orbit'
   | 'turret';
@@ -55,7 +52,6 @@ export const FORM_NAME: Record<Form, string> = {
   swing: '휘두르기',
   aura: '오라',
   strike: '낙뢰',
-  chain: '사슬 번개',
   boomerang: '부메랑',
   orbit: '궤도',
   turret: '터렛',
@@ -65,7 +61,6 @@ const FORM_RULE: Partial<Record<Form, string>> = {
   swing: `휘두르기: 조준 방향 120° 부채꼴, 반경 ${SWING_RADIUS}px. 탄 수가 하나 늘 때마다 각도 +40°`,
   aura: `오라: 플레이어 둘레 반경 ${AURA_RADIUS}px, ${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번 피해 = 공격 피해 × ${AURA_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 반경 +30%`,
   strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
-  chain: `사슬 번개: 가장 가까운 적부터 ${CHAIN_HITS}명까지 튕김, 튕길 때마다 피해 ×${CHAIN_FALLOFF}. 탄 수만큼 사슬이 늘어남`,
   boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘. 유도면 가는 길에 휘고, 튕김이면 맞힌 뒤 다음 적으로 튕기다 돌아옴',
   orbit: `궤도: 공격이 똑바로 날아가는 대신 플레이어 주위 반경 ${ORBIT_RADIUS}px를 돈다. 도는 시간 ${ORBIT_TIME}초 × 사거리. 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해 ×${ORBIT_SOLO_DAMAGE}, 관통이 있으면 관통 수만큼 뚫고 계속 돈다. 탄 수가 하나 늘 때마다 구체가 하나 늘어남`,
   turret: `터렛: 지금 선 자리에 설치되어 ${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 스스로 쏨(투사체, 사거리 안 가장 가까운 적을 겨눔). 터렛은 최대 ${MAX_TURRETS}개까지 있을 수 있고, 더 놓으면 오래된 것부터 사라짐`,
@@ -340,7 +335,7 @@ export const PARTS: PartDef[] = [
     name: '후방 사격',
     kind: 'effect',
     icon: '후',
-    desc: '반대쪽으로도 같은 공격을 한다. 방향이 없는 형태(충격파·오라·낙뢰·사슬 번개)에는 효과가 없다.',
+    desc: '반대쪽으로도 같은 공격을 한다. 방향이 없는 형태(충격파·오라·낙뢰·궤도·터렛)에는 효과가 없다.',
     mod: { backCoef: 1 },
   },
   {
@@ -383,7 +378,7 @@ export const PARTS: PartDef[] = [
     name: '분열',
     kind: 'effect',
     icon: '분',
-    desc: '맞으면 작은 탄으로 갈라진다. 레이저는 처음 닿은 적에서 갈래로 갈라진다.',
+    desc: '맞으면 작은 탄으로 갈라진다. 레이저는 처음 닿은 적에서 사방으로 갈래가 퍼지고, 낙뢰는 둘레에 작은 낙뢰가 떨어진다. 부메랑의 작은 탄은 돌아오고, 궤도의 작은 탄은 플레이어 주위를 돈다.',
     weight: 2,
     mod: { splitCount: 3, splitCoef: 0.5 },
   },
@@ -438,7 +433,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '튕',
     hit: true,
-    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체·부메랑·사슬 번개에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
+    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
     mod: { bounce: 2 },
   },
   {
@@ -548,16 +543,6 @@ export const PARTS: PartDef[] = [
     form: 'strike',
     desc: '목표 자리에 잠깐 뒤 번개가 떨어진다. 탄이 날아가지 않아 빗나가지 않지만 늦게 맞는다.',
     mod: { damageMul: 1.5 },
-  },
-  {
-    id: 'chain',
-    name: '사슬 번개',
-    kind: 'effect',
-    icon: '⚡',
-    form: 'chain',
-    weight: 2,
-    desc: '가장 가까운 적에게서 다음 적으로 번개가 튕긴다. 튕김 파츠는 튕기는 수를 늘린다.',
-    mod: { damageMul: 0.8 },
   },
   {
     id: 'boomerang',
@@ -874,7 +859,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.extraCount, (v) => `탄 수 ${signed(v)}`);
   add(m.explodeRadius, (v) => `폭발 반경 ${num(v)}px`);
   add(m.explodeCoef, (v) => `폭발 피해 = 공격 피해 × ${num(v)}`);
-  add(m.splitCount, (v) => `분열: 작은 탄 ${num(v)}개 / 레이저는 ${num(v)}갈래`);
+  add(m.splitCount, (v) => `분열: 작은 탄 ${num(v)}개 / 레이저는 ${num(v)}갈래(360° ÷ ${num(v)}) / 낙뢰는 작은 낙뢰 ${num(v)}개`);
   add(
     m.splitCoef,
     (v) =>
