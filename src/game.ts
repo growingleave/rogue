@@ -22,6 +22,7 @@ import {
   MAX_TURRETS,
   PLAYER_SPEED,
   ORBIT_RADIUS,
+  ORBIT_SETTLE,
   ORBIT_SOLO_DAMAGE,
   ORBIT_SPEED,
   ORBIT_TIME,
@@ -33,6 +34,7 @@ import {
   SHOCK_TIME,
   SLOW_TIME,
   SPLIT_BOOMERANG_OUT,
+  SPLIT_ORBIT_RADIUS,
   SPLIT_ORBIT_TIME,
   STRIKE_DELAY,
   STRIKE_RADIUS,
@@ -123,9 +125,12 @@ interface Projectile {
   outLeft: number;
   bounced: boolean;
   age: number;
-  // 궤도: null이 아니면 vx/vy 대신 이 각도로 플레이어 주위를 돈다(반지름 orbitRadius).
+  // 궤도: null이 아니면 vx/vy 대신 플레이어 주위를 돈다. 처음 ORBIT_SETTLE초 동안
+  // 반지름은 orbitFrom에서 orbitRadius로, 각도는 orbitAngle에서 orbitOffset만큼 더 돌아간 자리로 부드럽게 옮겨 간다.
   orbitAngle: number | null;
   orbitRadius: number;
+  orbitFrom: number;
+  orbitOffset: number;
 }
 
 // 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
@@ -642,6 +647,8 @@ export class Game {
         age: 0,
         orbitAngle: null,
         orbitRadius: 0,
+        orbitFrom: 0,
+        orbitOffset: 0,
       });
     }
   }
@@ -784,8 +791,9 @@ export class Game {
       this.addProjectile({
         spec: a,
         source,
-        x: this.player.x + Math.cos(angle) * radius,
-        y: this.player.y + Math.sin(angle) * radius,
+        // 플레이어 자리에서 나와 궤도로 퍼져 나간다.
+        x: this.player.x,
+        y: this.player.y,
         vx: 0,
         vy: 0,
         speed: a.speed,
@@ -806,6 +814,8 @@ export class Game {
         age: 0,
         orbitAngle: angle,
         orbitRadius: radius,
+        orbitFrom: 0,
+        orbitOffset: 0,
       });
     }
   }
@@ -965,17 +975,19 @@ export class Game {
       const orbit = a.form === 'orbit';
       const start = h.angle + Math.PI / 2;
       const speed = h.speed * 0.8;
-      const orbitRadius = ORBIT_RADIUS * (a.size / BASE_SIZE);
+      // 궤도의 작은 탄은 맞은 자리에서 출발해, 바깥 궤도(SPLIT_ORBIT_RADIUS)로 옮겨 가며 서로 고르게 벌어진다.
+      const orbitRadius = SPLIT_ORBIT_RADIUS * (a.size / BASE_SIZE);
       const orbitStart = Math.atan2(h.y - this.player.y, h.x - this.player.x);
+      const orbitFrom = Math.hypot(h.x - this.player.x, h.y - this.player.y);
       for (let i = 0; i < h.splitCount; i++) {
         const ang = start + (i * Math.PI * 2) / h.splitCount;
-        const orbitAngle = orbit ? orbitStart + ((i + 1) * Math.PI * 2) / (h.splitCount + 1) : null;
+        const orbitAngle = orbit ? orbitStart : null;
         const life = orbit ? SPLIT_ORBIT_TIME : 0.6;
         this.addProjectile({
           spec: a,
           source: h.source,
-          x: orbitAngle !== null ? this.player.x + Math.cos(orbitAngle) * orbitRadius : h.x,
-          y: orbitAngle !== null ? this.player.y + Math.sin(orbitAngle) * orbitRadius : h.y,
+          x: h.x,
+          y: h.y,
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
           speed,
@@ -996,6 +1008,8 @@ export class Game {
           age: 0,
           orbitAngle,
           orbitRadius,
+          orbitFrom,
+          orbitOffset: ((i + 1) * Math.PI * 2) / (h.splitCount + 1),
         });
       }
     }
@@ -1036,8 +1050,12 @@ export class Game {
       if (p.orbitAngle !== null) {
         // 궤도: 평소처럼 날아가지 않고 플레이어를 중심으로 돈다. 효과·피해는 평소 공격과 같다.
         p.orbitAngle += ORBIT_SPEED * dt;
-        p.x = this.player.x + Math.cos(p.orbitAngle) * p.orbitRadius;
-        p.y = this.player.y + Math.sin(p.orbitAngle) * p.orbitRadius;
+        const t = Math.min(1, p.age / ORBIT_SETTLE);
+        const e = 1 - (1 - t) * (1 - t);
+        const r = p.orbitFrom + (p.orbitRadius - p.orbitFrom) * e;
+        const ang = p.orbitAngle + p.orbitOffset * e;
+        p.x = this.player.x + Math.cos(ang) * r;
+        p.y = this.player.y + Math.sin(ang) * r;
       } else {
         if (p.boomerang) {
           if (p.age > BOOMERANG_MAX_AGE) return false;
@@ -1226,6 +1244,13 @@ export class Game {
 
   projectileCount(): number {
     return this.projectiles.length;
+  }
+
+  // 지금 플레이어 주위를 도는 탄들의 플레이어로부터의 거리(테스트·확인용).
+  orbitDistances(): number[] {
+    return this.projectiles
+      .filter((p) => p.orbitAngle !== null)
+      .map((p) => Math.hypot(p.x - this.player.x, p.y - this.player.y));
   }
 
   turretCount(): number {

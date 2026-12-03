@@ -65,6 +65,10 @@ export const ORBIT_SOLO_DAMAGE = 2;
 // 분열로 갈라진 작은 탄: 부메랑이면 잠깐 날아갔다가(초) 플레이어에게 돌아오고, 궤도면 플레이어 주위를 이 시간(초) 동안 돈다.
 export const SPLIT_BOOMERANG_OUT = 0.25;
 export const SPLIT_ORBIT_TIME = 3;
+// 궤도+분열의 작은 탄은 이 반경의 바깥 궤도를 돈다.
+export const SPLIT_ORBIT_RADIUS = 100;
+// 궤도에 들어가는 시간(초): 탄이 출발 자리에서 궤도까지 미끄러지듯 옮겨 간다.
+export const ORBIT_SETTLE = 0.35;
 
 // 터렛: 지금 선 자리에 설치되어 스스로 쏜다(설치 중엔 플레이어가 직접 쏘지 않는다).
 // 터렛의 쿨타임(아래 TURRET_TICK)은 레이저·오라 같은 다른 형태의 5틱 관례에 맞춘 값(4 ÷ 5 = 0.8초)이다.

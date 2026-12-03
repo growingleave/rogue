@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
-import { MAX_TURRETS, MINI_STRIKE_DIST, ORBIT_RADIUS, STRIKE_RADIUS } from './tuning';
+import { MAX_TURRETS, MINI_STRIKE_DIST, ORBIT_RADIUS, SPLIT_ORBIT_RADIUS, STRIKE_RADIUS } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -157,7 +157,7 @@ describe('orbit', () => {
     );
     run(game, 1.05);
     board.set(1, 0, null);
-    run(game, 0.3);
+    run(game, 2.3); // 플레이어 자리에서 나와 궤도로 퍼진 뒤 한 바퀴(약 2초) 안에 맞힌다
     const [near, far] = game.foes;
     // 10(기본 피해) × 1.3(공격력) × 2(관통 없는 궤도) = 26.
     expect(lost(near)).toBeCloseTo(26);
@@ -280,9 +280,34 @@ describe('split by form', () => {
     );
     run(game, 1.05);
     board.set(1, 0, null);
-    run(game, 1.5); // 보통 작은 탄은 0.6초면 사라지지만, 궤도의 작은 탄은 계속 돈다
+    run(game, 2.3); // 궤도 탄이 한 바퀴 안에 적을 맞히고 사라지며 작은 탄 3개로 갈라진다
     expect(game.projectileCount()).toBe(3);
-    run(game, 3);
+    run(game, 3.5); // 작은 탄은 3초 동안 돈다
     expect(game.projectileCount()).toBe(0);
+  });
+});
+
+describe('orbit entry', () => {
+  it('starts at the player and eases out to its ring instead of appearing on it', () => {
+    const { game } = setup([[1, 0, 'in-timer'], [1, 1, 'orbit']], [[1, 1]], [{ x: 700, y: 300, hp: 1e6 }]);
+    // 조준할 적이 반경 밖에 있어 궤도 탄은 아무도 맞히지 않는다. 발동 직후에는 플레이어 가까이, 조금 뒤에는 궤도 위에 있다.
+    run(game, 1.02);
+    expect(game.orbitDistances()[0]).toBeLessThan(ORBIT_RADIUS * 0.5);
+    run(game, 0.5);
+    expect(game.orbitDistances()[0]).toBeCloseTo(ORBIT_RADIUS);
+  });
+
+  it('puts split orbit shots on an outer ring', () => {
+    const { game, board } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'split']],
+      [[1, 1], [1, 2]],
+      [{ x: 200 + ORBIT_RADIUS, y: 300, hp: 1e6 }],
+    );
+    run(game, 1.05);
+    board.set(1, 0, null);
+    run(game, 2.3);
+    const d = game.orbitDistances();
+    expect(d).toHaveLength(3);
+    for (const r of d) expect(r).toBeCloseTo(SPLIT_ORBIT_RADIUS, 0);
   });
 });
