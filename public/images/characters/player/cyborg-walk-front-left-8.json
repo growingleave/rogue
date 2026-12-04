@@ -1,0 +1,15 @@
+{
+  "image": "cyborg-walk-front-left-8.png",
+  "frameWidth": 362,
+  "frameHeight": 362,
+  "columns": 4,
+  "rows": 2,
+  "animations": {
+    "walk": {
+      "frames": [0, 1, 2, 3, 4, 5, 6, 7],
+      "loop": true
+    }
+  },
+  "facing": "front-left",
+  "vfx": false
+}
