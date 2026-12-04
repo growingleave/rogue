@@ -2,6 +2,7 @@ import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
 import { PLAYER_DRAW_HEIGHT, PLAYER_SHEET, loadPlayerSheet, playerSheet } from './sprites';
+import { Vfx } from './vfx';
 import {
   AURA_RADIUS,
   AURA_TICKS,
@@ -54,6 +55,16 @@ export const PLAYER_RADIUS = 12;
 const SPREAD = 0.2;
 export const DPS_WINDOW = 5;
 const INVULN_TIME = 0.6;
+// 같은 적에게 명중 파편을 다시 띄우기까지의 최소 간격(초, 임시).
+const SPARK_GAP = 0.06;
+
+// 명중 파편 색: 탄환 색과 같은 규칙(폭발 주황, 화상 붉은 주황, 독 연두, 기본 하늘색).
+function hitColor(a: AttackSpec): string {
+  if (a.explodeRadius > 0) return '#ffb35c';
+  if (a.burnCoef > 0 || a.emberCoef > 0) return '#ff6b4a';
+  if (a.poisonCoef > 0) return '#9be36a';
+  return '#7fe8ff';
+}
 // 적 탄이 이 거리(플레이어 가장자리에서) 안을 맞지 않고 지나가면 스침.
 const GRAZE_GAP = 22;
 const BASE_SIZE = BASE_ATTACK.size;
@@ -77,6 +88,8 @@ export interface Foe {
   slow: number;
   slowUntil: number;
   flash: number;
+  // 마지막으로 명중 파편을 띄운 시각. 레이저처럼 자주 맞을 때 파편이 너무 많아지지 않게 한다.
+  sparkAt: number;
   dead: boolean;
 }
 
@@ -300,6 +313,7 @@ export class Game {
   private slashes: Slash[] = [];
   private delayed: Delayed[] = [];
   private floaters: Floater[] = [];
+  readonly vfx = new Vfx();
   private progress = new Map<string, number>();
   private events: { source: string; hits: number; damage: number }[] = [];
   // 이번 프레임에 일어난 처치·피격·스침 수. 처치·피격·스침 입력이 센다.
@@ -345,6 +359,7 @@ export class Game {
       slow: 0,
       slowUntil: 0,
       flash: 0,
+      sparkAt: -1,
       dead: false,
     };
     this.foes.push(foe);
@@ -363,6 +378,7 @@ export class Game {
     this.invuln = INVULN_TIME;
     this.hurts++;
     this.floater(this.player.x, this.player.y - 20, `-${Math.round(amount)}`, '#ff6b6b');
+    this.vfx.hurt(this.player.x, this.player.y);
     if (this.hp <= 0) this.onDeath();
   }
 
@@ -951,7 +967,7 @@ export class Game {
     if (d.dead) return;
     this.countHit(source);
     const crit = a.critChance > 0 && Math.random() < a.critChance;
-    const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source);
+    const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source, crit ? '#ffe066' : hitColor(a), crit);
     if (a.lifesteal > 0 && dealt > 0) this.hp = Math.min(this.maxHp, this.hp + dealt * a.lifesteal);
     if (a.executeAt > 0 && !d.dead && d.kind !== 'boss' && d.hp <= d.maxHp * a.executeAt) {
       this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
@@ -1175,12 +1191,17 @@ export class Game {
   }
 
   // 피해를 주고, 실제로 깎은 체력을 돌려준다(흡혈용). 표식이 있으면 더 아프다.
-  private damage(d: Foe, amount: number, color: string, source: string): number {
+  private damage(d: Foe, amount: number, color: string, source: string, spark = color, big = false): number {
     if (d.dead) return 0;
     if (d.markUntil > this.time) amount *= 1 + d.mark;
     this.damageLog.push({ t: this.time, amount });
     this.events.push({ source, hits: 0, damage: amount });
     d.flash = 0.1;
+    if (big || this.time - d.sparkAt >= SPARK_GAP) {
+      d.sparkAt = this.time;
+      const dir = Math.atan2(d.y - this.player.y, d.x - this.player.x);
+      this.vfx.hit(d.x - Math.cos(dir) * d.r * 0.6, d.y - Math.sin(dir) * d.r * 0.6, dir, spark, big);
+    }
     if (this.showDamage) {
       this.floaters.push({
         x: d.x + (Math.random() - 0.5) * 40,
@@ -1252,6 +1273,7 @@ export class Game {
     this.blasts = this.blasts.filter((b) => (b.life -= dt) > 0);
     this.zaps = this.zaps.filter((z) => (z.life -= dt) > 0);
     this.slashes = this.slashes.filter((s) => (s.life -= dt) > 0);
+    this.vfx.update(dt);
     this.floaters = this.floaters.filter((f) => {
       f.y -= 40 * dt;
       return (f.life -= dt) > 0;
@@ -1320,7 +1342,8 @@ export class Game {
     g.fillStyle = '#050d1a';
     g.fillRect(0, 0, this.w, this.h);
     g.save();
-    g.translate(-this.cam.x, -this.cam.y);
+    const [sx, sy] = this.vfx.shakeOffset();
+    g.translate(-this.cam.x + sx, -this.cam.y + sy);
 
     g.fillStyle = '#0a1628';
     g.fillRect(0, 0, this.worldW, this.worldH);
@@ -1483,6 +1506,7 @@ export class Game {
     g.globalAlpha = this.invuln > 0 && Math.floor(this.invuln * 12) % 2 === 0 ? 0.4 : 1;
     this.drawPlayer(g);
     g.globalAlpha = 1;
+    this.vfx.draw(g);
 
     g.textAlign = 'center';
     g.font = 'bold 14px system-ui, sans-serif';
@@ -1493,6 +1517,7 @@ export class Game {
     }
     g.globalAlpha = 1;
     g.restore();
+    this.vfx.drawScreen(g, this.w, this.h);
 
     const joy = this.input.joy;
     if (joy) {
