@@ -1,7 +1,7 @@
 import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board, type Cell } from './board';
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
-import { PLAYER_DRAW_HEIGHT, PLAYER_SHEET, loadPlayerSheet, playerSheet } from './sprites';
+import { ACTION_SHEET, PLAYER_DRAW_HEIGHT, WALK_SHEET, loadPlayerSheets, sheetImage, type Sheet } from './sprites';
 import { Vfx } from './vfx';
 import {
   AURA_RADIUS,
@@ -329,7 +329,7 @@ export class Game {
     private director: Director,
   ) {
     this.ctx = canvas.getContext('2d')!;
-    loadPlayerSheet();
+    loadPlayerSheets();
     this.resize();
   }
 
@@ -512,7 +512,7 @@ export class Game {
     if (Math.abs(m.x) > 0.05) this.facing = m.x > 0 ? 1 : -1;
     if (this.attackTime >= 0) {
       this.attackTime += dt;
-      if (this.attackTime >= PLAYER_SHEET.attack.count / PLAYER_SHEET.attack.fps) this.attackTime = -1;
+      if (this.attackTime >= ACTION_SHEET.attack.count / ACTION_SHEET.attack.fps) this.attackTime = -1;
     }
     return moved;
   }
@@ -1289,7 +1289,19 @@ export class Game {
 
   // 주인공: 스프라이트를 불러왔으면 걷기·공격·서 있기 프레임을, 아니면 원을 그린다.
   private drawPlayer(g: CanvasRenderingContext2D): void {
-    const sheet = playerSheet();
+    // 걷는 중에는 걷기 시트, 서서 쏠 때는 공격 프레임, 그 밖에는 공격 첫 프레임(서 있기).
+    const W = WALK_SHEET;
+    const A = ACTION_SHEET;
+    let S: Sheet;
+    let frame: number;
+    if (this.walking) {
+      S = W;
+      frame = W.walk.start + (Math.floor(this.walkTime * W.walk.fps) % W.walk.count);
+    } else {
+      S = A;
+      frame = A.attack.start + (this.attackTime >= 0 ? Math.min(A.attack.count - 1, Math.floor(this.attackTime * A.attack.fps)) : 0);
+    }
+    const sheet = sheetImage(S);
     if (!sheet) {
       g.fillStyle = '#4fe3ff';
       g.beginPath();
@@ -1300,11 +1312,6 @@ export class Game {
       g.stroke();
       return;
     }
-    const S = PLAYER_SHEET;
-    let frame: number;
-    if (this.walking) frame = S.walk.start + (Math.floor(this.walkTime * S.walk.fps) % S.walk.count);
-    else if (this.attackTime >= 0) frame = S.attack.start + Math.min(S.attack.count - 1, Math.floor(this.attackTime * S.attack.fps));
-    else frame = S.attack.start;
     const k = PLAYER_DRAW_HEIGHT / S.bodyHeight;
     const sx = (frame % S.columns) * S.frame;
     const sy = Math.floor(frame / S.columns) * S.frame;
