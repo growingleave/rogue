@@ -10,18 +10,22 @@ export interface Sheet {
   centerY: number;
   bodyHeight: number;
   footY: number;
+  // 그림이 바라보는 쪽: 1 오른쪽, -1 왼쪽. 반대로 갈 때 좌우를 뒤집는다.
+  faces: 1 | -1;
 }
 
-// 걷기: 12프레임 보행 시안(cyborg-walk-12-v2.png). 행 우선 0~11, 12fps 반복.
+// 걷기: 좌전방 8프레임 보행 시안(cyborg-walk-front-left-8.png, 4열 2행). 행 우선 0~7 반복.
+// 재생 속도는 시안에 정해져 있지 않아 임시로 10fps.
 export const WALK_SHEET: Sheet & { walk: { start: number; count: number; fps: number } } = {
-  src: 'images/characters/player/cyborg-walk-12-v2.png',
+  src: 'images/characters/player/cyborg-walk-front-left-8.png',
   frame: 362,
-  columns: 6,
-  centerX: 197,
-  centerY: 170,
-  bodyHeight: 326,
-  footY: 333,
-  walk: { start: 0, count: 12, fps: 12 },
+  columns: 4,
+  centerX: 168,
+  centerY: 166,
+  bodyHeight: 320,
+  footY: 326,
+  faces: -1,
+  walk: { start: 0, count: 8, fps: 10 },
 };
 
 // 공격·서 있기: 기존 시트(cyborg-walk-attack.png)의 둘째 행. 첫 행(옛 걷기)은 더 쓰지 않는다.
@@ -33,6 +37,7 @@ export const ACTION_SHEET: Sheet & { attack: { start: number; count: number; fps
   centerY: 172,
   bodyHeight: 283,
   footY: 314,
+  faces: 1,
   attack: { start: 6, count: 6, fps: 10 },
 };
 

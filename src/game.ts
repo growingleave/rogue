@@ -1322,7 +1322,7 @@ export class Game {
     g.fill();
     g.save();
     g.translate(this.player.x, this.player.y);
-    g.scale(this.facing * k, k);
+    g.scale(this.facing * S.faces * k, k);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     g.drawImage(sheet, sx, sy, S.frame, S.frame, -S.centerX, -S.centerY, S.frame, S.frame);
