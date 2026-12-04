@@ -109,6 +109,9 @@ interface Marker {
 }
 
 const MARKER_TIME = 0.8;
+// 정비 시간 상점: 플레이어와의 거리, 크기(px, 임시값).
+const STAND_GAP = 110;
+const STAND_R = 26;
 const BOMB_RADIUS = 70;
 
 export class WaveDirector implements Director {
@@ -120,6 +123,10 @@ export class WaveDirector implements Director {
   gold = () => 0;
   onClear: (wave: number) => void = () => {};
   onGold: (amount: number) => void = () => {};
+  // 웨이브 사이에 플레이어 옆에 나타나는 상점. 다가가면 onStand가 불린다.
+  stand: { x: number; y: number } | null = null;
+  onStand: () => void = () => {};
+  private atStand = false;
 
   private plan: Spawn[] = [];
   private markers: Marker[] = [];
@@ -141,10 +148,23 @@ export class WaveDirector implements Director {
     this.markers = [];
     this.states.clear();
     this.boss = null;
+    this.stand = null;
     game.clearField();
-    game.resetPlayer();
+    game.calm = false;
     game.hp = game.maxHp;
     this.active = true;
+  }
+
+  // 정비 시간: 적이 사라지고 플레이어 왼쪽 옆(임시 110px)에 상점이 나타난다.
+  openBreak(game: Game): void {
+    this.active = false;
+    game.clearField();
+    game.calm = true;
+    const { x, y } = game.player;
+    // 오른쪽 위 미니맵과 겹치지 않게 왼쪽에 둔다. 맵 끝이면 오른쪽.
+    const side = x - STAND_GAP - STAND_R > 0 ? -1 : 1;
+    this.stand = { x: x + side * STAND_GAP, y };
+    this.atStand = false;
   }
 
   timeLeft(): number {
@@ -152,7 +172,10 @@ export class WaveDirector implements Director {
   }
 
   update(dt: number, game: Game): void {
-    if (!this.active) return;
+    if (!this.active) {
+      this.checkStand(game);
+      return;
+    }
     this.elapsed += dt;
     while (this.plan.length > 0 && this.plan[0].t <= this.elapsed) {
       const s = this.plan.shift()!;
@@ -175,10 +198,17 @@ export class WaveDirector implements Director {
     if (!isBossWave(this.wave) && this.elapsed >= waveDuration(this.wave)) this.finish(game);
   }
 
+  // 상점에 닿는 순간 한 번만 연다. 상점에서 나온 뒤에는 한 번 떨어졌다 다시 와야 다시 열린다.
+  private checkStand(game: Game): void {
+    if (!this.stand) return;
+    const near = Math.hypot(game.player.x - this.stand.x, game.player.y - this.stand.y) <= STAND_R + 14;
+    if (near && !this.atStand) this.onStand();
+    this.atStand = near;
+  }
+
   private finish(game: Game): void {
     if (!this.active) return;
-    this.active = false;
-    game.clearField();
+    this.openBreak(game);
     this.onGold(clearBonus(this.wave));
     this.onClear(this.wave);
   }
@@ -359,6 +389,7 @@ export class WaveDirector implements Director {
 
   drawBack(g: CanvasRenderingContext2D, game: Game): void {
     drawDecor(g, this.decor, game);
+    if (this.stand) drawStand(g, this.stand.x, this.stand.y, game.time);
     g.lineWidth = 3;
     for (const m of this.markers) {
       g.strokeStyle = `rgba(255, 90, 90, ${0.4 + 0.6 * Math.abs(Math.sin(m.t * 12))})`;
@@ -430,13 +461,16 @@ export class WaveDirector implements Director {
   }
 
   hud(g: CanvasRenderingContext2D, game: Game): void {
-    if (this.wave === 0) return;
     g.textAlign = 'left';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#e8f4ff';
     const boss = this.boss && !this.boss.dead ? this.boss : null;
-    const right = isBossWave(this.wave) ? '보스 웨이브' : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
-    g.fillText(`웨이브 ${this.wave}/${LAST_WAVE} · ${right}`, 12, 22);
+    if (this.active) {
+      const right = isBossWave(this.wave) ? '보스 웨이브' : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
+      g.fillText(`웨이브 ${this.wave}/${LAST_WAVE} · ${right}`, 12, 22);
+    } else {
+      g.fillText(`정비 시간 · 다음 웨이브 ${this.wave + 1}/${LAST_WAVE}`, 12, 22);
+    }
     bar(g, 12, 30, 140, 10, game.hp / game.maxHp, '#4fe3ff');
     g.font = '12px system-ui, sans-serif';
     g.fillText(`체력 ${Math.ceil(game.hp)}/${game.maxHp}`, 158, 39);
@@ -474,11 +508,41 @@ export class WaveDirector implements Director {
       const s = f.kind === 'boss' ? 4 : 2;
       g.fillRect(x0 + f.x * k - s / 2, y0 + f.y * k - s / 2, s, s);
     }
+    if (this.stand) {
+      g.fillStyle = '#ffd76a';
+      g.fillRect(x0 + this.stand.x * k - 2.5, y0 + this.stand.y * k - 2.5, 5, 5);
+    }
     g.fillStyle = '#4fe3ff';
     g.beginPath();
     g.arc(x0 + game.player.x * k, y0 + game.player.y * k, 2.5, 0, Math.PI * 2);
     g.fill();
   }
+}
+
+// 정비 시간 상점: 노란 테두리의 작은 단말기와 '상점' 글자. 그림이 생기기 전 임시 표현.
+function drawStand(g: CanvasRenderingContext2D, x: number, y: number, t: number): void {
+  const r = STAND_R;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+  g.fillStyle = `rgba(255, 215, 106, ${0.08 + 0.08 * pulse})`;
+  g.beginPath();
+  g.arc(x, y, r + 14, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#1a2436';
+  g.strokeStyle = '#ffd76a';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(x - r, y - r, r * 2, r * 2, 6);
+  g.fill();
+  g.stroke();
+  g.fillStyle = 'rgba(79, 227, 255, 0.35)';
+  g.fillRect(x - r + 6, y - r + 6, r * 2 - 12, r - 6);
+  g.fillStyle = '#ffd76a';
+  g.font = 'bold 13px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.fillText('상점', x, y + r - 6);
+  g.font = '11px system-ui, sans-serif';
+  g.fillStyle = `rgba(255, 215, 106, ${0.5 + 0.5 * pulse})`;
+  g.fillText('다가가면 열림', x, y - r - 8);
 }
 
 // 맵 바닥 장식: 금속판, 회로선, 환풍구, 빛나는 노드. 적과 헷갈리지 않게 어둡고 푸른색만 쓴다.

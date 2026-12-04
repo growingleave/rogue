@@ -615,6 +615,42 @@ select {
   font-weight: 700;
 }
 
+.tool.on {
+  border-color: #ffd76a;
+  background: rgba(255, 215, 106, 0.2);
+  color: #ffd76a;
+}
+
+.shop-level {
+  margin-left: auto;
+  margin-right: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 정비 시간에 전투 화면 아래 가운데 뜨는 버튼 */
+.next-wave {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  z-index: 4;
+  transform: translateX(-50%);
+  height: 44px;
+  padding: 0 22px;
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  background: rgba(79, 227, 255, 0.3);
+  color: #e8f4ff;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.next-wave[hidden] {
+  display: none;
+}
+
 .shop-tip {
   margin: 0;
   font-size: 12px;
@@ -753,6 +789,16 @@ select {
   /* 게임 모드: 상점에서는 상점이 넓게, 웨이브 중에는 전투 화면이 넓게 보인다. */
   .mode-game.phase-shop .arena-wrap {
     height: 46vh;
+  }
+
+  .mode-game.phase-break .arena-wrap {
+    height: 50vh;
+  }
+
+  .next-wave {
+    bottom: 22px;
+    height: 38px;
+    font-size: 14px;
   }
 
   .mode-game.phase-fight .arena-wrap {

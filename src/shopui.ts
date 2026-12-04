@@ -7,15 +7,20 @@ export interface ShopHandlers {
   buy(i: number): void;
   reroll(): void;
   expand(): void;
-  start(): void;
+  lock(): void;
+  levelUp(): void;
+  close(): void;
   preview(id: string): void;
 }
 
 
 export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
-  const next = run.wave + 1;
   const head = el('div', 'shop-head');
-  head.append(el('strong', '', run.wave === 0 ? '출발 준비' : `웨이브 ${run.wave} 통과!`), el('span', 'gold', `골드 ${run.gold}`));
+  head.append(
+    el('strong', '', run.wave === 0 ? '출발 준비' : `웨이브 ${run.wave} 통과!`),
+    el('span', 'shop-level', `상점 레벨 ${run.shopLevel + 1}`),
+    el('span', 'gold', `골드 ${run.gold}`),
+  );
 
   const cards = el('div', 'cards');
   run.offers.forEach((o, i) => {
@@ -46,11 +51,18 @@ export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
   const expand = el('button', 'tool', step ? `판 확장 ${step.rows}x${step.cols} ${step.price}골드` : '판 최대 크기') as HTMLButtonElement;
   expand.disabled = !step || run.gold < step.price;
   expand.addEventListener('click', h.expand);
-  const start = el('button', 'tool go', `웨이브 ${next} 시작 ▶`);
-  start.addEventListener('click', h.start);
-  actions.append(reroll, expand, start);
+  const lock = el('button', `tool${run.locked ? ' on' : ''}`, run.locked ? '🔒 상점 고정 중' : '🔓 상점 고정') as HTMLButtonElement;
+  lock.title = '켜 두면 다음 상점에서도 안 산 파츠가 그대로 남는다';
+  lock.addEventListener('click', h.lock);
+  const lv = run.nextShopLevel();
+  const level = el('button', 'tool', lv ? `상점 레벨업(${lv.offers}장) ${lv.price}골드` : '상점 최대 레벨') as HTMLButtonElement;
+  level.disabled = !lv || run.gold < lv.price;
+  level.addEventListener('click', h.levelUp);
+  const close = el('button', 'tool go', '상점 나가기');
+  close.addEventListener('click', h.close);
+  actions.append(reroll, lock, level, expand, close);
 
-  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다.');
+  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나간 뒤 "다음 웨이브 시작"을 누르면 웨이브가 시작된다.');
   root.replaceChildren(head, actions, cards, tip);
 }
 

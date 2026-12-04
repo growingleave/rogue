@@ -30,7 +30,15 @@ export const BOARD_STEPS: { rows: number; cols: number; price: number }[] = [
   { rows: 5, cols: 5, price: 60 },
 ];
 
-export const OFFER_COUNT = 4;
+// 상점 레벨: 골드로 올리면 상점에 나오는 파츠 수가 늘어난다(임시: 레벨마다 1장, 최대 8장).
+export const SHOP_LEVELS: { offers: number; price: number }[] = [
+  { offers: 4, price: 0 },
+  { offers: 5, price: 12 },
+  { offers: 6, price: 22 },
+  { offers: 7, price: 35 },
+  { offers: 8, price: 50 },
+];
+
 export const rerollPrice = (rerolls: number) => 2 + rerolls;
 
 // 등급 확률: 웨이브가 지날수록 강화형이 늘고 저하형이 준다.
@@ -75,15 +83,29 @@ export class Run {
   wave = 0;
   step = 0;
   rerolls = 0;
+  // 상점 레벨(0부터). SHOP_LEVELS의 몇 번째 줄인지.
+  shopLevel = 0;
+  // 상점 고정: 켜 두면 다음 상점에서 팔리지 않은 파츠를 그대로 둔다(산 자리만 새로 채운다).
+  locked = false;
   offers: Offer[] = [];
   inventory = new Map<string, number>();
 
   constructor(private rng: () => number = Math.random) {}
 
-  // 웨이브 사이 상점을 연다. 새로고침 가격은 상점마다 처음으로 돌아간다.
+  offerCount(): number {
+    return SHOP_LEVELS[this.shopLevel].offers;
+  }
+
+  // 웨이브 사이 상점 물건을 새로 채운다. 새로고침 가격은 상점마다 처음으로 돌아간다.
+  // 고정 중이면 팔리지 않은 파츠는 그대로 두고 빈 자리만 채운다.
   openShop(): void {
     this.rerolls = 0;
-    this.offers = Array.from({ length: OFFER_COUNT }, () => rollOffer(this.wave + 1, this.rng));
+    const keep = this.locked ? this.offers.filter((o) => !o.sold) : [];
+    this.offers = [...keep, ...this.roll(this.offerCount() - keep.length)];
+  }
+
+  private roll(n: number): Offer[] {
+    return Array.from({ length: Math.max(0, n) }, () => rollOffer(this.wave + 1, this.rng));
   }
 
   buy(i: number): boolean {
@@ -100,7 +122,25 @@ export class Run {
     if (this.gold < price) return false;
     this.gold -= price;
     this.rerolls++;
-    this.offers = Array.from({ length: OFFER_COUNT }, () => rollOffer(this.wave + 1, this.rng));
+    this.offers = this.roll(this.offerCount());
+    return true;
+  }
+
+  toggleLock(): void {
+    this.locked = !this.locked;
+  }
+
+  nextShopLevel(): (typeof SHOP_LEVELS)[number] | null {
+    return SHOP_LEVELS[this.shopLevel + 1] ?? null;
+  }
+
+  // 상점 레벨을 올리고, 늘어난 자리만큼 바로 새 파츠를 채운다.
+  levelUpShop(): boolean {
+    const next = this.nextShopLevel();
+    if (!next || this.gold < next.price) return false;
+    this.gold -= next.price;
+    this.shopLevel++;
+    this.offers.push(...this.roll(next.offers - this.offers.length));
     return true;
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, gradePart } from './parts';
-import { BOARD_STEPS, Run, partPrice, rerollPrice, sellPrice } from './shop';
+import { BOARD_STEPS, Run, SHOP_LEVELS, partPrice, rerollPrice, sellPrice } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -108,5 +108,51 @@ describe('Run', () => {
     expect(run.sell('explode')).toBe(true);
     expect(run.gold).toBe(sellPrice('explode'));
     expect(run.sell('explode')).toBe(false);
+  });
+});
+
+describe('shop lock and level', () => {
+  it('keeps unsold offers in the next shop while locked and refills bought slots', () => {
+    const run = new Run(seq(0.1, 0.7, 0.3, 0.9, 0.5));
+    run.gold = 1000;
+    run.openShop();
+    const before = run.offers.map((o) => o.id);
+    run.buy(0);
+    run.toggleLock();
+    run.openShop();
+    expect(run.offers).toHaveLength(SHOP_LEVELS[0].offers);
+    expect(run.offers.slice(0, 3).map((o) => o.id)).toEqual(before.slice(1));
+    expect(run.offers.every((o) => !o.sold)).toBe(true);
+  });
+
+  it('rolls a fresh shop when not locked', () => {
+    const run = new Run(seq(0.1, 0.7, 0.3, 0.9, 0.5));
+    run.openShop();
+    const first = run.offers;
+    run.openShop();
+    expect(run.offers).not.toBe(first);
+    expect(run.offers.every((o) => !o.sold)).toBe(true);
+  });
+
+  it('levels the shop up for gold and adds offers right away', () => {
+    const run = new Run(seq(0.4, 0.2));
+    run.gold = 1000;
+    run.openShop();
+    for (let i = 1; i < SHOP_LEVELS.length; i++) {
+      expect(run.levelUpShop()).toBe(true);
+      expect(run.offers).toHaveLength(SHOP_LEVELS[i].offers);
+    }
+    expect(run.levelUpShop()).toBe(false);
+    run.openShop();
+    expect(run.offers).toHaveLength(SHOP_LEVELS[SHOP_LEVELS.length - 1].offers);
+    expect(run.gold).toBe(1000 - SHOP_LEVELS.reduce((a, l) => a + l.price, 0));
+  });
+
+  it('refuses a shop level-up it cannot afford', () => {
+    const run = new Run();
+    run.gold = 0;
+    run.openShop();
+    expect(run.levelUpShop()).toBe(false);
+    expect(run.shopLevel).toBe(0);
   });
 });

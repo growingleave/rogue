@@ -11,7 +11,7 @@
         <h1>사이보그 파츠 로그라이크</h1>
         <p class="sub">초안 · 모든 수치는 임시값</p>
         <button id="start-game" class="big">게임 시작</button>
-        <p class="what">웨이브 방어 20단계. 적을 잡아 번 골드로 웨이브 사이 상점에서 파츠와 판 확장을 산다.</p>
+        <p class="what">웨이브 방어 20단계. 적을 잡아 번 골드로, 웨이브가 끝나면 옆에 나타나는 상점에서 파츠와 판 확장을 산다.</p>
         <button id="start-test" class="big alt">테스트 모드</button>
         <p class="what">허수아비 상대로 모든 파츠를 자유롭게 놓아 본다.</p>
       </div>
@@ -20,6 +20,7 @@
       <section class="arena-wrap">
         <canvas id="arena"></canvas>
         <p class="hint">이동: WASD·방향키, 또는 화면을 누르고 끌기</p>
+        <button id="next-wave" class="next-wave" hidden>다음 웨이브 시작 ▶</button>
         <div id="shop" class="shop" hidden></div>
         <div id="result" class="result" hidden></div>
       </section>

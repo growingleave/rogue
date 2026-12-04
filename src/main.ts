@@ -67,10 +67,12 @@ function startGame(): void {
   game = g;
   const shop = $('shop');
   const result = $('result');
-  let phase: 'shop' | 'fight' | 'over' = 'shop';
+  const nextWave = $('next-wave') as HTMLButtonElement;
+  // break: 웨이브 사이 정비 시간(이동 가능, 옆에 상점). shop: 상점 창이 열린 상태(전투 화면 멈춤).
+  let phase: 'break' | 'shop' | 'fight' | 'over' = 'break';
 
   const ui = mountUI(roots, board, g, { run, onChange: () => phase === 'shop' && drawShop() });
-  running = () => phase === 'fight';
+  running = () => phase === 'fight' || phase === 'break';
 
   director.onGold = (n) => {
     run.gold += n;
@@ -78,23 +80,40 @@ function startGame(): void {
   director.onClear = (n) => {
     run.wave = n;
     if (n >= LAST_WAVE) return finish(true);
-    openShop();
+    g.floater(g.player.x, g.player.y - 40, `웨이브 ${n} 통과!`, '#ffd76a');
+    openBreak();
   };
+  director.onStand = openShop;
   g.onDeath = () => finish(false);
+  nextWave.addEventListener('click', startWave);
 
   function setPhase(p: typeof phase): void {
     phase = p;
     document.body.classList.toggle('phase-fight', p === 'fight');
     document.body.classList.toggle('phase-shop', p === 'shop');
+    document.body.classList.toggle('phase-break', p === 'break');
+    nextWave.hidden = p !== 'break';
     g.resize();
   }
 
-  function openShop(): void {
-    setPhase('shop');
+  // 웨이브가 끝나면 적이 사라지고 플레이어 옆에 상점이 생긴다. 상점 물건은 이때 한 번 정해진다.
+  function openBreak(): void {
     run.openShop();
     ui.setLocked(false);
+    shop.hidden = true;
+    setPhase('break');
+  }
+
+  function openShop(): void {
+    if (phase !== 'break') return;
+    setPhase('shop');
     shop.hidden = false;
     drawShop();
+  }
+
+  function closeShop(): void {
+    shop.hidden = true;
+    setPhase('break');
   }
 
   function drawShop(): void {
@@ -105,13 +124,20 @@ function startGame(): void {
       reroll: () => {
         if (run.reroll()) refreshAll();
       },
+      lock: () => {
+        run.toggleLock();
+        drawShop();
+      },
+      levelUp: () => {
+        if (run.levelUpShop()) refreshAll();
+      },
       expand: () => {
         if (run.expand(board)) {
           ui.rebuild();
           drawShop();
         }
       },
-      start: startWave,
+      close: closeShop,
       preview: (id) => ui.preview(id),
     });
   }
@@ -122,6 +148,7 @@ function startGame(): void {
   }
 
   function startWave(): void {
+    if (phase !== 'break') return;
     shop.hidden = true;
     ui.setLocked(true);
     setPhase('fight');
@@ -158,7 +185,10 @@ function startGame(): void {
   }
 
   watchSize();
-  openShop();
+  g.resize();
+  g.resetPlayer();
+  director.openBreak(g);
+  openBreak();
 }
 
 function watchSize(): void {

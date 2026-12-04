@@ -264,6 +264,8 @@ export class Game {
   maxHp = 100;
   hp = 100;
   invuln = 0;
+  // 웨이브 사이 정비 시간: 적이 없으니 공격을 쏘지 않고 이동만 한다.
+  calm = false;
   // 화면(보이는 영역) 크기와 맵 크기. 맵이 화면보다 크면 카메라가 플레이어를 따라간다.
   w = 0;
   h = 0;
@@ -435,7 +437,7 @@ export class Game {
   update(dt: number): void {
     this.time += dt;
     const moved = this.movePlayer(dt);
-    this.runInputs(dt, moved);
+    if (!this.calm) this.runInputs(dt, moved);
     this.runDelayed(dt);
     this.updateBeams(dt);
     this.updateRings(dt);
