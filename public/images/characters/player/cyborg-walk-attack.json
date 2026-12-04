@@ -1,0 +1,36 @@
+{
+  "image": "cyborg-walk-attack.png",
+  "frameWidth": 362,
+  "frameHeight": 362,
+  "columns": 6,
+  "rows": 2,
+  "animations": {
+    "walk": {
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "fps": 8,
+      "loop": true
+    },
+    "attack": {
+      "frames": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "fps": 10,
+      "loop": false
+    }
+  },
+  "status": "draft_requires_cleanup",
+  "facing": "right",
+  "vfx": false
+}
