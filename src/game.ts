@@ -1,6 +1,7 @@
 import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board, type Cell } from './board';
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
+import { PLAYER_DRAW_HEIGHT, PLAYER_SHEET, loadPlayerSheet, playerSheet } from './sprites';
 import {
   AURA_RADIUS,
   AURA_TICKS,
@@ -278,6 +279,11 @@ export class Game {
 
   private ctx: CanvasRenderingContext2D;
   private placed = false;
+  // 주인공 애니메이션: 바라보는 방향(1 오른쪽, -1 왼쪽), 걷는 시간, 공격 애니메이션 경과 시간(-1이면 재생 안 함).
+  private facing = 1;
+  private walking = false;
+  private walkTime = 0;
+  private attackTime = -1;
   private worldSet = false;
   private nextId = 1;
   private projectiles: Projectile[] = [];
@@ -307,6 +313,7 @@ export class Game {
     private director: Director,
   ) {
     this.ctx = canvas.getContext('2d')!;
+    loadPlayerSheet();
     this.resize();
   }
 
@@ -481,7 +488,15 @@ export class Game {
     this.player.x += m.x * PLAYER_SPEED * dt;
     this.player.y += m.y * PLAYER_SPEED * dt;
     this.clampPlayer();
-    return Math.hypot(this.player.x - x0, this.player.y - y0);
+    const moved = Math.hypot(this.player.x - x0, this.player.y - y0);
+    this.walking = moved > 0;
+    if (this.walking) this.walkTime += dt;
+    if (Math.abs(m.x) > 0.05) this.facing = m.x > 0 ? 1 : -1;
+    if (this.attackTime >= 0) {
+      this.attackTime += dt;
+      if (this.attackTime >= PLAYER_SHEET.attack.count / PLAYER_SHEET.attack.fps) this.attackTime = -1;
+    }
+    return moved;
   }
 
   private clampPlayer(): void {
@@ -533,9 +548,15 @@ export class Game {
 
   private fire(cell: Cell): void {
     const act = activate(this.board, cell);
-    if (!act || !this.aimAt(act.attack)) return;
+    const target = act ? this.aimAt(act.attack) : null;
+    if (!act || !target) return;
     this.launch(act.attack, cellKey(cell));
     this.onActivate(act.cells);
+    // 서 있을 때 쏘면 공격 동작을 보여 주고 표적 쪽을 본다. 걷는 중에는 걷기 동작을 유지한다.
+    if (!this.walking) {
+      this.attackTime = 0;
+      this.facing = target.x >= this.player.x ? 1 : -1;
+    }
   }
 
   // 이 공격이 노릴 적이 있는지. 전방위·오라처럼 조준이 필요 없는 공격도 사거리 안에 적이 있어야 쏜다.
@@ -1242,6 +1263,41 @@ export class Game {
     return total / Math.max(1, Math.min(DPS_WINDOW, this.time));
   }
 
+  // 주인공: 스프라이트를 불러왔으면 걷기·공격·서 있기 프레임을, 아니면 원을 그린다.
+  private drawPlayer(g: CanvasRenderingContext2D): void {
+    const sheet = playerSheet();
+    if (!sheet) {
+      g.fillStyle = '#4fe3ff';
+      g.beginPath();
+      g.arc(this.player.x, this.player.y, PLAYER_RADIUS, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#e8fbff';
+      g.lineWidth = 2;
+      g.stroke();
+      return;
+    }
+    const S = PLAYER_SHEET;
+    let frame: number;
+    if (this.walking) frame = S.walk.start + (Math.floor(this.walkTime * S.walk.fps) % S.walk.count);
+    else if (this.attackTime >= 0) frame = S.attack.start + Math.min(S.attack.count - 1, Math.floor(this.attackTime * S.attack.fps));
+    else frame = S.attack.start;
+    const k = PLAYER_DRAW_HEIGHT / S.bodyHeight;
+    const sx = (frame % S.columns) * S.frame;
+    const sy = Math.floor(frame / S.columns) * S.frame;
+    // 발밑 그림자
+    g.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    g.beginPath();
+    g.ellipse(this.player.x, this.player.y + (S.footY - S.centerY) * k, 14, 4, 0, 0, Math.PI * 2);
+    g.fill();
+    g.save();
+    g.translate(this.player.x, this.player.y);
+    g.scale(this.facing * k, k);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sheet, sx, sy, S.frame, S.frame, -S.centerX, -S.centerY, S.frame, S.frame);
+    g.restore();
+  }
+
   projectileCount(): number {
     return this.projectiles.length;
   }
@@ -1423,13 +1479,7 @@ export class Game {
     }
 
     g.globalAlpha = this.invuln > 0 && Math.floor(this.invuln * 12) % 2 === 0 ? 0.4 : 1;
-    g.fillStyle = '#4fe3ff';
-    g.beginPath();
-    g.arc(this.player.x, this.player.y, PLAYER_RADIUS, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#e8fbff';
-    g.lineWidth = 2;
-    g.stroke();
+    this.drawPlayer(g);
     g.globalAlpha = 1;
 
     g.textAlign = 'center';
