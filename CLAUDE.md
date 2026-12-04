@@ -4,6 +4,7 @@
 - `docs/GAME_DESIGN.md`: 게임의 핵심 기획. 예시 수치·이름과 미정 항목을 최종 결정으로 취급하지 않는다.
 - `docs/DEVELOPMENT_PLAN.md`: 현재 단계, 검증 목표, 초안 수치.
 - `docs/PARTS.md`: 파츠 후보, 자동 연계 적용표, 특수 조합, 구현 순서. 파츠를 추가하거나 바꿀 때 관련 줄을 찾아 읽는다.
+- 좌전방 걷기용 8프레임은 [PNG 시트](public/images/characters/player/cyborg-walk-front-left-8.png)와 [프레임 정보](public/images/characters/player/cyborg-walk-front-left-8.json)를 사용한다.
 
 - 수정 전에 현재 브랜치, 기준 브랜치 `main`, 파일과 Git 변경 사항을 확인하고 사용자 변경 사항을 보존한다.
 - 엔진은 웹(TypeScript + Vite, Canvas 2D)으로 결정했다. 앱 포장 등 구체적인 배포 형태는 사용자와 결정한다.
