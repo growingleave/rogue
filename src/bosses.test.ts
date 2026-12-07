@@ -181,6 +181,39 @@ describe('bosses', () => {
     expect(dashes).toBe(3);
   });
 
+  it('the last clone left refills its health and uses all four abilities', () => {
+    const { game, d, step, boss } = setup('mother');
+    step(1.5);
+    const kill = (f: unknown) => (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(f, 1e9);
+    kill(boss());
+    step(0.1);
+    for (const f of game.foes.filter((f) => f.kind === 'clone' && !f.dead)) kill(f);
+    step(0.1);
+    const four = game.foes.filter((f) => f.kind === 'clone' && !f.dead);
+    const last = four.find((f) => d.bosses.brains.get(f.id)!.role === 3)!;
+    last.hp = 1;
+    for (const f of four) if (f !== last) kill(f);
+    step(0.1);
+    const br = d.bosses.brains.get(last.id)!;
+    expect(br.enraged).toBe(true);
+    expect(last.hp).toBe(last.maxHp);
+    const seen = new Set<string>();
+    const modes = new Set<number>();
+    let dashes = 0;
+    for (let i = 0; i < 20 * 60; i++) {
+      const was = br.state;
+      step(1 / 60);
+      seen.add(br.state);
+      modes.add(br.fz!.mode);
+      if (was === 'dash' && br.state !== 'dash') dashes++;
+      game.hp = game.maxHp;
+    }
+    expect(seen.has('dash')).toBe(true);
+    expect(seen.has('leap')).toBe(true);
+    expect(dashes).toBeGreaterThanOrEqual(3);
+    expect([...modes].sort()).toEqual([0, 1]);
+  });
+
   it('fortress artillery centers are at least one radius apart', () => {
     const { d, step } = setup('fortress');
     let pairs = 0;

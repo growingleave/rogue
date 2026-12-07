@@ -43,7 +43,7 @@ const GAP_MAX = Math.PI / 3;
 const DASH_LEN = 300;
 const HEAVY_LEN = 460;
 const WALL_GAP = 30;
-const HEAVY_WIND = 1.5;
+const HEAVY_WIND = 1.2;
 // 일반 돌진 선딜.
 const DASH_WIND = 0.7;
 // 연속 돌진(전차 2단계부터, 연속 돌진 분열체): 첫 예고, 이어지는 돌진 사이 예고, 횟수.
@@ -53,7 +53,9 @@ const QUICK_REWIND = 0.3;
 const QUICK_COUNT = 3;
 const CRUSHER_QUICK = 4;
 // 도약 내려찍기 예고 원 반지름.
-const LEAP_R = 120;
+const LEAP_R = 90;
+// 폭주한 마지막 분열체: 탄막 둘(산탄·흩뿌림)을 이만큼씩 번갈아 쓴다.
+const FRENZY_SWAP = 3;
 const HEAVY_REACH = 1.35;
 // 3단계 파편탄: 일반·연속 돌진은 적게, 강화 돌진은 많이.
 const DEBRIS_LIGHT = 6;
@@ -121,6 +123,8 @@ interface Brain {
   heavy: boolean;
   // 연속 돌진에서 남은 돌진 수.
   quick: number;
+  // 폭주한 마지막 분열체의 상태: 다음 이동 공격, 탄막 종류(0 산탄·1 흩뿌림)와 시간, 연사.
+  fz: { next: 'dash' | 'leap'; mode: number; t: number; cd: number; burst: number; burstCd: number } | null;
   // 분열체 돌진 길이(예고선)와 도약 목표.
   len: number;
 }
@@ -170,6 +174,7 @@ export class BossFight {
       path: [],
       heavy: false,
       quick: 0,
+      fz: null,
       len: 0,
     });
     if (kind !== 'clone') {
@@ -246,10 +251,17 @@ export class BossFight {
       game.floater(f.x, f.y - f.r - 18, `${phase}단계!`, '#ff9f9f');
       game.blasts.push({ x: f.x, y: f.y, radius: f.r + 30, life: 0.4, color: 'rgb(255, 120, 120)' });
     }
-    // 분열 모체: 마지막 분열체가 하나만 남으면 폭주한다.
+    // 분열 모체: 마지막 분열체가 하나만 남으면 폭주한다. 체력이 다 차고 네 분열체의 능력을 모두 쓴다.
     if (b.gen === 2 && !b.enraged && aliveCount === 1) {
       b.enraged = true;
+      f.hp = f.maxHp;
+      b.fz = { next: b.role === 5 ? 'leap' : 'dash', mode: b.role === 2 ? 1 : 0, t: FRENZY_SWAP, cd: 0.5, burst: 0, burstCd: 0 };
+      b.state = 'walk';
+      b.cd = 0.8;
+      b.count = 0;
+      b.path = [];
       game.floater(f.x, f.y - f.r - 18, '폭주!', '#ff6b6b');
+      game.blasts.push({ x: f.x, y: f.y, radius: f.r + 40, life: 0.5, color: 'rgb(255, 90, 90)' });
     }
     const rage = b.enraged ? 0.6 : 1;
 
@@ -285,9 +297,9 @@ export class BossFight {
         }
         break;
       case 'clone': {
-        const r = this.clone(f, b, dt, game, dmg, toward, dist, rage);
+        const r = b.fz ? this.frenzy(f, b, b.fz, dt, game, dmg, toward) : this.clone(f, b, dt, game, dmg, toward, dist, rage);
         angle = r.angle;
-        speed = r.speed * (b.enraged ? 1.6 : 1);
+        speed = r.speed;
         break;
       }
     }
@@ -589,7 +601,7 @@ export class BossFight {
         return { angle: keep(180, 280), speed: sp * 1.1 };
       case 1:
       case 4:
-        return this.cloneDash(f, b, game, toward, rage);
+        return this.cloneDash(f, b, game, toward, rage, b.role === 4 ? QUICK_COUNT : 1);
       case 5:
         return this.cloneLeap(f, b, game, dmg, rage);
     }
@@ -597,8 +609,8 @@ export class BossFight {
   }
 
   // 돌진형(1): 예고선 → 짧은 돌진. 연속 돌진(4): 더 빠른 돌진을 짧은 예고로 3번 이어서(파쇄 전차 2단계와 같은 흐름).
-  private cloneDash(f: Foe, b: Brain, game: Game, toward: number, rage: number): { angle: number; speed: number } {
-    const strong = b.role === 4;
+  private cloneDash(f: Foe, b: Brain, game: Game, toward: number, rage: number, count: number, wind = 1): { angle: number; speed: number } {
+    const strong = count > 1;
     const speed = (strong ? 640 : 540) * game.speedFactor(f);
     const time = strong ? 0.34 : 0.45;
     if (b.state === 'wind') {
@@ -611,9 +623,9 @@ export class BossFight {
     if (b.state === 'dash') {
       if (b.t <= 0) {
         b.count++;
-        if (strong && b.count < QUICK_COUNT) {
+        if (b.count < count) {
           b.state = 'wind';
-          b.t = QUICK_REWIND;
+          b.t = QUICK_REWIND * wind;
           b.dir = toward;
         } else {
           b.state = 'walk';
@@ -625,7 +637,7 @@ export class BossFight {
     }
     if (b.cd <= 0) {
       b.state = 'wind';
-      b.t = strong ? QUICK_WIND : 0.6;
+      b.t = (strong ? QUICK_WIND : 0.6) * wind;
       b.dir = toward;
       b.len = speed * time;
       return { angle: toward, speed: 0 };
@@ -634,7 +646,7 @@ export class BossFight {
   }
 
   // 도약 내려찍기(5): 플레이어 자리에 넓은 원을 예고하고 뛰어올라 그 자리에 내려찍는다(원형 10발).
-  private cloneLeap(f: Foe, b: Brain, game: Game, dmg: number, rage: number): { angle: number; speed: number } {
+  private cloneLeap(f: Foe, b: Brain, game: Game, dmg: number, rage: number, r = LEAP_R, shots = 10, warn = 0.9): { angle: number; speed: number } {
     const p = game.player;
     if (b.state === 'leap') {
       const q = b.path[0];
@@ -643,7 +655,7 @@ export class BossFight {
           f.x = q.x;
           f.y = q.y;
         }
-        for (let i = 0; i < 10; i++) game.shootAtPlayer(f.x, f.y, (i / 10) * Math.PI * 2 + this.rng() * 0.3, 170, 8 * dmg, 6);
+        for (let i = 0; i < shots; i++) game.shootAtPlayer(f.x, f.y, (i / shots) * Math.PI * 2 + this.rng() * 0.3, 170, 8 * dmg, 6);
         b.state = 'rest';
         b.t = 0.7;
         b.cd = 2 * rage;
@@ -662,10 +674,76 @@ export class BossFight {
       const y = Math.min(Math.max(p.y, f.r), game.worldH - f.r);
       b.path = [{ x, y }];
       b.state = 'leap';
-      b.t = 0.9;
-      this.hazards.push({ kind: 'zone', x, y, r: LEAP_R, warn: 0.9, full: 0.9, dmg: 14 * dmg });
+      b.t = warn;
+      b.len = warn;
+      this.hazards.push({ kind: 'zone', x, y, r, warn, full: warn, dmg: 14 * dmg });
     }
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
+  }
+
+  // 폭주한 마지막 분열체: 연속 돌진 3번과 도약 내려찍기 1번을 번갈아 하면서, 산탄과 흩뿌림(나선)을 번갈아 쏜다.
+  // 원래 자기 능력만 폭주로 강해진다(나선 3줄·산탄 5발 3연사·돌진 4번·넓고 빠른 도약).
+  private frenzy(
+    f: Foe,
+    b: Brain,
+    z: NonNullable<Brain['fz']>,
+    dt: number,
+    game: Game,
+    dmg: number,
+    toward: number,
+  ): { angle: number; speed: number } {
+    const own = b.role;
+    b.cd -= dt;
+    b.t -= dt;
+    // 이동 공격
+    let move: { angle: number; speed: number };
+    const inLeap = b.state === 'leap' || b.state === 'rest';
+    const inDash = b.state === 'wind' || b.state === 'dash';
+    const was = b.state;
+    if (inDash || (!inLeap && z.next === 'dash')) {
+      move = this.cloneDash(f, b, game, toward, own === 4 ? 0.6 : 1, own === 4 ? QUICK_COUNT + 1 : QUICK_COUNT, own === 4 ? 0.8 : 1);
+      if (was === 'dash' && b.state === 'walk') {
+        z.next = 'leap';
+        b.cd = Math.min(b.cd, 0.8);
+      }
+    } else {
+      const strong = own === 5;
+      move = this.cloneLeap(f, b, game, dmg, strong ? 0.6 : 1, strong ? LEAP_R * 1.3 : LEAP_R, strong ? 14 : 10, strong ? 0.75 : 0.9);
+      if (was === 'leap' && b.state === 'rest') z.next = 'dash';
+    }
+    // 탄막: 산탄과 흩뿌림을 번갈아
+    z.t -= dt;
+    if (z.t <= 0) {
+      z.mode ^= 1;
+      z.t = FRENZY_SWAP;
+      z.cd = 0.3;
+      z.burst = 0;
+    }
+    z.cd -= dt;
+    if (z.mode === 0) {
+      const strong = own === 3;
+      if (z.cd <= 0 && z.burst === 0) {
+        z.burst = strong ? 3 : 2;
+        z.burstCd = 0;
+        z.cd = strong ? 1.2 : 2;
+      }
+      if (z.burst > 0) {
+        z.burstCd -= dt;
+        if (z.burstCd <= 0) {
+          const k = strong ? 2 : 1;
+          for (let i = -k; i <= k; i++) game.shootAtPlayer(f.x, f.y, toward + i * 0.18, 200, 8 * dmg, 5);
+          z.burst--;
+          z.burstCd = 0.18;
+        }
+      }
+    } else if (z.cd <= 0) {
+      const strong = own === 2;
+      const arms = strong ? 3 : 2;
+      for (let i = 0; i < arms; i++) game.shootAtPlayer(f.x, f.y, b.spin + (i / arms) * Math.PI * 2, 150, 8 * dmg, 6);
+      b.spin += 0.45;
+      z.cd = strong ? 0.16 : 0.24;
+    }
+    return move;
   }
 
   // ---------- 바닥 위험 ----------
@@ -853,7 +931,7 @@ export class BossFight {
       g.beginPath();
       g.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       g.fill();
-      const up = Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - b.t / 0.9)));
+      const up = Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - b.t / (b.len || 0.9))));
       y -= up * 40;
       r *= 1 + up * 0.25;
     }
