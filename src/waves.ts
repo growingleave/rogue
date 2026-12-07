@@ -184,7 +184,7 @@ export class WaveDirector implements Director {
     this.elapsed += dt;
     while (this.plan.length > 0 && this.plan[0].t <= this.elapsed) {
       const s = this.plan.shift()!;
-      const [x, y] = this.spawnPoint(game);
+      const [x, y] = isBossKind(s.kind) ? this.bossPoint(game) : this.spawnPoint(game);
       this.markers.push({ kind: s.kind, x, y, t: MARKER_TIME });
     }
     this.markers = this.markers.filter((m) => {
@@ -244,6 +244,17 @@ export class WaveDirector implements Director {
     this.test = kind;
     this.start(wave, game);
     this.plan = [{ kind, t: 0.3 }];
+  }
+
+  // 보스는 화면 가운데 근처, 플레이어에게서 맵 가운데 쪽으로 조금 떨어진 자리에 나온다(화면 밖에서 공격하지 않게).
+  private bossPoint(game: Game): [number, number] {
+    const p = game.player;
+    const cx = game.worldW / 2;
+    const cy = game.worldH / 2;
+    const a = Math.hypot(cx - p.x, cy - p.y) > 1 ? Math.atan2(cy - p.y, cx - p.x) : -Math.PI / 2;
+    const d = Math.min(220, Math.max(140, Math.min(game.w, game.h) * 0.35));
+    const m = 48;
+    return [Math.min(Math.max(p.x + Math.cos(a) * d, m), game.worldW - m), Math.min(Math.max(p.y + Math.sin(a) * d, m), game.worldH - m)];
   }
 
   // 화면 바로 바깥(맵 안)에서 등장한다. 맵 가장자리에 막혀 플레이어와 너무 가까우면 다른 방향을 고른다.

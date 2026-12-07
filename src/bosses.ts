@@ -33,11 +33,11 @@ export const isBossKind = (k: string): k is BossKind => k in BOSSES;
 
 const PHASES = [0.66, 0.33];
 
-// 거대 코어: 원형 탄막 발 수와 빈틈이 움직일 수 있는 범위(플레이어 방향·이전 빈틈 기준 ±60도).
+// 거대 코어: 원형 탄막 발 수, 빈틈 크기, 빈틈이 옮겨 가는 각도(플레이어 방향·이전 빈틈 기준 최소 ±30도, 최대 ±60도).
 const RING_SHOTS = 44;
-// 빈틈 크기: ±30도.
-const GAP_HALF = Math.PI / 6;
-const GAP_SPREAD = Math.PI / 3;
+const GAP_HALF = 0.42;
+const GAP_MIN = Math.PI / 6;
+const GAP_MAX = Math.PI / 3;
 
 // 파쇄 전차: 돌진 거리, 벽 앞에서 멈추는 여유, 강화 돌진 선딜과 판정 배율, 5연속 돌진 예고 시간.
 const DASH_LEN = 300;
@@ -305,7 +305,7 @@ export class BossFight {
   }
 
   // 거대 코어: 1단계 나선, 2단계 빈틈 원형 탄막 + 졸개, 3단계 둘을 번갈아 빠르게.
-  // 빈틈은 첫 번째는 플레이어 방향 ±60도, 이어지는 것은 이전 빈틈 ±60도 안에서 나온다.
+  // 빈틈은 첫 번째는 플레이어 방향에서, 이어지는 것은 이전 빈틈에서 30~60도 옮겨 간 자리에 나온다(좌우 무작위).
   private core(f: Foe, b: Brain, dt: number, game: Game, summon: Summon, dmg: number, toward: number): void {
     b.t -= dt;
     b.cd2 -= dt;
@@ -317,7 +317,7 @@ export class BossFight {
       b.cd2 = 8;
     }
     const fast = b.phase >= 3;
-    const spread = () => (this.rng() * 2 - 1) * GAP_SPREAD;
+    const spread = () => (this.rng() < 0.5 ? -1 : 1) * (GAP_MIN + this.rng() * (GAP_MAX - GAP_MIN));
     if (b.state === 'walk') {
       b.state = b.phase === 2 ? 'ringwarn' : 'spiral';
       if (b.state === 'ringwarn') {

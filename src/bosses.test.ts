@@ -54,6 +54,15 @@ describe('bosses', () => {
     });
   }
 
+  it('spawns the boss on screen near the middle, away from the player', () => {
+    const { game, step, boss } = setup('fortress');
+    step(1.5);
+    const b = boss();
+    const d = Math.hypot(b.x - game.player.x, b.y - game.player.y);
+    expect(d).toBeGreaterThanOrEqual(139);
+    expect(d).toBeLessThanOrEqual(221);
+  });
+
   it('moves to the next phase below 66% and 33% health', () => {
     const { game, d, step, boss } = setup('core');
     step(1.5);
@@ -67,7 +76,7 @@ describe('bosses', () => {
     expect(game.foes.length).toBeGreaterThan(0);
   });
 
-  it('core opens each ring gap within 60 degrees of the player, then of the previous gap', () => {
+  it('core moves each ring gap 30 to 60 degrees from the player direction, then from the previous gap', () => {
     const { game, d, step, boss } = setup('core');
     step(1.5);
     const b = boss();
@@ -83,10 +92,12 @@ describe('bosses', () => {
       step(1 / 60);
       if (br.state === 'ringwarn' && was !== 'ringwarn') {
         expect(diff(br.gap, toward)).toBeLessThanOrEqual(Math.PI / 3 + 0.05);
+        expect(diff(br.gap, toward)).toBeGreaterThanOrEqual(Math.PI / 6 - 0.05);
         prev = br.gap;
         checked++;
       } else if (br.state === 'ringwarn' && prev !== null && br.gap !== prev) {
         expect(diff(br.gap, prev)).toBeLessThanOrEqual(Math.PI / 3 + 1e-6);
+        expect(diff(br.gap, prev)).toBeGreaterThanOrEqual(Math.PI / 6 - 1e-6);
         prev = br.gap;
         checked++;
       }
