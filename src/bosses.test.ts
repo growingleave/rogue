@@ -67,45 +67,135 @@ describe('bosses', () => {
     expect(game.foes.length).toBeGreaterThan(0);
   });
 
-  it('crusher leaves a shockwave when it hits a wall', () => {
-    const { d, step } = setup('crusher');
-    let rings = 0;
-    for (let i = 0; i < 12 * 60 && rings === 0; i++) {
+  it('core opens each ring gap within 60 degrees of the player, then of the previous gap', () => {
+    const { game, d, step, boss } = setup('core');
+    step(1.5);
+    const b = boss();
+    b.hp = b.maxHp * 0.6;
+    const br = d.bosses.brains.get(b.id)!;
+    const diff = (a: number, c: number) => Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c)));
+    let prev: number | null = null;
+    let checked = 0;
+    for (let i = 0; i < 12 * 60; i++) {
+      const was = br.state;
+      const p = game.player;
+      const toward = Math.atan2(p.y - b.y, p.x - b.x);
       step(1 / 60);
-      rings = d.bosses.hazards.filter((h) => h.kind === 'ring').length;
+      if (br.state === 'ringwarn' && was !== 'ringwarn') {
+        expect(diff(br.gap, toward)).toBeLessThanOrEqual(Math.PI / 3 + 0.05);
+        prev = br.gap;
+        checked++;
+      } else if (br.state === 'ringwarn' && prev !== null && br.gap !== prev) {
+        expect(diff(br.gap, prev)).toBeLessThanOrEqual(Math.PI / 3 + 1e-6);
+        prev = br.gap;
+        checked++;
+      }
     }
-    expect(rings).toBeGreaterThan(0);
+    expect(checked).toBeGreaterThan(3);
   });
 
-  it('fortress marks artillery circles before they explode, and fires a beam in phase 2', () => {
+  it('crusher stops before the wall, and only its charged dash leaves a shockwave', () => {
+    const { game, d, step, boss } = setup('crusher');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    let dashes = 0;
+    let ringsBeforeHeavy = 0;
+    let heavyRing = false;
+    for (let i = 0; i < 20 * 60 && !heavyRing; i++) {
+      const was = br.state;
+      step(1 / 60);
+      if (was === 'dash' && br.state !== 'dash') {
+        dashes++;
+        expect(Math.min(b.x, b.y, game.worldW - b.x, game.worldH - b.y)).toBeGreaterThanOrEqual(b.r + 29);
+      }
+      const rings = d.bosses.hazards.filter((h) => h.kind === 'ring').length;
+      if (rings && !br.heavy) ringsBeforeHeavy++;
+      if (rings && br.heavy) heavyRing = true;
+    }
+    expect(dashes).toBe(3);
+    expect(ringsBeforeHeavy).toBe(0);
+    expect(heavyRing).toBe(true);
+  });
+
+  it('crusher phase 2 warns four dash legs at once, runs them back to back, then charges at the player', () => {
+    const { d, step, boss } = setup('crusher');
+    step(1.5);
+    const b = boss();
+    b.hp = b.maxHp * 0.5;
+    const br = d.bosses.brains.get(b.id)!;
+    let i = 0;
+    for (; i < 10 * 60 && br.state !== 'chainwarn'; i++) step(1 / 60);
+    expect(br.path).toHaveLength(4);
+    for (; i < 20 * 60 && br.state !== 'dash'; i++) step(1 / 60);
+    const states = new Set<string>();
+    for (; i < 20 * 60 && br.chain; i++) {
+      step(1 / 60);
+      states.add(br.state);
+    }
+    // 4구간 사이에 예고·멈춤이 없다.
+    expect([...states].filter((s) => s !== 'dash' && s !== 'charge')).toEqual([]);
+    expect(br.state).toBe('charge');
+    for (; i < 20 * 60 && br.state === 'charge'; i++) step(1 / 60);
+    expect(br.heavy).toBe(true);
+  });
+
+  it('fortress fires 5 artillery circles, two beams from phase 2, and an endless reversing beam in phase 3', () => {
     const { d, step, boss } = setup('fortress');
     step(3);
-    expect(d.bosses.hazards.some((h) => h.kind === 'zone')).toBe(true);
+    expect(d.bosses.hazards.filter((h) => h.kind === 'zone').length).toBeGreaterThanOrEqual(5);
     boss().hp = boss().maxHp * 0.5;
     step(3);
-    expect(d.bosses.hazards.some((h) => h.kind === 'beam')).toBe(true);
+    const beams = () => d.bosses.hazards.filter((h) => h.kind === 'beam');
+    expect(beams()).toHaveLength(2);
+    boss().hp = boss().maxHp * 0.2;
+    step(6);
+    const b = beams()[0] as Extract<(typeof d.bosses.hazards)[number], { kind: 'beam' }>;
+    expect(b.turn).toBeTruthy();
+    const spin = b.spin;
+    let paused = false;
+    for (let i = 0; i < 8 * 60 && b.spin === spin; i++) {
+      step(1 / 60);
+      if (b.turn!.paused) {
+        paused = true;
+        const a = b.angle;
+        step(1 / 60);
+        if (b.turn!.paused) expect(b.angle).toBe(a);
+      }
+    }
+    expect(paused).toBe(true);
+    expect(b.spin).toBe(-spin);
+    expect(beams()).toContain(b);
   });
 
-  it('mother splits into two clones at each phase and the fight ends only when all are down', () => {
+  it('mother splits into two on death, each splits again into four different bosses, and the fight ends when all are down', () => {
     const { game, d, step, boss } = setup('mother');
     let cleared = 0;
     d.onClear = () => cleared++;
     step(1.5);
     const m = boss();
-    m.hp = m.maxHp * 0.6;
+    const scale = m.maxHp / BOSSES.mother.hp;
+    expect(BOSSES.mother.hp).toBe(400);
+    // 체력이 줄어도 단계로는 분열하지 않는다.
+    m.hp = m.maxHp * 0.2;
     step(0.1);
     const clones = () => game.foes.filter((f) => f.kind === 'clone' && !f.dead);
+    expect(clones()).toHaveLength(0);
+    const kill = (f: unknown) => (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(f, 1e9);
+    kill(m);
+    step(0.1);
     expect(clones()).toHaveLength(2);
-    m.hp = m.maxHp * 0.3;
-    step(0.1);
-    expect(clones()).toHaveLength(4);
-    // 모체를 먼저 잡아도 분신이 남으면 끝나지 않는다.
-    m.hp = 0.001;
-    game.foes.forEach((f) => f === m && (f.hp = 0.001));
-    (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(m, 1);
-    step(0.1);
+    expect(clones()[0].maxHp).toBeCloseTo(400 * scale);
     expect(cleared).toBe(0);
-    for (const c of clones()) (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(c, 1e9);
+    for (const c of clones()) kill(c);
+    step(0.1);
+    const last = clones();
+    expect(last).toHaveLength(4);
+    expect(last[0].maxHp).toBeCloseTo(300 * scale);
+    expect(last.map((f) => d.bosses.brains.get(f.id)!.role).sort()).toEqual([2, 3, 4, 5]);
+    step(6);
+    expect(cleared).toBe(0);
+    for (const c of clones()) kill(c);
     step(0.1);
     expect(cleared).toBe(1);
   });
@@ -113,6 +203,6 @@ describe('bosses', () => {
   it('measures distance to a beam segment', () => {
     expect(beamDist(0, 0, 0, 100, 50, 10)).toBeCloseTo(10);
     expect(beamDist(0, 0, 0, 100, 150, 0)).toBeCloseTo(50);
-    expect(BOSSES.clone.hp).toBe(0);
+    expect(BOSSES.clone.hp).toBe(400);
   });
 });

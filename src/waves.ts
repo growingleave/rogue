@@ -377,7 +377,7 @@ export class WaveDirector implements Director {
 
   onKill(f: Foe, game: Game): void {
     if (this.bosses.isBoss(f)) {
-      this.bosses.onKill(f);
+      this.bosses.onKill(f, game);
       if (!this.active) return;
       this.kills++;
       const gold = BOSSES[f.kind as BossKind].gold;
