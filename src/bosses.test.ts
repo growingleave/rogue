@@ -54,13 +54,18 @@ describe('bosses', () => {
     });
   }
 
-  it('spawns the boss on screen near the middle, away from the player', () => {
-    const { game, step, boss } = setup('fortress');
+  it('spawns the boss in the middle of the map, stepping aside only if the player stands there', () => {
+    const { game, d, step, boss } = setup('core');
     step(1.5);
-    const b = boss();
-    const d = Math.hypot(b.x - game.player.x, b.y - game.player.y);
-    expect(d).toBeGreaterThanOrEqual(139);
-    expect(d).toBeLessThanOrEqual(221);
+    let b = boss();
+    expect(Math.hypot(b.x - game.worldW / 2, b.y - game.worldH / 2)).toBeLessThanOrEqual(115);
+    expect(Math.hypot(b.x - game.player.x, b.y - game.player.y)).toBeGreaterThanOrEqual(109);
+    game.player.x = 100;
+    game.player.y = 100;
+    d.startBossTest('fortress', 15, game);
+    step(1.5);
+    b = game.foes.find((f) => f.kind === 'fortress' && !f.dead)!;
+    expect(Math.hypot(b.x - game.worldW / 2, b.y - game.worldH / 2)).toBeLessThan(25);
   });
 
   it('moves to the next phase below 66% and 33% health', () => {
