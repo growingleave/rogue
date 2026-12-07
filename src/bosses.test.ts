@@ -212,6 +212,21 @@ describe('bosses', () => {
     expect(seen.has('leap')).toBe(true);
     expect(dashes).toBeGreaterThanOrEqual(3);
     expect([...modes].sort()).toEqual([0, 1]);
+    // 돌진과 내려찍기 사이에 쉬는 시간이 없다: 다음 예고가 바로 시작되고, 그동안에도 탄을 쏜다.
+    let gap = 0;
+    let longest = 0;
+    let shotsWhileMoving = 0;
+    for (let i = 0; i < 15 * 60; i++) {
+      const before = game.enemyBullets.length;
+      step(1 / 60);
+      if (br.state === 'walk' || br.state === 'rest') gap++;
+      else gap = 0;
+      longest = Math.max(longest, gap);
+      if ((br.state === 'dash' || br.state === 'leap' || br.state === 'wind') && game.enemyBullets.length > before) shotsWhileMoving++;
+      game.hp = game.maxHp;
+    }
+    expect(longest).toBeLessThanOrEqual(2);
+    expect(shotsWhileMoving).toBeGreaterThan(5);
   });
 
   it('fortress artillery centers are at least one radius apart', () => {

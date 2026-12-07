@@ -681,7 +681,7 @@ export class BossFight {
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
   }
 
-  // 폭주한 마지막 분열체: 연속 돌진 3번과 도약 내려찍기 1번을 번갈아 하면서, 산탄과 흩뿌림(나선)을 번갈아 쏜다.
+  // 폭주한 마지막 분열체: 연속 돌진 3번과 도약 내려찍기 1번을 쉬지 않고 번갈아 하면서, 산탄과 흩뿌림(나선)을 계속 번갈아 쏜다.
   // 원래 자기 능력만 폭주로 강해진다(나선 3줄·산탄 5발 3연사·돌진 4번·넓고 빠른 도약).
   private frenzy(
     f: Foe,
@@ -703,13 +703,19 @@ export class BossFight {
     if (inDash || (!inLeap && z.next === 'dash')) {
       move = this.cloneDash(f, b, game, toward, own === 4 ? 0.6 : 1, own === 4 ? QUICK_COUNT + 1 : QUICK_COUNT, own === 4 ? 0.8 : 1);
       if (was === 'dash' && b.state === 'walk') {
+        // 돌진이 끝나면 바로 도약 예고.
         z.next = 'leap';
-        b.cd = Math.min(b.cd, 0.8);
+        b.cd = 0;
       }
     } else {
       const strong = own === 5;
       move = this.cloneLeap(f, b, game, dmg, strong ? 0.6 : 1, strong ? LEAP_R * 1.3 : LEAP_R, strong ? 14 : 10, strong ? 0.75 : 0.9);
-      if (was === 'leap' && b.state === 'rest') z.next = 'dash';
+      if (was === 'leap' && b.state === 'rest') {
+        // 내려찍으면 쉬지 않고 바로 돌진 예고.
+        z.next = 'dash';
+        b.state = 'walk';
+        b.cd = 0;
+      }
     }
     // 탄막: 산탄과 흩뿌림을 번갈아
     z.t -= dt;
