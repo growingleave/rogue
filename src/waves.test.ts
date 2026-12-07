@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { Game } from './game';
-import { ENEMIES, WaveDirector, hpScale, isBossWave, planWave, waveBudget, waveDuration } from './waves';
+import { bossOfWave, isBossKind } from './bosses';
+import { ENEMIES, WaveDirector, type EnemyKind, hpScale, isBossWave, planWave, waveBudget, waveDuration } from './waves';
 
 let seed = 3;
 const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -10,12 +11,12 @@ describe('planWave', () => {
   it('spends the wave budget on enemies that are unlocked by then', () => {
     for (let n = 1; n <= 9; n++) {
       const plan = planWave(n, rng);
-      const cost = plan.reduce((s, x) => s + ENEMIES[x.kind].cost, 0);
+      const cost = plan.reduce((s, x) => s + (isBossKind(x.kind) ? 0 : ENEMIES[x.kind as EnemyKind].cost), 0);
       // 보스 웨이브는 예산의 절반만 다른 적에 쓴다.
       const budget = isBossWave(n) ? Math.round(waveBudget(n) * 0.5) : waveBudget(n);
       expect(cost, `wave ${n}`).toBeLessThanOrEqual(budget);
       expect(cost, `wave ${n}`).toBeGreaterThan(budget - 5);
-      for (const s of plan) if (s.kind !== 'boss') expect(ENEMIES[s.kind].from, s.kind).toBeLessThanOrEqual(n);
+      for (const s of plan) if (!isBossKind(s.kind)) expect(ENEMIES[s.kind as EnemyKind].from, s.kind).toBeLessThanOrEqual(n);
     }
   });
 
@@ -31,8 +32,10 @@ describe('planWave', () => {
 
   it('opens boss waves with the boss', () => {
     expect(isBossWave(5)).toBe(true);
-    expect(planWave(5, rng)[0].kind).toBe('boss');
-    expect(planWave(6, rng).some((s) => s.kind === 'boss')).toBe(false);
+    expect(planWave(5, rng)[0].kind).toBe(bossOfWave(5));
+    expect(planWave(6, rng).some((s) => isBossKind(s.kind))).toBe(false);
+    // 보스 웨이브마다 다른 보스가 나온다.
+    expect(new Set([5, 10, 15, 20].map((n) => planWave(n, rng)[0].kind)).size).toBe(4);
   });
 
   it('makes enemies tougher every wave', () => {

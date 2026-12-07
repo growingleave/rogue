@@ -5,6 +5,7 @@ import { Game } from './game';
 import { Input } from './input';
 import { Run } from './shop';
 import { renderShop } from './shopui';
+import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
 import { mountUI, type UIRoots } from './ui';
 import { LAST_WAVE, WaveDirector } from './waves';
@@ -43,10 +44,48 @@ function enter(mode: 'test' | 'game'): void {
 function startTest(): void {
   enter('test');
   const board = new Board(BOARD_SIZE, BOARD_SIZE);
-  game = new Game(canvas, input, board, new DummyField());
-  mountUI(roots, board, game);
+  const g = new Game(canvas, input, board, new DummyField());
+  game = g;
+  mountUI(roots, board, g);
   running = () => true;
   watchSize();
+
+  // 보스 시험: 고른 보스와 바로 싸운다. 체력이 0이 되면 다시 채워 계속 싸우고, 잡으면 허수아비로 돌아간다.
+  const pick = $('boss-test') as HTMLSelectElement;
+  pick.replaceChildren(new Option('보스 시험', ''));
+  for (const [wave, kind] of Object.entries(BOSS_OF_WAVE)) pick.append(new Option(`${BOSSES[kind].name} (웨이브 ${wave})`, kind));
+  pick.append(new Option('허수아비로 돌아가기', 'dummy'));
+  let downs = 0;
+  const backToDummies = () => {
+    g.setDirector(new DummyField());
+    g.hp = g.maxHp;
+    pick.value = '';
+  };
+  pick.addEventListener('change', () => {
+    const v = pick.value;
+    if (!v) return;
+    if (v === 'dummy') return backToDummies();
+    const kind = v as BossKind;
+    const wave = Number(Object.keys(BOSS_OF_WAVE).find((w) => BOSS_OF_WAVE[+w] === kind));
+    const d = new WaveDirector();
+    downs = 0;
+    d.onClear = () => {
+      const time = d.elapsed;
+      backToDummies();
+      const msg = `${BOSSES[kind].name} 처치! ${time.toFixed(1)}초 · 쓰러짐 ${downs}번`;
+      g.floater(g.player.x, g.player.y - 50, msg, '#ffd76a');
+      $('note').textContent = `보스 시험 결과: ${msg}`;
+    };
+    g.setDirector(d);
+    d.startBossTest(kind, wave, g);
+    $('note').textContent = `보스 시험: ${BOSSES[kind].name}(웨이브 ${wave} 기준 체력·피해). 체력이 0이 되면 다시 채워 계속 싸운다. 판은 싸우는 중에도 바꿀 수 있다.`;
+    pick.blur();
+  });
+  g.onDeath = () => {
+    downs++;
+    g.hp = g.maxHp;
+    g.floater(g.player.x, g.player.y - 40, `쓰러짐 ${downs}번 (시험이라 계속)`, '#ff6b6b');
+  };
 }
 
 function startGame(): void {

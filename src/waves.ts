@@ -1,4 +1,5 @@
 // 웨이브 방어 모드. 모든 수치는 임시값이며, 적 체력 곡선은 scripts/values.ts의 피해 측정으로 맞춘다.
+import { BOSSES, BossFight, bossOfWave, isBossKind, type BossKind } from './bosses';
 import { PLAYER_RADIUS, type Director, type Foe, type Game } from './game';
 
 export type EnemyKind =
@@ -10,8 +11,7 @@ export type EnemyKind =
   | 'charger'
   | 'brute'
   | 'splitter'
-  | 'mini'
-  | 'boss';
+  | 'mini';
 
 export interface EnemyDef {
   name: string;
@@ -42,7 +42,6 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   brute: { name: '중장병', hp: 55, speed: 42, r: 22, contact: 18, gold: 2, color: '#c46a3a', cost: 5, from: 8, weight: 1, desc: '느리지만 단단하고 아프다.' },
   splitter: { name: '분열체', hp: 22, speed: 58, r: 17, contact: 10, gold: 0.8, color: '#7bd35a', cost: 4, from: 9, weight: 1, desc: '죽으면 빠른 조각 셋으로 갈라진다.' },
   mini: { name: '조각', hp: 5, speed: 120, r: 8, contact: 5, gold: 0, color: '#7bd35a', cost: 0, from: 99, desc: '분열체에서 나온다.' },
-  boss: { name: '거대 코어', hp: 500, speed: 38, r: 34, contact: 25, gold: 40, color: '#ff3b3b', cost: 0, from: 99, desc: '사방으로 탄을 뿌리고 졸개를 부른다.' },
 };
 
 // 맵 크기(화면보다 크다). 카메라가 플레이어를 따라간다.
@@ -61,7 +60,7 @@ export const waveDuration = (n: number) => Math.min(20 + 2 * n, 45);
 export const clearBonus = (n: number) => 3 + n;
 
 export interface Spawn {
-  kind: EnemyKind;
+  kind: EnemyKind | BossKind;
   t: number;
 }
 
@@ -72,7 +71,7 @@ export function planWave(n: number, rng: () => number = Math.random): Spawn[] {
   const boss = isBossWave(n);
   let budget = boss ? Math.round(waveBudget(n) * 0.5) : waveBudget(n);
   const span = (boss ? 40 : waveDuration(n)) * 0.75;
-  const out: Spawn[] = boss ? [{ kind: 'boss', t: 1 }] : [];
+  const out: Spawn[] = boss ? [{ kind: bossOfWave(n), t: 1 }] : [];
   while (budget > 0) {
     const fits = kinds.filter((k) => ENEMIES[k].cost <= budget);
     if (fits.length === 0) break;
@@ -102,7 +101,7 @@ interface EnemyState {
 }
 
 interface Marker {
-  kind: EnemyKind;
+  kind: EnemyKind | BossKind;
   x: number;
   y: number;
   t: number;
@@ -131,10 +130,15 @@ export class WaveDirector implements Director {
   private plan: Spawn[] = [];
   private markers: Marker[] = [];
   private states = new Map<number, EnemyState>();
-  private boss: Foe | null = null;
+  // 보스와 보스가 만드는 바닥 위험(src/bosses.ts).
+  readonly bosses: BossFight;
+  // 보스 시험(테스트 모드): 이 보스만 나오고, 잡으면 onClear만 부른다(상점 없음).
+  test: BossKind | null = null;
   private decor: Decor[] = [];
 
-  constructor(private rng: () => number = Math.random) {}
+  constructor(private rng: () => number = Math.random) {
+    this.bosses = new BossFight(rng, () => damageScale(this.wave));
+  }
 
   resize(game: Game): void {
     game.setWorld(WORLD_W, WORLD_H);
@@ -147,7 +151,7 @@ export class WaveDirector implements Director {
     this.plan = planWave(n, this.rng);
     this.markers = [];
     this.states.clear();
-    this.boss = null;
+    this.bosses.reset();
     this.stand = null;
     game.clearField();
     game.calm = false;
@@ -159,6 +163,7 @@ export class WaveDirector implements Director {
   openBreak(game: Game): void {
     this.active = false;
     game.clearField();
+    this.bosses.reset();
     game.calm = true;
     const { x, y } = game.player;
     // 오른쪽 위 미니맵과 겹치지 않게 왼쪽에 둔다. 맵 끝이면 오른쪽.
@@ -185,7 +190,7 @@ export class WaveDirector implements Director {
     this.markers = this.markers.filter((m) => {
       m.t -= dt;
       if (m.t > 0) return true;
-      const group = ENEMIES[m.kind].group ?? 1;
+      const group = isBossKind(m.kind) ? 1 : ENEMIES[m.kind].group ?? 1;
       for (let i = 0; i < group; i++) {
         const a = (i / group) * Math.PI * 2;
         const off = group > 1 ? 18 : 0;
@@ -193,7 +198,8 @@ export class WaveDirector implements Director {
       }
       return false;
     });
-    for (const f of game.foes) if (!f.dead) this.think(f, dt, game);
+    for (const f of game.foes) if (!f.dead && !this.bosses.isBoss(f)) this.think(f, dt, game);
+    this.bosses.update(dt, game, (kind, x, y) => this.spawn(kind as EnemyKind, x, y, game));
     this.separate(game);
     if (!isBossWave(this.wave) && this.elapsed >= waveDuration(this.wave)) this.finish(game);
   }
@@ -208,17 +214,36 @@ export class WaveDirector implements Director {
 
   private finish(game: Game): void {
     if (!this.active) return;
+    if (this.test) {
+      this.active = false;
+      game.clearField();
+      this.bosses.reset();
+      this.onClear(this.wave);
+      return;
+    }
     this.openBreak(game);
     this.onGold(clearBonus(this.wave));
     this.onClear(this.wave);
   }
 
-  spawn(kind: EnemyKind, x: number, y: number, game: Game): Foe {
+  spawn(kind: EnemyKind | BossKind, x: number, y: number, game: Game): Foe {
+    if (isBossKind(kind)) {
+      const b = BOSSES[kind];
+      const foe = game.addFoe(kind, x, y, b.r, b.hp * hpScale(this.wave));
+      this.bosses.register(foe, kind);
+      return foe;
+    }
     const def = ENEMIES[kind];
     const foe = game.addFoe(kind, x, y, def.r, def.hp * hpScale(this.wave));
     this.states.set(foe.id, { kind, state: 'walk', t: 0, cd: 1 + this.rng() * 1.5, cd2: 4, dir: 0 });
-    if (kind === 'boss') this.boss = foe;
     return foe;
+  }
+
+  // 보스 시험: 웨이브 배율은 그 보스가 나오는 웨이브 기준, 다른 적은 나오지 않는다.
+  startBossTest(kind: BossKind, wave: number, game: Game): void {
+    this.test = kind;
+    this.start(wave, game);
+    this.plan = [{ kind, t: 0.3 }];
   }
 
   // 화면 바로 바깥(맵 안)에서 등장한다. 맵 가장자리에 막혀 플레이어와 너무 가까우면 다른 방향을 고른다.
@@ -318,23 +343,6 @@ export class WaveDirector implements Director {
         }
         break;
       }
-      case 'boss': {
-        st.cd -= dt;
-        st.cd2 -= dt;
-        if (st.cd <= 0) {
-          const n = 14;
-          for (let i = 0; i < n; i++) game.shootAtPlayer(f.x, f.y, toward + (i / n) * Math.PI * 2, 150, 10 * dmg, 6);
-          st.cd = f.hp < f.maxHp / 2 ? 2 : 3;
-        }
-        if (st.cd2 <= 0) {
-          for (let i = 0; i < 3; i++) {
-            const a = (i / 3) * Math.PI * 2;
-            this.spawn('grunt', f.x + Math.cos(a) * 50, f.y + Math.sin(a) * 50, game);
-          }
-          st.cd2 = 7;
-        }
-        break;
-      }
     }
 
     f.x += Math.cos(angle) * speed * dt;
@@ -357,7 +365,7 @@ export class WaveDirector implements Director {
         const overlap = a.r + b.r - d;
         if (overlap <= 0) continue;
         const push = overlap / 2;
-        const ka = a.kind === 'boss' ? 0 : b.kind === 'boss' ? 2 : 1;
+        const ka = isBossKind(a.kind) ? 0 : isBossKind(b.kind) ? 2 : 1;
         const kb = 2 - ka;
         a.x -= (dx / d) * push * ka;
         a.y -= (dy / d) * push * ka;
@@ -368,6 +376,19 @@ export class WaveDirector implements Director {
   }
 
   onKill(f: Foe, game: Game): void {
+    if (this.bosses.isBoss(f)) {
+      this.bosses.onKill(f);
+      if (!this.active) return;
+      this.kills++;
+      const gold = BOSSES[f.kind as BossKind].gold;
+      if (!this.test) {
+        this.onGold(gold);
+        game.floater(f.x, f.y - f.r - 4, `+${gold}`, '#ffd76a');
+      }
+      // 분신까지 모두 쓰러지면 보스 웨이브 통과.
+      if (!this.bosses.anyAlive(game)) this.finish(game);
+      return;
+    }
     const st = this.states.get(f.id);
     this.states.delete(f.id);
     if (!st || !this.active) return;
@@ -384,12 +405,12 @@ export class WaveDirector implements Director {
         this.spawn('mini', f.x + Math.cos(a) * 14, f.y + Math.sin(a) * 14, game);
       }
     }
-    if (st.kind === 'boss') this.finish(game);
   }
 
   drawBack(g: CanvasRenderingContext2D, game: Game): void {
     drawDecor(g, this.decor, game);
     if (this.stand) drawStand(g, this.stand.x, this.stand.y, game.time);
+    this.bosses.drawBack(g, game);
     g.lineWidth = 3;
     for (const m of this.markers) {
       g.strokeStyle = `rgba(255, 90, 90, ${0.4 + 0.6 * Math.abs(Math.sin(m.t * 12))})`;
@@ -422,6 +443,7 @@ export class WaveDirector implements Director {
   }
 
   drawFoe(g: CanvasRenderingContext2D, f: Foe, game: Game): void {
+    if (this.bosses.isBoss(f)) return this.bosses.drawFoe(g, f, game);
     const st = this.states.get(f.id);
     const def = ENEMIES[(st?.kind ?? f.kind) as EnemyKind] ?? ENEMIES.grunt;
     let color = def.color;
@@ -431,8 +453,7 @@ export class WaveDirector implements Director {
     g.beginPath();
     switch (st?.kind) {
       case 'shooter':
-      case 'boss':
-        polygon(g, f.x, f.y, f.r, st.kind === 'boss' ? 8 : 4, game.time * (st.kind === 'boss' ? 0.5 : 0));
+        polygon(g, f.x, f.y, f.r, 4, 0);
         break;
       case 'charger':
         polygon(g, f.x, f.y, f.r, 3, st.state === 'walk' ? Math.atan2(game.player.y - f.y, game.player.x - f.x) : st.dir);
@@ -451,7 +472,7 @@ export class WaveDirector implements Director {
       g.arc(f.x, f.y, f.r + 3, 0, Math.PI * 2);
       g.stroke();
     }
-    if (f.hp < f.maxHp && st?.kind !== 'boss') {
+    if (f.hp < f.maxHp) {
       const w = f.r * 2;
       g.fillStyle = 'rgba(0, 0, 0, 0.5)';
       g.fillRect(f.x - f.r, f.y - f.r - 7, w, 3);
@@ -464,8 +485,9 @@ export class WaveDirector implements Director {
     g.textAlign = 'left';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#e8f4ff';
-    const boss = this.boss && !this.boss.dead ? this.boss : null;
-    if (this.active) {
+    if (this.test) {
+      g.fillText(`보스 시험: ${BOSSES[this.test].name} (웨이브 ${this.wave} 기준) · ${this.elapsed.toFixed(1)}초 · DPS ${game.dps().toFixed(1)}`, 12, 22);
+    } else if (this.active) {
       const right = isBossWave(this.wave) ? '보스 웨이브' : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
       g.fillText(`웨이브 ${this.wave}/${LAST_WAVE} · ${right}`, 12, 22);
     } else {
@@ -477,16 +499,9 @@ export class WaveDirector implements Director {
     g.textAlign = 'right';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#ffd76a';
-    g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
+    if (!this.test) g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
     this.minimap(g, game);
-    if (boss) {
-      const w = Math.min(320, game.w - 40);
-      bar(g, (game.w - w) / 2, game.h - 24, w, 10, boss.hp / boss.maxHp, '#ff3b3b');
-      g.textAlign = 'center';
-      g.fillStyle = '#ffd0d0';
-      g.font = '12px system-ui, sans-serif';
-      g.fillText(ENEMIES.boss.name, game.w / 2, game.h - 30);
-    }
+    this.bosses.hud(g, game);
   }
 
   // 오른쪽 위 작은 지도: 맵 전체, 지금 보이는 곳, 적과 플레이어.
@@ -504,8 +519,9 @@ export class WaveDirector implements Director {
     g.strokeStyle = 'rgba(232, 244, 255, 0.45)';
     g.strokeRect(x0 + game.cam.x * k, y0 + game.cam.y * k, game.w * k, game.h * k);
     for (const f of game.foes) {
-      g.fillStyle = f.kind === 'boss' ? '#ff3b3b' : '#ff7a6a';
-      const s = f.kind === 'boss' ? 4 : 2;
+      const boss = isBossKind(f.kind);
+      g.fillStyle = boss ? '#ff3b3b' : '#ff7a6a';
+      const s = boss ? 4 : 2;
       g.fillRect(x0 + f.x * k - s / 2, y0 + f.y * k - s / 2, s, s);
     }
     if (this.stand) {

@@ -460,6 +460,7 @@ select {
 
 /* 모드별 도구 */
 .mode-game #presets,
+.mode-game #boss-test,
 .mode-game #clear {
   display: none;
 }

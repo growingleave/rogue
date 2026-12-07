@@ -333,6 +333,15 @@ export class Game {
     this.resize();
   }
 
+  // 무엇이 나오는지 정하는 쪽을 바꾼다(테스트 모드의 보스 시험). 판의 적·탄을 비우고 맵 크기를 다시 정한다.
+  setDirector(d: Director): void {
+    this.director = d;
+    this.clearField();
+    this.calm = false;
+    this.worldSet = false;
+    this.resize();
+  }
+
   // 맵 크기를 정한다. 정하지 않으면 맵은 화면과 같다(테스트 모드).
   setWorld(w: number, h: number): void {
     this.worldW = w;

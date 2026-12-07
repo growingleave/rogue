@@ -2,6 +2,7 @@
 // 실행: npm run waves
 import type { Board } from '../src/board';
 import { partPrice, BOARD_STEPS, START_GOLD } from '../src/shop';
+import { BOSSES, isBossKind } from '../src/bosses';
 import { ENEMIES, LAST_WAVE, clearBonus, hpScale, isBossWave, planWave, waveDuration } from '../src/waves';
 import { at, dps } from './bench';
 
@@ -102,6 +103,12 @@ for (let n = 1; n <= LAST_WAVE; n++) {
   const runs = 20;
   for (let k = 0; k < runs; k++) {
     for (const s of planWave(n, rng)) {
+      // 보스는 따로 본다(보스 체력 × 배율). 보스가 부르는 적과 분신은 뺐다.
+      if (isBossKind(s.kind)) {
+        hp += (BOSSES[s.kind].hp * hpScale(n)) / runs;
+        income += BOSSES[s.kind].gold / runs;
+        continue;
+      }
       const def = ENEMIES[s.kind];
       const group = def.group ?? 1;
       hp += (def.hp * hpScale(n) * group) / runs;
