@@ -118,12 +118,37 @@ describe('bosses', () => {
     expect(heavyRing).toBe(true);
   });
 
-  it('crusher phase 2 warns four dash legs at once, runs them back to back, then charges at the player', () => {
+  it('crusher phase 2 dashes three times in a row with short re-aims', () => {
     const { d, step, boss } = setup('crusher');
     step(1.5);
     const b = boss();
     b.hp = b.maxHp * 0.5;
     const br = d.bosses.brains.get(b.id)!;
+    let i = 0;
+    for (; i < 10 * 60 && br.quick === 0; i++) step(1 / 60);
+    expect(br.quick).toBe(3);
+    let dashes = 0;
+    const seen = new Set<string>();
+    for (; i < 20 * 60 && br.state !== 'stun'; i++) {
+      const was = br.state;
+      step(1 / 60);
+      seen.add(br.state);
+      if (was === 'dash' && br.state !== 'dash') dashes++;
+    }
+    expect(dashes).toBe(3);
+    expect(seen.has('chainwarn')).toBe(false);
+  });
+
+  it('the five-dash clone warns four legs at once, runs them back to back, then charges at the player', () => {
+    const { game, d, step, boss } = setup('mother');
+    step(1.5);
+    const kill = (f: unknown) => (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(f, 1e9);
+    kill(boss());
+    step(0.1);
+    for (const f of game.foes.filter((f) => f.kind === 'clone' && !f.dead)) kill(f);
+    step(0.1);
+    const c = game.foes.find((f) => !f.dead && d.bosses.brains.get(f.id)?.role === 4)!;
+    const br = d.bosses.brains.get(c.id)!;
     let i = 0;
     for (; i < 10 * 60 && br.state !== 'chainwarn'; i++) step(1 / 60);
     expect(br.path).toHaveLength(4);
@@ -138,6 +163,22 @@ describe('bosses', () => {
     expect(br.state).toBe('charge');
     for (; i < 20 * 60 && br.state === 'charge'; i++) step(1 / 60);
     expect(br.heavy).toBe(true);
+  });
+
+  it('fortress artillery centers are at least one radius apart', () => {
+    const { d, step } = setup('fortress');
+    let pairs = 0;
+    for (let k = 0; k < 40; k++) {
+      step(0.5);
+      const zones = d.bosses.hazards.filter((h) => h.kind === 'zone') as { x: number; y: number; r: number; warn: number }[];
+      const fresh = zones.filter((z) => z.warn > 1.1 - 0.5);
+      for (let i = 0; i < fresh.length; i++)
+        for (let j = i + 1; j < fresh.length; j++) {
+          pairs++;
+          expect(Math.hypot(fresh[i].x - fresh[j].x, fresh[i].y - fresh[j].y)).toBeGreaterThanOrEqual(fresh[i].r);
+        }
+    }
+    expect(pairs).toBeGreaterThan(20);
   });
 
   it('fortress fires 5 artillery circles, two beams from phase 2, and an endless reversing beam in phase 3', () => {

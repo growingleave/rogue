@@ -19,7 +19,7 @@ export interface BossDef {
 
 export const BOSSES: Record<BossKind, BossDef> = {
   core: { name: '거대 코어', hp: 500, speed: 38, r: 34, contact: 25, gold: 40, color: '#ff3b3b', sides: 8, desc: '나선 탄막, 빈틈 있는 원형 탄막, 졸개 소환.' },
-  crusher: { name: '파쇄 전차', hp: 520, speed: 60, r: 32, contact: 28, gold: 40, color: '#ff8a3b', sides: 3, desc: '돌진, 떨다가 강화 돌진과 충격파, 5연속 돌진, 불길, 파편.' },
+  crusher: { name: '파쇄 전차', hp: 520, speed: 60, r: 32, contact: 28, gold: 40, color: '#ff8a3b', sides: 3, desc: '돌진, 떨다가 강화 돌진과 충격파, 연속 돌진, 불길, 파편.' },
   fortress: { name: '포격 요새', hp: 600, speed: 14, r: 40, contact: 25, gold: 40, color: '#c77dff', sides: 6, desc: '예측 포격, 두 줄 회전 레이저, 사수 소환.' },
   mother: { name: '분열 모체', hp: 400, speed: 45, r: 38, contact: 22, gold: 40, color: '#5fd35a', sides: 12, desc: '쓰러지면 분열체 둘로, 분열체는 다시 둘로 갈라진다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
@@ -35,7 +35,8 @@ const PHASES = [0.66, 0.33];
 
 // 거대 코어: 원형 탄막 발 수와 빈틈이 움직일 수 있는 범위(플레이어 방향·이전 빈틈 기준 ±60도).
 const RING_SHOTS = 44;
-const GAP_HALF = 0.42;
+// 빈틈 크기: ±30도.
+const GAP_HALF = Math.PI / 6;
 const GAP_SPREAD = Math.PI / 3;
 
 // 파쇄 전차: 돌진 거리, 벽 앞에서 멈추는 여유, 강화 돌진 선딜과 판정 배율, 5연속 돌진 예고 시간.
@@ -43,6 +44,12 @@ const DASH_LEN = 300;
 const HEAVY_LEN = 460;
 const WALL_GAP = 30;
 const HEAVY_WIND = 1.5;
+// 일반 돌진 선딜.
+const DASH_WIND = 0.7;
+// 연속 돌진(전차 2단계부터): 첫 예고, 이어지는 돌진 사이 예고, 횟수.
+const QUICK_WIND = 0.55;
+const QUICK_REWIND = 0.3;
+const QUICK_COUNT = 3;
 const HEAVY_REACH = 1.35;
 const CHAIN_LEGS = 4;
 const CHAIN_WARN = 1.3;
@@ -52,6 +59,8 @@ const CHAIN_MAX = 520;
 const DEBRIS_LIGHT = 6;
 const DEBRIS_HEAVY = 20;
 
+// 포격 요새: 포격 원 반지름(포격 중심끼리 최소 거리이기도 하다).
+const ART_R = 70;
 // 포격 요새 3단계 레이저: 이만큼 돌다가 잠깐 멈추고 방향을 바꾼다.
 const BEAM_TURN = 2.5;
 const BEAM_PAUSE = 0.8;
@@ -59,7 +68,7 @@ const BEAM_PAUSE = 0.8;
 // 분열 모체: 마지막 분열체 체력(첫 분열체는 BOSSES.clone.hp).
 const LAST_CLONE_HP = 300;
 // 분열체 역할. 0 탄막형·1 돌진형(첫 분열), 2·3은 탄막형에서, 4·5는 돌진형에서 갈라진다.
-const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '연속 돌진', '도약 내려찍기'];
+const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '5연속 돌진', '도약 내려찍기'];
 const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8f6b'];
 
 type Summon = (kind: string, x: number, y: number) => void;
@@ -111,6 +120,8 @@ interface Brain {
   path: Point[];
   heavy: boolean;
   chain: boolean;
+  // 연속 돌진에서 남은 돌진 수.
+  quick: number;
   // 분열체 돌진 길이(예고선)와 도약 목표.
   len: number;
 }
@@ -160,6 +171,7 @@ export class BossFight {
       path: [],
       heavy: false,
       chain: false,
+      quick: 0,
       len: 0,
     });
     if (kind !== 'clone') {
@@ -252,7 +264,7 @@ export class BossFight {
         this.core(f, b, dt, game, summon, dmg, toward);
         break;
       case 'crusher': {
-        const r = this.crusher(f, b, dt, game, dmg, toward);
+        const r = this.crusher(f, b, dt, game, dmg, toward, 1);
         angle = r.angle;
         speed = r.speed;
         break;
@@ -361,10 +373,12 @@ export class BossFight {
   }
 
   // 파쇄 전차. 1단계: 일반 돌진 둘 다음 강화 돌진(더 떨고 선딜이 길며 더 멀리·넓게, 끝에 충격파).
-  // 2단계부터: 4번 돌진 경로를 한 번에 예고한 뒤 쉬지 않고 이어 달리고, 마지막에 플레이어를 보고 강화 돌진.
+  // 2단계부터: 연속 돌진(짧은 예고로 다시 조준하며 3번).
   // 2단계부터 지나간 자리에 불길, 3단계는 돌진이 끝날 때마다 파편탄. 돌진은 벽 앞에서 멈춘다.
-  private crusher(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number): { angle: number; speed: number } {
-    const def = BOSSES.crusher;
+  // 5연속 돌진 분열체(역할 4)도 이 돌진을 쓴다: 4번 돌진 경로를 한 번에 예고한 뒤 쉬지 않고 이어 달리고,
+  // 마지막에 플레이어를 보고 강화 돌진.
+  private crusher(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number, rage: number): { angle: number; speed: number } {
+    const def = BOSSES[b.kind];
     b.t -= dt;
     const track = (lock: number) => {
       if (b.t > lock) b.dir += Math.atan2(Math.sin(toward - b.dir), Math.cos(toward - b.dir)) * Math.min(1, dt * 3);
@@ -373,21 +387,25 @@ export class BossFight {
       case 'walk':
         if (b.t <= 0) {
           b.dir = toward;
-          if (b.phase >= 2) {
+          if (b.kind === 'clone') {
             b.path = this.planChain(f, game);
             b.state = 'chainwarn';
             b.t = CHAIN_WARN;
+          } else if (b.phase >= 2) {
+            b.quick = QUICK_COUNT;
+            b.state = 'wind';
+            b.t = QUICK_WIND;
           } else {
             b.count++;
             b.state = b.count % 3 === 0 ? 'charge' : 'wind';
-            b.t = b.state === 'charge' ? HEAVY_WIND : 0.85;
+            b.t = b.state === 'charge' ? HEAVY_WIND : DASH_WIND;
           }
         }
         return { angle: toward, speed: def.speed * game.speedFactor(f) };
       case 'wind':
       case 'charge':
-        // 예고 중에는 플레이어를 살짝 따라 조준한다(마지막 0.3~0.4초는 고정).
-        track(b.state === 'charge' ? 0.4 : 0.3);
+        // 예고 중에는 플레이어를 살짝 따라 조준한다(마지막 0.15~0.4초는 고정).
+        track(b.state === 'charge' ? 0.4 : b.quick ? 0.15 : 0.3);
         if (b.t <= 0) {
           b.heavy = b.state === 'charge';
           const len = this.dashLen(f, b, game);
@@ -443,7 +461,14 @@ export class BossFight {
             b.state = 'charge';
             b.t = HEAVY_WIND * 0.8;
             b.dir = toward;
+          } else if (b.quick > 1) {
+            // 연속 돌진: 짧은 예고로 다시 조준해 바로 다음 돌진.
+            b.quick--;
+            b.state = 'wind';
+            b.t = QUICK_REWIND;
+            b.dir = toward;
           } else {
+            b.quick = 0;
             b.state = 'stun';
             b.t = b.heavy ? 1.1 : 0.6;
           }
@@ -453,7 +478,7 @@ export class BossFight {
       case 'stun':
         if (b.t <= 0) {
           b.state = 'walk';
-          b.t = b.phase >= 3 ? 0.8 : 1.4;
+          b.t = (b.phase >= 3 ? 0.8 : 1.4) * rage;
         }
         return { angle: toward, speed: 0 };
     }
@@ -510,16 +535,20 @@ export class BossFight {
       const p = game.player;
       const lp = this.lastPlayer;
       const n = b.phase >= 3 ? 6 : 5;
-      const spots: [number, number][] = [
-        [p.x, p.y],
-        [p.x + lp.vx * 1.1, p.y + lp.vy * 1.1],
-      ];
-      while (spots.length < n) {
+      // 포격 중심끼리는 최소 반지름(ART_R)만큼 떨어진다. 예측 위치가 너무 가까우면 빼고 주변에서 다시 뽑는다.
+      const spots: [number, number][] = [[p.x, p.y]];
+      const free = (x: number, y: number) => spots.every(([sx, sy]) => Math.hypot(x - sx, y - sy) >= ART_R);
+      const px = p.x + lp.vx * 1.1;
+      const py = p.y + lp.vy * 1.1;
+      if (free(px, py)) spots.push([px, py]);
+      for (let tries = 0; spots.length < n && tries < 200; tries++) {
         const a = this.rng() * Math.PI * 2;
-        const d = 60 + this.rng() * 140;
-        spots.push([p.x + Math.cos(a) * d, p.y + Math.sin(a) * d]);
+        const d = 60 + this.rng() * (140 + tries);
+        const x = p.x + Math.cos(a) * d;
+        const y = p.y + Math.sin(a) * d;
+        if (free(x, y)) spots.push([x, y]);
       }
-      for (const [x, y] of spots) this.hazards.push({ kind: 'zone', x, y, r: 70, warn: 1.1, full: 1.1, dmg: 16 * dmg });
+      for (const [x, y] of spots) this.hazards.push({ kind: 'zone', x, y, r: ART_R, warn: 1.1, full: 1.1, dmg: 16 * dmg });
       b.cd = b.phase === 2 ? 3.2 : 2.2;
     }
     const hasBeam = this.hazards.some((h) => h.kind === 'beam' && h.owner === f.id);
@@ -566,48 +595,48 @@ export class BossFight {
         }
         return { angle: keep(200, 300), speed: sp };
       case 2:
-        // 나선 3줄을 쉬지 않고 뿌리고, 3초마다 원형 16발.
+        // 나선 2줄을 쉬지 않고 뿌리고, 4초마다 원형 8발.
         if (b.cd <= 0) {
-          for (let i = 0; i < 3; i++) game.shootAtPlayer(f.x, f.y, b.spin + (i / 3) * Math.PI * 2, 160, 8 * dmg, 6);
-          b.spin += 0.32;
-          b.cd = 0.11 * rage;
+          for (let i = 0; i < 2; i++) game.shootAtPlayer(f.x, f.y, b.spin + (i / 2) * Math.PI * 2, 150, 8 * dmg, 6);
+          b.spin += 0.45;
+          b.cd = 0.24 * rage;
         }
         b.cd2 -= dt;
         if (b.cd2 <= 0) {
-          for (let i = 0; i < 16; i++) game.shootAtPlayer(f.x, f.y, toward + (i / 16) * Math.PI * 2, 130, 8 * dmg, 6);
-          b.cd2 = 3 * rage;
+          for (let i = 0; i < 8; i++) game.shootAtPlayer(f.x, f.y, toward + (i / 8) * Math.PI * 2, 130, 8 * dmg, 6);
+          b.cd2 = 4 * rage;
         }
         return { angle: keep(220, 320), speed: sp * 0.8 };
       case 3:
-        // 플레이어를 노린 7발 부채꼴을 3번 빠르게.
+        // 플레이어를 노린 3발 부채꼴을 2번 빠르게.
         if (b.cd <= 0 && b.count === 0) {
-          b.count = 3;
+          b.count = 2;
           b.cd2 = 0;
-          b.cd = 1.5 * rage;
+          b.cd = 2 * rage;
         }
         if (b.count > 0) {
           b.cd2 -= dt;
           if (b.cd2 <= 0) {
-            for (let i = -3; i <= 3; i++) game.shootAtPlayer(f.x, f.y, toward + i * 0.15, 220, 8 * dmg, 5);
+            for (let i = -1; i <= 1; i++) game.shootAtPlayer(f.x, f.y, toward + i * 0.2, 200, 8 * dmg, 5);
             b.count--;
-            b.cd2 = 0.16;
+            b.cd2 = 0.2;
           }
         }
         return { angle: keep(180, 280), speed: sp * 1.1 };
       case 1:
-      case 4:
         return this.cloneDash(f, b, game, toward, rage);
+      case 4:
+        return this.crusher(f, b, dt, game, dmg, toward, rage);
       case 5:
         return this.cloneLeap(f, b, game, dmg, rage);
     }
     return { angle: toward, speed: sp };
   }
 
-  // 돌진형(1): 예고선 → 짧은 돌진. 연속 돌진(4): 더 빠른 돌진을 짧은 예고로 3번 이어서.
+  // 돌진형(1): 예고선 → 짧은 돌진.
   private cloneDash(f: Foe, b: Brain, game: Game, toward: number, rage: number): { angle: number; speed: number } {
-    const strong = b.role === 4;
-    const speed = (strong ? 640 : 540) * game.speedFactor(f);
-    const time = strong ? 0.34 : 0.45;
+    const speed = 540 * game.speedFactor(f);
+    const time = 0.45;
     if (b.state === 'wind') {
       if (b.t <= 0) {
         b.state = 'dash';
@@ -617,22 +646,14 @@ export class BossFight {
     }
     if (b.state === 'dash') {
       if (b.t <= 0) {
-        b.count++;
-        if (strong && b.count < 3) {
-          b.state = 'wind';
-          b.t = 0.22;
-          b.dir = toward;
-        } else {
-          b.state = 'walk';
-          b.count = 0;
-          b.cd = (strong ? 1.6 : 1.8) * rage;
-        }
+        b.state = 'walk';
+        b.cd = 1.8 * rage;
       }
       return { angle: b.dir, speed };
     }
     if (b.cd <= 0) {
       b.state = 'wind';
-      b.t = strong ? 0.45 : 0.6;
+      b.t = 0.6;
       b.dir = toward;
       b.len = speed * time;
       return { angle: toward, speed: 0 };
@@ -818,7 +839,7 @@ export class BossFight {
       }
       if (b.state !== 'wind' && b.state !== 'charge') continue;
       const heavy = b.state === 'charge';
-      const len = b.kind === 'clone' ? b.len : this.dashLen(f, b, game);
+      const len = b.kind === 'clone' && b.role === 1 ? b.len : this.dashLen(f, b, game);
       g.strokeStyle = heavy ? `rgba(255, 50, 30, ${0.45 + 0.4 * blink})` : `rgba(255, 80, 80, ${0.35 + 0.35 * blink})`;
       g.lineWidth = heavy ? f.r * 2 * HEAVY_REACH : f.r * 1.4;
       g.beginPath();
