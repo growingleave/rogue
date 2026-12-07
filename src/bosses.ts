@@ -46,16 +46,12 @@ const WALL_GAP = 30;
 const HEAVY_WIND = 1.5;
 // 일반 돌진 선딜.
 const DASH_WIND = 0.7;
-// 연속 돌진(전차 2단계부터): 첫 예고, 이어지는 돌진 사이 예고, 횟수.
+// 연속 돌진(전차 2단계부터, 연속 돌진 분열체): 첫 예고, 이어지는 돌진 사이 예고, 횟수.
 const QUICK_WIND = 0.55;
 const QUICK_REWIND = 0.3;
 const QUICK_COUNT = 3;
 const HEAVY_REACH = 1.35;
-const CHAIN_LEGS = 4;
-const CHAIN_WARN = 1.3;
-const CHAIN_OVER = 170;
-const CHAIN_MAX = 520;
-// 3단계 파편탄: 일반 돌진(5연속 중 앞 4번 포함)은 적게, 강화 돌진은 많이.
+// 3단계 파편탄: 일반·연속 돌진은 적게, 강화 돌진은 많이.
 const DEBRIS_LIGHT = 6;
 const DEBRIS_HEAVY = 20;
 
@@ -68,7 +64,7 @@ const BEAM_PAUSE = 0.8;
 // 분열 모체: 마지막 분열체 체력(첫 분열체는 BOSSES.clone.hp).
 const LAST_CLONE_HP = 300;
 // 분열체 역할. 0 탄막형·1 돌진형(첫 분열), 2·3은 탄막형에서, 4·5는 돌진형에서 갈라진다.
-const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '5연속 돌진', '도약 내려찍기'];
+const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '연속 돌진', '도약 내려찍기'];
 const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8f6b'];
 
 type Summon = (kind: string, x: number, y: number) => void;
@@ -116,10 +112,9 @@ interface Brain {
   scale: number;
   enraged: boolean;
   lastFire: number;
-  // 돌진 경로(파쇄 전차)와 이번 돌진이 강화 돌진인지, 5연속 돌진 중인지.
+  // 돌진 경로(파쇄 전차)·도약 목표와 이번 돌진이 강화 돌진인지.
   path: Point[];
   heavy: boolean;
-  chain: boolean;
   // 연속 돌진에서 남은 돌진 수.
   quick: number;
   // 분열체 돌진 길이(예고선)와 도약 목표.
@@ -170,7 +165,6 @@ export class BossFight {
       lastFire: 0,
       path: [],
       heavy: false,
-      chain: false,
       quick: 0,
       len: 0,
     });
@@ -375,8 +369,6 @@ export class BossFight {
   // 파쇄 전차. 1단계: 일반 돌진 둘 다음 강화 돌진(더 떨고 선딜이 길며 더 멀리·넓게, 끝에 충격파).
   // 2단계부터: 연속 돌진(짧은 예고로 다시 조준하며 3번).
   // 2단계부터 지나간 자리에 불길, 3단계는 돌진이 끝날 때마다 파편탄. 돌진은 벽 앞에서 멈춘다.
-  // 5연속 돌진 분열체(역할 4)도 이 돌진을 쓴다: 4번 돌진 경로를 한 번에 예고한 뒤 쉬지 않고 이어 달리고,
-  // 마지막에 플레이어를 보고 강화 돌진.
   private crusher(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number, rage: number): { angle: number; speed: number } {
     const def = BOSSES[b.kind];
     b.t -= dt;
@@ -387,11 +379,7 @@ export class BossFight {
       case 'walk':
         if (b.t <= 0) {
           b.dir = toward;
-          if (b.kind === 'clone') {
-            b.path = this.planChain(f, game);
-            b.state = 'chainwarn';
-            b.t = CHAIN_WARN;
-          } else if (b.phase >= 2) {
+          if (b.phase >= 2) {
             b.quick = QUICK_COUNT;
             b.state = 'wind';
             b.t = QUICK_WIND;
@@ -415,15 +403,6 @@ export class BossFight {
           b.lastFire = 0;
         }
         return { angle: b.dir, speed: 0 };
-      case 'chainwarn':
-        if (b.t <= 0) {
-          b.state = 'dash';
-          b.heavy = false;
-          b.chain = true;
-          b.t = 6;
-          b.lastFire = 0;
-        }
-        return { angle: b.dir, speed: 0 };
       case 'dash': {
         const speed = 720 * game.speedFactor(f);
         let step = speed * dt;
@@ -434,7 +413,7 @@ export class BossFight {
             this.hazards.push({ kind: 'fire', x: f.x, y: f.y, r: 24, life: 2.5, dmg: 6 * dmg });
           }
         }
-        // 경로의 점을 차례로 지난다. 한 구간이 끝나면 멈추지 않고 바로 다음 구간으로.
+        // 경로 끝까지 달린다.
         while (step > 0 && b.path.length) {
           const q = b.path[0];
           const dx = q.x - f.x;
@@ -455,13 +434,7 @@ export class BossFight {
         }
         if (b.t <= 0) b.path = [];
         if (!b.path.length) {
-          if (b.chain) {
-            // 5연속 돌진의 마지막은 플레이어를 보고 강화 돌진.
-            b.chain = false;
-            b.state = 'charge';
-            b.t = HEAVY_WIND * 0.8;
-            b.dir = toward;
-          } else if (b.quick > 1) {
+          if (b.quick > 1) {
             // 연속 돌진: 짧은 예고로 다시 조준해 바로 다음 돌진.
             b.quick--;
             b.state = 'wind';
@@ -506,24 +479,6 @@ export class BossFight {
   private reach(x: number, y: number, dir: number, len: number, r: number, game: Game): number {
     const m = r + WALL_GAP;
     return Math.max(0, Math.min(len, rayToWall(x - m, y - m, dir, game.worldW - m * 2, game.worldH - m * 2)));
-  }
-
-  // 5연속 돌진의 앞 4번 경로: 매번 예고 순간의 플레이어 자리를 지나 조금 더 달린다(방향을 엇갈리게 튼다).
-  private planChain(f: Foe, game: Game): Point[] {
-    const p = game.player;
-    const path: Point[] = [];
-    let x = f.x;
-    let y = f.y;
-    for (let i = 0; i < CHAIN_LEGS; i++) {
-      const off = i === 0 ? 0 : (i % 2 ? 1 : -1) * 0.45;
-      const dir = Math.atan2(p.y - y, p.x - x) + off;
-      const len = Math.min(CHAIN_MAX, Math.hypot(p.x - x, p.y - y) + CHAIN_OVER);
-      const d = this.reach(x, y, dir, len, f.r, game);
-      x += Math.cos(dir) * d;
-      y += Math.sin(dir) * d;
-      path.push({ x, y });
-    }
-    return path;
   }
 
   // 포격 요새: 예측 포격 5발, 2단계 회전 레이저 두 줄 + 사수, 3단계 레이저가 끊기지 않고 돌며 멈췄다가 방향을 바꾼다 + 포격 6발.
@@ -624,19 +579,19 @@ export class BossFight {
         }
         return { angle: keep(180, 280), speed: sp * 1.1 };
       case 1:
-        return this.cloneDash(f, b, game, toward, rage);
       case 4:
-        return this.crusher(f, b, dt, game, dmg, toward, rage);
+        return this.cloneDash(f, b, game, toward, rage);
       case 5:
         return this.cloneLeap(f, b, game, dmg, rage);
     }
     return { angle: toward, speed: sp };
   }
 
-  // 돌진형(1): 예고선 → 짧은 돌진.
+  // 돌진형(1): 예고선 → 짧은 돌진. 연속 돌진(4): 더 빠른 돌진을 짧은 예고로 3번 이어서(파쇄 전차 2단계와 같은 흐름).
   private cloneDash(f: Foe, b: Brain, game: Game, toward: number, rage: number): { angle: number; speed: number } {
-    const speed = 540 * game.speedFactor(f);
-    const time = 0.45;
+    const strong = b.role === 4;
+    const speed = (strong ? 640 : 540) * game.speedFactor(f);
+    const time = strong ? 0.34 : 0.45;
     if (b.state === 'wind') {
       if (b.t <= 0) {
         b.state = 'dash';
@@ -646,14 +601,22 @@ export class BossFight {
     }
     if (b.state === 'dash') {
       if (b.t <= 0) {
-        b.state = 'walk';
-        b.cd = 1.8 * rage;
+        b.count++;
+        if (strong && b.count < QUICK_COUNT) {
+          b.state = 'wind';
+          b.t = QUICK_REWIND;
+          b.dir = toward;
+        } else {
+          b.state = 'walk';
+          b.count = 0;
+          b.cd = (strong ? 1.6 : 1.8) * rage;
+        }
       }
       return { angle: b.dir, speed };
     }
     if (b.cd <= 0) {
       b.state = 'wind';
-      b.t = 0.6;
+      b.t = strong ? QUICK_WIND : 0.6;
       b.dir = toward;
       b.len = speed * time;
       return { angle: toward, speed: 0 };
@@ -817,29 +780,14 @@ export class BossFight {
         }
       }
     }
-    // 돌진 예고선(파쇄 전차 강화 돌진은 더 굵고 밝게, 5연속 돌진은 4구간을 한 번에)
+    // 돌진 예고선(파쇄 전차 강화 돌진은 더 굵고 밝게)
     for (const f of game.foes) {
       const b = this.brains.get(f.id);
       if (!b) continue;
       g.lineCap = 'butt';
-      if (b.state === 'chainwarn') {
-        g.strokeStyle = `rgba(255, 80, 80, ${0.3 + 0.35 * blink})`;
-        g.lineWidth = f.r * 1.4;
-        g.lineJoin = 'round';
-        g.beginPath();
-        g.moveTo(f.x, f.y);
-        for (const q of b.path) g.lineTo(q.x, q.y);
-        g.stroke();
-        g.lineJoin = 'miter';
-        g.fillStyle = '#ffd0d0';
-        g.font = 'bold 14px system-ui, sans-serif';
-        g.textAlign = 'center';
-        b.path.forEach((q, i) => g.fillText(String(i + 1), q.x, q.y + 5));
-        continue;
-      }
       if (b.state !== 'wind' && b.state !== 'charge') continue;
       const heavy = b.state === 'charge';
-      const len = b.kind === 'clone' && b.role === 1 ? b.len : this.dashLen(f, b, game);
+      const len = b.kind === 'clone' ? b.len : this.dashLen(f, b, game);
       g.strokeStyle = heavy ? `rgba(255, 50, 30, ${0.45 + 0.4 * blink})` : `rgba(255, 80, 80, ${0.35 + 0.35 * blink})`;
       g.lineWidth = heavy ? f.r * 2 * HEAVY_REACH : f.r * 1.4;
       g.beginPath();
@@ -878,7 +826,7 @@ export class BossFight {
     const def = BOSSES[b.kind];
     let color = b.kind === 'clone' ? ROLE_COLOR[b.role] : def.color;
     if (b.enraged && Math.floor(game.time * 8) % 2) color = '#ff4040';
-    if ((b.state === 'wind' || b.state === 'chainwarn') && Math.floor(game.time * 14) % 2) color = '#ffffff';
+    if (b.state === 'wind' && Math.floor(game.time * 14) % 2) color = '#ffffff';
     if (b.state === 'charge' && Math.floor(game.time * 22) % 2) color = '#ffffff';
     if (f.flash > 0) color = '#ffffff';
     const rot = b.kind === 'crusher' ? (b.state === 'walk' ? Math.atan2(game.player.y - f.y, game.player.x - f.x) : b.dir) : game.time * (b.kind === 'core' ? 0.5 : 0.2);

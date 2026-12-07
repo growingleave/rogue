@@ -139,7 +139,7 @@ describe('bosses', () => {
     expect(seen.has('chainwarn')).toBe(false);
   });
 
-  it('the five-dash clone warns four legs at once, runs them back to back, then charges at the player', () => {
+  it('the quick-dash clone dashes three times in a row like crusher phase 2', () => {
     const { game, d, step, boss } = setup('mother');
     step(1.5);
     const kill = (f: unknown) => (game as unknown as { hurtFoe: (f: unknown, n: number) => void }).hurtFoe(f, 1e9);
@@ -150,19 +150,15 @@ describe('bosses', () => {
     const c = game.foes.find((f) => !f.dead && d.bosses.brains.get(f.id)?.role === 4)!;
     const br = d.bosses.brains.get(c.id)!;
     let i = 0;
-    for (; i < 10 * 60 && br.state !== 'chainwarn'; i++) step(1 / 60);
-    expect(br.path).toHaveLength(4);
-    for (; i < 20 * 60 && br.state !== 'dash'; i++) step(1 / 60);
-    const states = new Set<string>();
-    for (; i < 20 * 60 && br.chain; i++) {
+    for (; i < 10 * 60 && br.state !== 'wind'; i++) step(1 / 60);
+    expect(br.t).toBeGreaterThan(0.5);
+    let dashes = 0;
+    for (; i < 20 * 60 && br.state !== 'walk'; i++) {
+      const was = br.state;
       step(1 / 60);
-      states.add(br.state);
+      if (was === 'dash' && br.state !== 'dash') dashes++;
     }
-    // 4구간 사이에 예고·멈춤이 없다.
-    expect([...states].filter((s) => s !== 'dash' && s !== 'charge')).toEqual([]);
-    expect(br.state).toBe('charge');
-    for (; i < 20 * 60 && br.state === 'charge'; i++) step(1 / 60);
-    expect(br.heavy).toBe(true);
+    expect(dashes).toBe(3);
   });
 
   it('fortress artillery centers are at least one radius apart', () => {
