@@ -47,9 +47,13 @@ const HEAVY_WIND = 1.5;
 // 일반 돌진 선딜.
 const DASH_WIND = 0.7;
 // 연속 돌진(전차 2단계부터, 연속 돌진 분열체): 첫 예고, 이어지는 돌진 사이 예고, 횟수.
+// 전차는 4번 뒤 플레이어를 보고 강화 돌진, 분열체는 3번.
 const QUICK_WIND = 0.55;
 const QUICK_REWIND = 0.3;
 const QUICK_COUNT = 3;
+const CRUSHER_QUICK = 4;
+// 도약 내려찍기 예고 원 반지름.
+const LEAP_R = 120;
 const HEAVY_REACH = 1.35;
 // 3단계 파편탄: 일반·연속 돌진은 적게, 강화 돌진은 많이.
 const DEBRIS_LIGHT = 6;
@@ -367,7 +371,7 @@ export class BossFight {
   }
 
   // 파쇄 전차. 1단계: 일반 돌진 둘 다음 강화 돌진(더 떨고 선딜이 길며 더 멀리·넓게, 끝에 충격파).
-  // 2단계부터: 연속 돌진(짧은 예고로 다시 조준하며 3번).
+  // 2단계부터: 연속 돌진(짧은 예고로 다시 조준하며 4번) 뒤 플레이어를 보고 강화 돌진.
   // 2단계부터 지나간 자리에 불길, 3단계는 돌진이 끝날 때마다 파편탄. 돌진은 벽 앞에서 멈춘다.
   private crusher(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number, rage: number): { angle: number; speed: number } {
     const def = BOSSES[b.kind];
@@ -380,7 +384,7 @@ export class BossFight {
         if (b.t <= 0) {
           b.dir = toward;
           if (b.phase >= 2) {
-            b.quick = QUICK_COUNT;
+            b.quick = CRUSHER_QUICK;
             b.state = 'wind';
             b.t = QUICK_WIND;
           } else {
@@ -440,8 +444,13 @@ export class BossFight {
             b.state = 'wind';
             b.t = QUICK_REWIND;
             b.dir = toward;
-          } else {
+          } else if (b.quick === 1) {
+            // 연속 돌진의 마지막: 플레이어를 보고 강화 돌진.
             b.quick = 0;
+            b.state = 'charge';
+            b.t = HEAVY_WIND * 0.8;
+            b.dir = toward;
+          } else {
             b.state = 'stun';
             b.t = b.heavy ? 1.1 : 0.6;
           }
@@ -624,7 +633,7 @@ export class BossFight {
     return { angle: toward, speed: BOSSES.clone.speed * game.speedFactor(f) };
   }
 
-  // 도약 내려찍기(5): 플레이어 자리에 원을 예고하고 뛰어올라 그 자리에 내려찍는다(충격파 + 원형 10발).
+  // 도약 내려찍기(5): 플레이어 자리에 넓은 원을 예고하고 뛰어올라 그 자리에 내려찍는다(원형 10발).
   private cloneLeap(f: Foe, b: Brain, game: Game, dmg: number, rage: number): { angle: number; speed: number } {
     const p = game.player;
     if (b.state === 'leap') {
@@ -634,7 +643,6 @@ export class BossFight {
           f.x = q.x;
           f.y = q.y;
         }
-        this.hazards.push({ kind: 'ring', x: f.x, y: f.y, r: f.r, max: 200, speed: 240, dmg: 10 * dmg, hit: false });
         for (let i = 0; i < 10; i++) game.shootAtPlayer(f.x, f.y, (i / 10) * Math.PI * 2 + this.rng() * 0.3, 170, 8 * dmg, 6);
         b.state = 'rest';
         b.t = 0.7;
@@ -655,7 +663,7 @@ export class BossFight {
       b.path = [{ x, y }];
       b.state = 'leap';
       b.t = 0.9;
-      this.hazards.push({ kind: 'zone', x, y, r: 80, warn: 0.9, full: 0.9, dmg: 14 * dmg });
+      this.hazards.push({ kind: 'zone', x, y, r: LEAP_R, warn: 0.9, full: 0.9, dmg: 14 * dmg });
     }
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
   }

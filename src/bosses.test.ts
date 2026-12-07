@@ -118,7 +118,7 @@ describe('bosses', () => {
     expect(heavyRing).toBe(true);
   });
 
-  it('crusher phase 2 dashes three times in a row with short re-aims', () => {
+  it('crusher phase 2 dashes four times with short re-aims, then charges at the player', () => {
     const { d, step, boss } = setup('crusher');
     step(1.5);
     const b = boss();
@@ -126,17 +126,21 @@ describe('bosses', () => {
     const br = d.bosses.brains.get(b.id)!;
     let i = 0;
     for (; i < 10 * 60 && br.quick === 0; i++) step(1 / 60);
-    expect(br.quick).toBe(3);
+    expect(br.quick).toBe(4);
     let dashes = 0;
-    const seen = new Set<string>();
-    for (; i < 20 * 60 && br.state !== 'stun'; i++) {
+    for (; i < 20 * 60 && br.state !== 'charge'; i++) {
       const was = br.state;
       step(1 / 60);
-      seen.add(br.state);
       if (was === 'dash' && br.state !== 'dash') dashes++;
     }
-    expect(dashes).toBe(3);
-    expect(seen.has('chainwarn')).toBe(false);
+    expect(dashes).toBe(4);
+    let ring = false;
+    for (; i < 20 * 60 && br.state !== 'stun'; i++) {
+      step(1 / 60);
+      ring ||= d.bosses.hazards.some((h) => h.kind === 'ring');
+    }
+    expect(br.heavy).toBe(true);
+    expect(ring).toBe(true);
   });
 
   it('the quick-dash clone dashes three times in a row like crusher phase 2', () => {
