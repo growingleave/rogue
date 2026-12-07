@@ -103,6 +103,10 @@ select {
   min-width: 0;
 }
 
+.fold {
+  display: none;
+}
+
 .tool.active {
   border-color: var(--cyan);
   background: rgba(79, 227, 255, 0.35);
@@ -814,5 +818,24 @@ select {
   .mode-game.phase-fight .palette,
   .mode-game.phase-fight .info {
     display: none;
+  }
+
+  /* 판 내리기: 판·팔레트·설명을 숨기고 도구 줄만 아래에 남긴다. 전투 화면이 나머지를 다 쓴다. */
+  .fold {
+    display: inline-block;
+    margin-left: auto;
+  }
+
+  .folded .side {
+    flex: none;
+  }
+
+  .folded .side > :not(.toolbar) {
+    display: none !important;
+  }
+
+  .folded .arena-wrap {
+    flex: 1;
+    height: auto !important;
   }
 }

@@ -36,6 +36,13 @@ $('home').addEventListener('click', () => {
 });
 if (location.hash === '#game') startGame();
 
+// 폰 화면: 파츠 판을 아래로 내려 숨기고 전투 화면을 넓게 본다. 다시 누르면 올라온다.
+$('fold').addEventListener('click', () => {
+  const folded = document.body.classList.toggle('folded');
+  $('fold').textContent = folded ? '판 올리기 ▲' : '판 내리기 ▼';
+  $('fold').setAttribute('aria-expanded', String(!folded));
+});
+
 function enter(mode: 'test' | 'game'): void {
   $('title').hidden = true;
   document.body.classList.add(`mode-${mode}`);
