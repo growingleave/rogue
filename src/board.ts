@@ -178,7 +178,6 @@ export class Board {
       this.cutWiresAt(here);
       this.wires.set(cellKey(here), []);
     }
-    this.fitWires();
   }
 
   clear(): void {
@@ -223,21 +222,16 @@ export class Board {
     return null;
   }
 
-  // 와이어 용량: 입력 파츠의 기본 용량 + 범위 안 확장 파츠.
-  capacity(input: Cell): number {
+  // 적정 파츠 개수: 입력 파츠의 기본 적정 개수 + 범위 안 확장 파츠.
+  fitOf(input: Cell): number {
     const part = this.get(input.r, input.c);
     if (part?.kind !== 'input') return 0;
     const bonus = this.boostsFor([input]).reduce((s, p) => s + (p.wireBonus ?? 0), 0);
-    return Math.max(0, (part.wire ?? 0) + Math.round(bonus));
-  }
-
-  // 와이어가 쓰는 용량. 무거운 파츠는 무게만큼, 빈 칸과 그 밖의 칸은 1칸으로 센다.
-  cost(path: Cell[]): number {
-    return path.reduce((s, p) => s + (this.get(p.r, p.c)?.weight ?? 1), 0);
+    return Math.max(0, (part.fit ?? 0) + Math.round(bonus));
   }
 
   canWire(input: Cell, path: Cell[]): boolean {
-    if (this.get(input.r, input.c)?.kind !== 'input' || this.cost(path) > this.capacity(input)) return false;
+    if (this.get(input.r, input.c)?.kind !== 'input') return false;
     const me = cellKey(input);
     const seen = new Set<string>([me]);
     let prev = input;
@@ -261,22 +255,6 @@ export class Board {
     for (const [k, path] of this.wires) {
       const i = path.findIndex((p) => sameCell(p, cell));
       if (i >= 0) this.wires.set(k, path.slice(0, i));
-    }
-  }
-
-  // 무거운 파츠가 와이어 위에 놓여 용량을 넘으면, 넘치는 칸부터 와이어가 끊긴다.
-  private fitWires(): void {
-    for (const [k, path] of this.wires) {
-      const [r, c] = k.split(',').map(Number);
-      const cap = this.capacity({ r, c });
-      let used = 0;
-      let keep = 0;
-      for (const p of path) {
-        used += this.get(p.r, p.c)?.weight ?? 1;
-        if (used > cap) break;
-        keep++;
-      }
-      if (keep < path.length) this.wires.set(k, path.slice(0, keep));
     }
   }
 
@@ -337,9 +315,12 @@ export class Board {
   }
 
   // 와이어 부하: 작동하는 효과 파츠 개수와 입력의 적정 개수로 정해지는 공격 피해 배수.
+  // 무거운 파츠(무게 2)는 2개로 센다. 효과 없는 형태 파츠·빈 칸·독립 파츠는 세지 않는다.
   loadOf(input: Cell): { count: number; fit: number; mul: number } {
-    const fit = this.get(input.r, input.c)?.fit ?? 0;
-    const count = this.wireEffects(this.wire(input)).filter((e) => !e.off).length;
+    const fit = this.fitOf(input);
+    const count = this.wireEffects(this.wire(input))
+      .filter((e) => !e.off)
+      .reduce((s, e) => s + (this.get(e.cell.r, e.cell.c)!.weight ?? 1), 0);
     return { count, fit, mul: loadMul(count, fit) };
   }
 

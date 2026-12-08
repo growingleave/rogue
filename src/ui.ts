@@ -141,7 +141,7 @@ function weightBadge(part: PartDef): HTMLSpanElement | null {
   const el = document.createElement('span');
   el.className = 'wt';
   el.textContent = `${w}`;
-  el.title = `무게 ${w}: 와이어 ${w}칸을 차지`;
+  el.title = `무게 ${w}: 와이어 부하를 파츠 ${w}개만큼 차지`;
   return el;
 }
 
@@ -570,7 +570,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       }
       const name = board.get(wireFrom.r, wireFrom.c)!.name;
       return showText(
-        `배선 중: ${name} 와이어 ${wireUse(wireFrom)}. 빛나는 칸을 눌러 잇고, 마지막 칸을 다시 누르면 한 칸 줄어든다. 입력 파츠를 다시 누르면 와이어를 지운다. 무거운 파츠는 2칸을 쓴다.`,
+        `배선 중: ${name} 와이어 ${wireUse(wireFrom)}. 빛나는 칸을 눌러 잇고, 마지막 칸을 다시 누르면 한 칸 줄어든다. 입력 파츠를 다시 누르면 와이어를 지운다. 무거운 파츠는 2개로 센다.`,
       );
     }
     if (picked) {
@@ -645,7 +645,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     return [
       `지금 이 입력의 공격 (${every}): ${chain}`,
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
-      `와이어 ${wireUse(cell)}`,
       loadLine(cell),
     ];
   }
@@ -659,7 +658,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   function wireUse(input: Cell): string {
-    return `${board.cost(board.wire(input))}/${board.capacity(input)}칸`;
+    const { count, fit } = board.loadOf(input);
+    return `효과 파츠 ${count}/${fit}개(적정)`;
   }
 
   // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.

@@ -42,7 +42,8 @@ describe('wire load', () => {
     b.set(0, 2, 'laser');
     b.set(0, 4, 'shockwave');
     b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)]);
-    expect(b.loadOf(at(0, 0)).count).toBe(1);
+    // 레이저는 무게 2라 2개로 센다. 뒤의 충격파는 효과가 없어 세지 않는다.
+    expect(b.loadOf(at(0, 0)).count).toBe(2);
   });
 
   it('lets harder inputs carry more parts before overload', () => {

@@ -144,35 +144,23 @@ describe('wires', () => {
     expect(b.setWire(at(2, 0), [at(2, 1), at(2, 2)])).toBe(true);
   });
 
-  it('is limited by the capacity of its input', () => {
-    const b = new Board(2, 10);
+  it('has no length limit and keeps the wire when a heavy part lands on it', () => {
+    const b = new Board(1, 12);
     b.set(0, 0, 'in-timer');
-    b.set(1, 0, 'in-damage');
-    const row = (r: number, n: number) => Array.from({ length: n }, (_, i) => at(r, i + 1));
-    expect(b.capacity(at(0, 0))).toBe(6);
-    expect(b.setWire(at(0, 0), row(0, 6))).toBe(true);
-    expect(b.setWire(at(0, 0), row(0, 7))).toBe(false);
-    expect(b.capacity(at(1, 0))).toBe(8);
-    expect(b.setWire(at(1, 0), row(1, 8))).toBe(true);
+    const row = Array.from({ length: 11 }, (_, i) => at(0, i + 1));
+    expect(b.setWire(at(0, 0), row)).toBe(true);
+    b.set(0, 2, 'laser');
+    expect(b.wire(at(0, 0))).toEqual(row);
   });
 
-  it('counts heavy parts by their weight', () => {
+  it('counts heavy parts by their weight toward the wire load', () => {
     const b = new Board(1, 8);
     b.set(0, 0, 'in-timer');
     b.set(0, 1, 'laser');
     b.set(0, 2, 'split');
-    expect(b.cost([at(0, 1), at(0, 2)])).toBe(4);
-    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)])).toBe(true);
-    expect(b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4), at(0, 5)])).toBe(false);
-  });
-
-  it('cuts a wire where a heavy part makes it overflow', () => {
-    const b = new Board(1, 8);
-    b.set(0, 0, 'in-timer');
-    const row = (n: number) => Array.from({ length: n }, (_, i) => at(0, i + 1));
-    b.setWire(at(0, 0), row(6));
-    b.set(0, 2, 'laser');
-    expect(b.wire(at(0, 0))).toEqual(row(5));
+    b.set(0, 3, 'power');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)]);
+    expect(b.loadOf(at(0, 0)).count).toBe(5);
   });
 
   it('drops the wire when its input is removed or replaced', () => {
@@ -234,7 +222,7 @@ describe('statLines', () => {
   it('expresses count-based inputs as cooldown times a factor', () => {
     expect(texts('in-hits')).toContain('쿨타임 1초 × 10 = 적중 10번마다 발동');
     expect(texts('in-damage')).toContain('쿨타임 1초 × 100 = 피해 100마다 발동');
-    expect(texts('laser')).toContain('무게 2: 와이어 2칸을 차지');
+    expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
@@ -362,15 +350,14 @@ describe('intervalOf', () => {
 });
 
 describe('new boosts', () => {
-  it('lets an extend part lengthen nearby wires and cuts them when it leaves', () => {
+  it('lets an extend part raise the fit count of nearby inputs', () => {
     const b = new Board(1, 10);
     b.set(0, 1, 'in-timer');
+    expect(b.loadOf(at(0, 1)).fit).toBe(4);
     b.set(0, 0, 'extend');
-    expect(b.capacity(at(0, 1))).toBe(8);
-    const row = Array.from({ length: 8 }, (_, i) => at(0, i + 2));
-    expect(b.setWire(at(0, 1), row)).toBe(true);
+    expect(b.loadOf(at(0, 1)).fit).toBe(6);
     b.set(0, 0, null);
-    expect(b.wire(at(0, 1))).toHaveLength(6);
+    expect(b.loadOf(at(0, 1)).fit).toBe(4);
   });
 
   it('gives overcharge damage to inputs only and slows them', () => {

@@ -136,8 +136,6 @@ export interface PartDef {
   cooldown?: number;
   // 적중 누적·피해 누적: 쿨타임 1초당 필요한 적중 수·피해량. 기준값 = 쿨타임 × per.
   per?: number;
-  // 입력 파츠의 와이어 용량.
-  wire?: number;
   // 입력 파츠의 적정 효과 파츠 개수(임시값). 어려운 입력일수록 많다. 와이어 부하는 tuning.ts LOAD_* 참고.
   fit?: number;
   // 와이어에서 차지하는 칸 수. 없으면 1.
@@ -152,7 +150,7 @@ export interface PartDef {
   accelRate?: number;
   // 범위 안 입력 파츠의 공격 피해 증감(과충전·냉각기).
   inputBoost?: number;
-  // 범위 안 입력 파츠의 와이어 용량 증가(확장).
+  // 범위 안 입력 파츠의 적정 파츠 개수 증가(확장).
   wireBonus?: number;
   catalyst?: Catalyst;
   // 명중 효과 파츠(목록 탭 구분용).
@@ -175,7 +173,6 @@ export const PARTS: PartDef[] = [
     trigger: 'timer',
     damage: 10,
     cooldown: 1,
-    wire: 6,
     fit: 4,
     desc: '쿨타임마다 와이어를 따라 신호를 보내 가장 가까운 적을 공격한다.',
   },
@@ -187,7 +184,6 @@ export const PARTS: PartDef[] = [
     trigger: 'move',
     damage: 8,
     cooldown: 0.5,
-    wire: 6,
     fit: 4,
     desc: '움직인 거리가 쌓이면 와이어를 따라 신호를 보내 공격한다. 멈춰 있으면 발동하지 않는다.',
   },
@@ -199,7 +195,6 @@ export const PARTS: PartDef[] = [
     trigger: 'still',
     damage: 14,
     cooldown: 0.8,
-    wire: 7,
     fit: 5,
     desc: '멈춰 있는 동안 쿨타임마다 공격한다. 움직이는 동안은 쌓이지 않는다.',
   },
@@ -212,7 +207,6 @@ export const PARTS: PartDef[] = [
     damage: 12,
     cooldown: 1,
     per: 10,
-    wire: 7,
     fit: 5,
     desc: '다른 와이어의 공격이 적에게 맞은 횟수가 쌓이면 공격한다. 자기 와이어의 적중은 세지 않는다.',
   },
@@ -225,7 +219,6 @@ export const PARTS: PartDef[] = [
     damage: 15,
     cooldown: 1,
     per: 100,
-    wire: 8,
     fit: 6,
     desc: '다른 와이어가 준 피해가 쌓이면 공격한다. 화상 같은 지속 피해도 센다. 자기 와이어의 피해는 세지 않는다.',
   },
@@ -238,7 +231,6 @@ export const PARTS: PartDef[] = [
     damage: 12,
     cooldown: 1,
     per: 2,
-    wire: 7,
     fit: 5,
     desc: '적이 쓰러질 때마다 쌓인다(어느 공격이든). 허수아비는 쓰러지지 않아 테스트 모드에서는 발동하지 않는다.',
   },
@@ -251,7 +243,6 @@ export const PARTS: PartDef[] = [
     damage: 25,
     cooldown: 1,
     per: 1,
-    wire: 8,
     fit: 6,
     desc: '플레이어가 맞을 때 반격한다. 게임 모드에서만 발동한다.',
   },
@@ -264,7 +255,6 @@ export const PARTS: PartDef[] = [
     damage: 30,
     cooldown: 0.5,
     per: 2,
-    wire: 8,
     fit: 6,
     desc: '적 탄이 맞지 않고 아슬아슬하게 스쳐 갈 때 쌓인다. 게임 모드에서만 발동한다.',
   },
@@ -649,7 +639,7 @@ export const PARTS: PartDef[] = [
     icon: '⇔',
     range: 'plus',
     wireBonus: 2,
-    desc: '범위 안 입력 파츠의 와이어를 더 길게 그을 수 있다. 빼면 넘치는 칸부터 와이어가 끊긴다.',
+    desc: '범위 안 입력 파츠가 과부하 없이 더 많은 파츠를 달 수 있다.',
   },
   {
     id: 'fire-cat',
@@ -846,10 +836,9 @@ export function statLines(p: PartDef): StatLine[] {
     } else if (p.trigger === 'graze') {
       plain(`쿨타임 ${num(cd)}초 × ${p.per} = 스침 ${num(cd * (p.per ?? 0))}번마다 발동`);
     }
-    plain(`와이어 용량 ${p.wire ?? 0}칸`);
     if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개: 적으면 1개마다 피해 +${Math.round(LOAD_BONUS * 100)}%, 넘으면 피해가 점점 크게 줄어든다`);
   }
-  if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 ${p.weight}칸을 차지`, tone: 'bad' });
+  if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 부하를 파츠 ${p.weight}개만큼 차지`, tone: 'bad' });
   if (p.range) plain(`범위: ${RANGE_NAME[p.range]}`);
   const m = p.mod ?? {};
   if (p.form) plain(`공격 형태: ${FORM_NAME[p.form]}. 한 와이어에서 첫 번째 형태 파츠만 작동`);
@@ -906,7 +895,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 ${change(1 + v)}`);
   add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  add(p.wireBonus, (v) => `범위 안 입력 파츠 와이어 용량 ${signed(Math.round(v))}칸`);
+  add(p.wireBonus, (v) => `범위 안 입력 파츠 적정 파츠 개수 ${signed(Math.round(v))}개`);
   if (p.catalyst) {
     const c = p.catalyst;
     out.push({ text: `범위 안 효과 파츠의 ${c.label} ${c.bonus >= 0 ? '+' : ''}${pct(c.bonus)}`, tone: toneOf(c.bonus, true) });
