@@ -397,11 +397,11 @@ export class Board {
   }
 }
 
-// 적정보다 적으면 1개마다 +LOAD_BONUS, k개 넘으면 −LOAD_PENALTY×k(k+1)/2 (임시값, tuning.ts).
+// 적정보다 적으면 1개마다 +LOAD_BONUS, k개 넘으면 −LOAD_PENALTY×2^(k−1) (임시값, tuning.ts).
 export function loadMul(count: number, fit: number): number {
   if (count <= fit) return 1 + (fit - count) * LOAD_BONUS;
   const k = count - fit;
-  return Math.max(LOAD_MIN, 1 - (LOAD_PENALTY * k * (k + 1)) / 2);
+  return Math.max(LOAD_MIN, 1 - LOAD_PENALTY * 2 ** (k - 1));
 }
 
 export function combine(

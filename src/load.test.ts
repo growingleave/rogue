@@ -12,10 +12,10 @@ describe('wire load', () => {
   });
 
   it('takes away more with each part over the fit count', () => {
-    const steps = [4, 5, 6, 7].map((n) => loadMul(n - 1, 3) - loadMul(n, 3));
-    expect(loadMul(4, 3)).toBeCloseTo(1 - LOAD_PENALTY);
-    expect(loadMul(5, 3)).toBeCloseTo(1 - 3 * LOAD_PENALTY);
-    for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+    // −10%, −20%, −40%, −80%: 넘을수록 두 배씩 깎인다.
+    expect([4, 5, 6, 7].map((n) => loadMul(n, 3))).toEqual([4, 5, 6, 7].map((n) => expect.closeTo(1 - LOAD_PENALTY * 2 ** (n - 4))));
+    expect(loadMul(4, 3)).toBeCloseTo(0.9);
+    expect(loadMul(7, 3)).toBeCloseTo(0.2);
     expect(loadMul(30, 3)).toBe(LOAD_MIN);
   });
 

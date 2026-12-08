@@ -17,10 +17,10 @@ export const BRANCH_DAMAGE = 0.5;
 
 // 와이어 부하(임시값): 입력마다 적정 파츠 개수(fit)가 있다. 와이어의 효과 파츠가
 // 적정보다 적으면 1개 모자랄 때마다 공격 피해 +LOAD_BONUS(일정하게 증가),
-// 많으면 k개 넘을 때 공격 피해 −LOAD_PENALTY×(1+2+…+k) (−5%, −15%, −30%, −50%…처럼 간격이 점점 커짐).
+// 많으면 k개 넘을 때 공격 피해 −LOAD_PENALTY×2^(k−1) (−10%, −20%, −40%, −80%…로 두 배씩 커짐).
 // 순서와 상관없이 와이어 전체의 공격 피해에 한 번만 곱한다. 피해 배수 하한은 LOAD_MIN.
 export const LOAD_BONUS = 0.1;
-export const LOAD_PENALTY = 0.05;
+export const LOAD_PENALTY = 0.1;
 export const LOAD_MIN = 0.1;
 
 export const SHOCK_RADIUS = 160;
