@@ -139,6 +139,8 @@ const adjacent = (a: Cell, b: Cell) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c)
 export class Board {
   private cells: (string | null)[];
   private wires = new Map<string, Cell[]>();
+  // 입력마다 와이어 부하를 공격력과 공격 속도 중 어디에 걸지. 없으면 공격력.
+  private loadStats = new Map<string, LoadStat>();
 
   constructor(
     public rows = 4,
@@ -172,7 +174,10 @@ export class Board {
   set(r: number, c: number, id: string | null): void {
     if (!this.inBounds(r, c)) return;
     const here = { r, c };
-    if (this.get(r, c)?.kind === 'input') this.wires.delete(cellKey(here));
+    if (this.get(r, c)?.kind === 'input') {
+      this.wires.delete(cellKey(here));
+      this.loadStats.delete(cellKey(here));
+    }
     this.cells[r * this.cols + c] = id;
     if (id && PART_BY_ID.get(id)?.kind === 'input') {
       this.cutWiresAt(here);
@@ -183,14 +188,17 @@ export class Board {
   clear(): void {
     this.cells.fill(null);
     this.wires.clear();
+    this.loadStats.clear();
   }
 
   // 빈 칸으로만 옮길 수 있다. 입력 파츠를 옮기면 와이어는 처음부터 다시 그려야 한다.
   move(from: Cell, to: Cell): boolean {
     const part = this.get(from.r, from.c);
     if (!part || !this.inBounds(to.r, to.c) || this.get(to.r, to.c)) return false;
+    const stat = this.loadStatOf(from);
     this.set(from.r, from.c, null);
     this.set(to.r, to.c, part.id);
+    if (part.kind === 'input') this.setLoadStat(to, stat);
     return true;
   }
 
@@ -314,14 +322,24 @@ export class Board {
     return this.findOnWire(cell)?.index ?? -1;
   }
 
-  // 와이어 부하: 작동하는 효과 파츠 개수와 입력의 적정 개수로 정해지는 공격 피해 배수.
+  loadStatOf(input: Cell): LoadStat {
+    return this.loadStats.get(cellKey(input)) ?? 'damage';
+  }
+
+  setLoadStat(input: Cell, stat: LoadStat): void {
+    if (this.get(input.r, input.c)?.kind !== 'input') return;
+    if (stat === 'damage') this.loadStats.delete(cellKey(input));
+    else this.loadStats.set(cellKey(input), stat);
+  }
+
+  // 와이어 부하: 작동하는 효과 파츠 개수와 입력의 적정 개수로 정해지는 배수(공격력 또는 공격 속도에 건다).
   // 무거운 파츠(무게 2)는 2개로 센다. 효과 없는 형태 파츠·빈 칸·독립 파츠는 세지 않는다.
-  loadOf(input: Cell): { count: number; fit: number; mul: number } {
+  loadOf(input: Cell): { count: number; fit: number; mul: number; stat: LoadStat } {
     const fit = this.fitOf(input);
     const count = this.wireEffects(this.wire(input))
       .filter((e) => !e.off)
       .reduce((s, e) => s + (this.get(e.cell.r, e.cell.c)!.weight ?? 1), 0);
-    return { count, fit, mul: loadMul(count, fit) };
+    return { count, fit, mul: loadMul(count, fit), stat: this.loadStatOf(input) };
   }
 
   // 계수 배율과 촉매까지 적용된 파츠.
@@ -379,6 +397,8 @@ export class Board {
 }
 
 // 적정보다 적으면 1개마다 +LOAD_BONUS, k개 넘으면 −LOAD_PENALTY×2^(k−1) (임시값, tuning.ts).
+export type LoadStat = 'damage' | 'rate';
+
 export function loadMul(count: number, fit: number): number {
   if (count <= fit) return 1 + (fit - count) * LOAD_BONUS;
   const k = count - fit;
@@ -424,7 +444,8 @@ export function activate(board: Board, input: Cell): Activation | null {
   const effects = board.effectsOn(input).map((e) => e.part);
   const form = effects.find((e) => e.form)?.form ?? 'projectile';
   const attack = combine(effects, board.boostBonus(input), part.damage ?? BASE_ATTACK.damage, form);
-  attack.damage *= board.loadOf(input).mul;
+  const load = board.loadOf(input);
+  if (load.stat === 'damage') attack.damage *= load.mul;
   return { cells: [input, ...board.wire(input)], attack };
 }
 
@@ -434,5 +455,8 @@ export function intervalOf(board: Board, input: Cell): number {
   if (part?.kind !== 'input') return Infinity;
   let mul = board.accelFor(input);
   for (const { part: e } of board.effectsOn(input)) mul *= cooldownMulOf(e.mod?.rate ?? 0);
+  // 와이어 부하를 공격 속도에 걸면: +20%면 그만큼 자주, −20%면 쿨타임이 그만큼 길어진다.
+  const load = board.loadOf(input);
+  if (load.stat === 'rate') mul *= cooldownMulOf(load.mul - 1);
   return (part.cooldown ?? 1) * mul;
 }

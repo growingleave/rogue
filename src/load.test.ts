@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Board, activate, loadMul } from './board';
+import { Board, activate, intervalOf, loadMul } from './board';
 import { LOAD_BONUS, LOAD_MIN, LOAD_PENALTY } from './tuning';
 
 const at = (r: number, c: number) => ({ r, c });
@@ -54,5 +54,33 @@ describe('wire load', () => {
     };
     expect(fit('in-timer')).toBeLessThan(fit('in-hits'));
     expect(fit('in-hits')).toBeLessThan(fit('in-damage'));
+  });
+
+  it('can put the load on attack speed instead of damage, and keeps the choice when the input moves', () => {
+    const b = new Board(2, 8);
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'power');
+    b.setWire(at(0, 0), [at(0, 1)]);
+    // 적정 4개에 1개: +30%.
+    expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(10 * 1.3 * 1.3);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1);
+    b.setLoadStat(at(0, 0), 'rate');
+    expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(13);
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.3);
+    b.move(at(0, 0), at(1, 0));
+    expect(b.loadStatOf(at(1, 0))).toBe('rate');
+    b.set(1, 0, null);
+    b.set(1, 0, 'in-timer');
+    expect(b.loadStatOf(at(1, 0))).toBe('damage');
+  });
+
+  it('slows the input down when overloaded on attack speed', () => {
+    const b = new Board(1, 10);
+    b.set(0, 0, 'in-timer');
+    for (let c = 1; c <= 6; c++) b.set(0, c, 'power');
+    b.setWire(at(0, 0), [1, 2, 3, 4, 5, 6].map((c) => at(0, c)));
+    b.setLoadStat(at(0, 0), 'rate');
+    // 6개는 적정보다 2개 많아 −20%: 쿨타임 ×1.2.
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.2);
   });
 });

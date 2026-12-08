@@ -1,10 +1,14 @@
-import { activate, intervalOf, type Board, type Cell } from './board';
+import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat } from './board';
 import type { Game } from './game';
 import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const LOAD_STAT_NAME: Record<LoadStat, string> = { damage: '공격력', rate: '공격 속도' };
+const loadPct = (mul: number) => Math.round((mul - 1) * 100);
+const signedPct = (pct: number) => (pct > 0 ? `+${pct}%` : pct < 0 ? `−${-pct}%` : '±0%');
 const UNIT = 100;
 
 
@@ -519,6 +523,15 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
           const badge = weightBadge(part);
           if (badge) el.append(badge);
           if (off) el.append(span('off-tag', '효과 없음'));
+          if (part.kind === 'input') {
+            // 와이어 부하: 지금 이 입력에 걸린 버프·디버프를 칸 위에 크게 보여준다.
+            const load = board.loadOf({ r, c });
+            const pct = loadPct(load.mul);
+            const tone = pct > 0 ? 'good' : pct < 0 ? 'bad' : 'even';
+            const tag = span(`load-tag ${tone}`, `${load.stat === 'damage' ? '공' : '속'} ${signedPct(pct)}`);
+            tag.title = `와이어 부하: 효과 파츠 ${load.count}/${load.fit}개(적정), ${LOAD_STAT_NAME[load.stat]} ${signedPct(pct)}`;
+            el.append(tag);
+          }
         }
         if (isPicked && !locked) {
           const del = document.createElement('button');
@@ -585,7 +598,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         : part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
           : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
-      return showPart(part, extra, hint, board.isOff(picked));
+      showPart(part, extra, hint, board.isOff(picked));
+      if (part.kind === 'input') {
+        roots.info.querySelector('.info-title')!.after(loadPanel(picked));
+        roots.info.classList.add('with-load');
+      }
+      return;
     }
     if (selected) {
       showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.');
@@ -651,10 +669,57 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   // 와이어 부하: 적정 개수보다 적으면 버프, 넘으면 디버프. 공격 피해에 이미 반영된 값.
   function loadLine(cell: Cell): string {
-    const { count, fit, mul } = board.loadOf(cell);
-    const pct = Math.round((mul - 1) * 100);
-    const state = pct > 0 ? `피해 +${pct}%` : pct < 0 ? `과부하 피해 ${pct}%` : '피해 그대로';
-    return `효과 파츠 ${count}/${fit}개(적정): ${state} (위 피해에 이미 반영됨)`;
+    const { count, fit, mul, stat } = board.loadOf(cell);
+    const pct = loadPct(mul);
+    const name = LOAD_STAT_NAME[stat];
+    const state = pct > 0 ? `${name} ${signedPct(pct)}` : pct < 0 ? `과부하 ${name} ${signedPct(pct)}` : `${name} 그대로`;
+    return `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`;
+  }
+
+  // 입력 파츠를 눌렀을 때: 부하를 걸 능력치 고르기 + 효과 파츠 개수별 버프·디버프 막대.
+  function loadPanel(cell: Cell): HTMLElement {
+    const { count, fit, mul, stat } = board.loadOf(cell);
+    const box = document.createElement('div');
+    box.className = 'load-panel';
+    const head = document.createElement('div');
+    head.className = 'load-head';
+    head.append(span('load-title', `부하 ${count}/${fit}개 · ${LOAD_STAT_NAME[stat]} ${signedPct(loadPct(mul))}`));
+    for (const s of ['damage', 'rate'] as LoadStat[]) {
+      const b = document.createElement('button');
+      b.className = `tool load-stat${s === stat ? ' active' : ''}`;
+      b.textContent = LOAD_STAT_NAME[s];
+      b.disabled = locked;
+      b.addEventListener('click', () => {
+        board.setLoadStat(cell, s);
+        opts.onChange?.();
+        refresh();
+      });
+      head.append(b);
+    }
+    // 0개부터 적정+4개(또는 지금 개수+1)까지. 위로는 버프, 아래로는 디버프.
+    const last = Math.max(fit + 4, count + 1);
+    const chart = document.createElement('div');
+    chart.className = 'load-chart';
+    for (let n = 0; n <= last; n++) {
+      const pct = loadPct(loadMul(n, fit));
+      const col = document.createElement('div');
+      col.className = `load-col${n === count ? ' now' : ''}${n === fit ? ' fit' : ''}`;
+      const up = document.createElement('div');
+      up.className = 'load-up';
+      const down = document.createElement('div');
+      down.className = 'load-down';
+      const bar = document.createElement('div');
+      bar.className = `load-bar ${pct >= 0 ? 'good' : 'bad'}`;
+      bar.style.height = `${Math.round((Math.min(100, Math.abs(pct)) / 100) * 13)}px`;
+      const val = span('load-val', signedPct(pct));
+      if (pct >= 0) up.append(val, bar);
+      else down.append(bar, val);
+      col.append(up, down, span('load-n', n === count ? `▲${n}` : `${n}`));
+      col.title = `효과 파츠 ${n}개: ${LOAD_STAT_NAME[stat]} ${signedPct(pct)}`;
+      chart.append(col);
+    }
+    box.append(head, chart);
+    return box;
   }
 
   function wireUse(input: Cell): string {
@@ -681,12 +746,14 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     }
     const desc = document.createElement('p');
     desc.textContent = `${part.desc} ${hint}`;
+    roots.info.classList.remove('with-load');
     roots.info.replaceChildren(title, list, desc);
   }
 
   function showText(text: string): void {
     const p = document.createElement('p');
     p.textContent = text;
+    roots.info.classList.remove('with-load');
     roots.info.replaceChildren(p);
   }
 
