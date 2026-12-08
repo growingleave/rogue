@@ -176,7 +176,7 @@ export const PARTS: PartDef[] = [
     damage: 10,
     cooldown: 1,
     wire: 6,
-    fit: 3,
+    fit: 4,
     desc: '쿨타임마다 와이어를 따라 신호를 보내 가장 가까운 적을 공격한다.',
   },
   {
@@ -188,7 +188,7 @@ export const PARTS: PartDef[] = [
     damage: 8,
     cooldown: 0.5,
     wire: 6,
-    fit: 3,
+    fit: 4,
     desc: '움직인 거리가 쌓이면 와이어를 따라 신호를 보내 공격한다. 멈춰 있으면 발동하지 않는다.',
   },
   {
@@ -200,7 +200,7 @@ export const PARTS: PartDef[] = [
     damage: 14,
     cooldown: 0.8,
     wire: 7,
-    fit: 4,
+    fit: 5,
     desc: '멈춰 있는 동안 쿨타임마다 공격한다. 움직이는 동안은 쌓이지 않는다.',
   },
   {
@@ -213,7 +213,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 10,
     wire: 7,
-    fit: 4,
+    fit: 5,
     desc: '다른 와이어의 공격이 적에게 맞은 횟수가 쌓이면 공격한다. 자기 와이어의 적중은 세지 않는다.',
   },
   {
@@ -226,7 +226,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 100,
     wire: 8,
-    fit: 5,
+    fit: 6,
     desc: '다른 와이어가 준 피해가 쌓이면 공격한다. 화상 같은 지속 피해도 센다. 자기 와이어의 피해는 세지 않는다.',
   },
   {
@@ -239,7 +239,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 2,
     wire: 7,
-    fit: 4,
+    fit: 5,
     desc: '적이 쓰러질 때마다 쌓인다(어느 공격이든). 허수아비는 쓰러지지 않아 테스트 모드에서는 발동하지 않는다.',
   },
   {
@@ -252,7 +252,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 1,
     wire: 8,
-    fit: 5,
+    fit: 6,
     desc: '플레이어가 맞을 때 반격한다. 게임 모드에서만 발동한다.',
   },
   {
@@ -265,7 +265,7 @@ export const PARTS: PartDef[] = [
     cooldown: 0.5,
     per: 2,
     wire: 8,
-    fit: 5,
+    fit: 6,
     desc: '적 탄이 맞지 않고 아슬아슬하게 스쳐 갈 때 쌓인다. 게임 모드에서만 발동한다.',
   },
   {

@@ -31,9 +31,9 @@ describe('wire load', () => {
     const two = build(['sniper', 'burn', 'explode', 'overdrive', 'power']);
     const a = activate(one, at(0, 0))!.attack;
     expect(a.damage).toBeCloseTo(activate(two, at(0, 0))!.attack.damage);
-    expect(a.damage).toBeCloseTo(10 * 1.3 * 1.8 * 2.2 * loadMul(5, 3));
+    expect(a.damage).toBeCloseTo(10 * 1.3 * 1.8 * 2.2 * loadMul(5, 4));
     expect(a.burnCoef).toBeCloseTo(0.65);
-    expect(one.loadOf(at(0, 0))).toMatchObject({ count: 5, fit: 3 });
+    expect(one.loadOf(at(0, 0))).toMatchObject({ count: 5, fit: 4 });
   });
 
   it('does not count empty cells or a second form part that does nothing', () => {
