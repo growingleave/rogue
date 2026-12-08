@@ -13,7 +13,7 @@ describe('graded parts', () => {
   it('grows upsides and shrinks downsides for the upgraded grade', () => {
     const od = gradePart(PART_BY_ID.get('overdrive')!, 1);
     expect(od.id).toBe('overdrive+');
-    expect(od.mod!.damageMul).toBeCloseTo(1.75);
+    expect(od.mod!.damageMul).toBeCloseTo(2.2);
     expect(od.mod!.rate).toBeCloseTo(-0.18);
   });
 
@@ -33,7 +33,10 @@ describe('graded parts', () => {
   it('has no grades for scaler parts and no projectile part any more', () => {
     expect(PART_BY_ID.has('scale-up+')).toBe(false);
     expect(PART_BY_ID.has('projectile')).toBe(false);
-    expect(ALL_PARTS.length).toBe(PARTS.length * 3 - 2 * 3);
+    // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기)는 목록에서 빠진다.
+    expect(ALL_PARTS.length).toBe((PARTS.length - 1) * 3 - 2 * 2);
+    expect(ALL_PARTS.some((p) => p.base === 'swing' || p.id === 'swing')).toBe(false);
+    expect(PART_BY_ID.has('swing')).toBe(true);
   });
 });
 

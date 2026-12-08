@@ -48,7 +48,7 @@ const BUILDS: Build[] = [
       [1, 0, 'in-timer+'], [1, 1, 'rapid+'], [1, 2, 'explode+'], [1, 3, 'pierce+'], [2, 3, 'power+'],
       [3, 0, 'in-still+'], [3, 1, 'laser+'], [3, 2, 'burn+'], [2, 1, 'boost+'],
       [0, 0, 'in-move'], [0, 1, 'shotgun+'], [0, 2, 'explode+'], [2, 0, 'accel+'], [0, 3, 'boost'],
-      [4, 1, 'scale-up'], [2, 4, 'boost-wide'],
+      [2, 2, 'scale-up'], [2, 4, 'boost-wide'],
     ],
     wires: [[1, 0, [[1, 1], [1, 2], [1, 3], [2, 3]]], [3, 0, [[3, 1], [3, 2]]], [0, 0, [[0, 1], [0, 2]]]],
   },
@@ -59,7 +59,8 @@ const BUILDS: Build[] = [
       [1, 0, 'in-timer+'], [1, 1, 'rapid+'], [1, 2, 'explode+'], [1, 3, 'pierce+'], [2, 3, 'power+'],
       [3, 0, 'in-still+'], [3, 1, 'laser+'], [3, 2, 'burn+'], [2, 1, 'boost+'],
       [0, 0, 'in-move+'], [0, 1, 'shotgun+'], [0, 2, 'explode+'], [2, 0, 'accel+'], [0, 3, 'boost+'],
-      [4, 1, 'scale-up'], [2, 4, 'boost-wide+'], [2, 2, 'boost+'], [4, 3, 'scale-up'], [3, 3, 'power+'],
+      // 증폭기는 오른쪽 1칸만 맡는다: (2,2) 증폭기 → (2,3) 공격력+.
+      [2, 2, 'scale-up'], [2, 4, 'boost-wide+'], [4, 2, 'boost+'], [3, 3, 'power+'],
     ],
     wires: [[1, 0, [[1, 1], [1, 2], [1, 3], [2, 3]]], [3, 0, [[3, 1], [3, 2], [3, 3]]], [0, 0, [[0, 1], [0, 2]]]],
   },

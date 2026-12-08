@@ -154,6 +154,7 @@ export class BossFight {
   }
 
   register(foe: Foe, kind: BossKind, role = 0, gen = 0, scale = foe.maxHp / (BOSSES[kind].hp || 1)): void {
+    foe.boss = true;
     this.brains.set(foe.id, {
       kind,
       phase: 1,

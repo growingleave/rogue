@@ -1,6 +1,6 @@
 import { activate, intervalOf, type Board, type Cell } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, FORM_NAME, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
+import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
@@ -88,21 +88,30 @@ const PRESETS: Preset[] = [
   {
     name: '증폭 과출력',
     parts: [
-      [1, 0, 'in-timer'],
+      [0, 1, 'in-timer'],
       [1, 1, 'overdrive'],
-      [0, 0, 'scale-up'],
+      [1, 0, 'scale-up'],
       [2, 2, 'boost-wide'],
     ],
-    wires: [[[1, 0], [[1, 1]]]],
+    wires: [[[0, 1], [[1, 1]]]],
   },
   {
     name: '반전 산탄',
     parts: [
-      [1, 0, 'in-timer'],
+      [0, 1, 'in-timer'],
       [1, 1, 'shotgun'],
-      [2, 1, 'scale-flip'],
+      [1, 0, 'scale-flip'],
     ],
-    wires: [[[1, 0], [[1, 1]]]],
+    wires: [[[0, 1], [[1, 1]]]],
+  },
+  {
+    name: '반전 쓰레기',
+    parts: [
+      [0, 1, 'in-timer'],
+      [1, 1, 'junk'],
+      [1, 0, 'scale-flip'],
+    ],
+    wires: [[[0, 1], [[1, 1]]]],
   },
   {
     name: '누적 연계',
@@ -216,7 +225,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   buildGrid();
 
   const counts = new Map<string, HTMLSpanElement>();
-  for (const part of run ? ALL_PARTS : PARTS) {
+  for (const part of run ? ALL_PARTS : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id))) {
     const tile = document.createElement('button');
     tile.className = `tile kind-${part.kind}${gradeClass(part)}`;
     tile.title = part.name;
@@ -540,7 +549,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       const btn = tabButtons.get(t.group)!;
       const n = run
         ? ALL_PARTS.filter((p) => partGroup(p) === t.group).reduce((s, p) => s + run.count(p.id), 0)
-        : PARTS.filter((p) => partGroup(p) === t.group).length;
+        : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id) && partGroup(p) === t.group).length;
       btn.textContent = `${t.label} ${n}`;
       btn.classList.toggle('active', t.group === tab);
     }

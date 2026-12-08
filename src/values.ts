@@ -72,6 +72,10 @@ export const PART_VALUE: Record<string, number> = {
   'accelshot': 0.064,
   'accelshot+': 0.094,
   'accelshot-': 0.046,
+  // 임시(아직 측정 전): 모든 능력치가 떨어지는 파츠. npm run values를 다시 돌리면 실제 값으로 바뀐다.
+  'junk': -0.5,
+  'junk+': -0.35,
+  'junk-': -0.6,
   'explode': 2.557,
   'explode+': 3.8,
   'explode-': 1.693,

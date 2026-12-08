@@ -11,7 +11,7 @@ export const BURN_TIME = 2;
 export const LASER_LENGTH = 520;
 export const LASER_TIME = 0.35;
 export const LASER_TICKS = 5;
-export const LASER_TICK_DAMAGE = 0.3;
+export const LASER_TICK_DAMAGE = 0.34;
 export const BRANCH_LENGTH = 0.5;
 export const BRANCH_DAMAGE = 0.5;
 
@@ -21,6 +21,13 @@ export const SIGNAL_DECAY = 0.9;
 
 export const SHOCK_RADIUS = 160;
 export const SHOCK_TIME = 0.3;
+// 충격파는 가까울수록 아프다: 반경의 SHOCK_CLOSE 안은 피해 ×SHOCK_NEAR_DAMAGE, 그 바깥은 끝까지 줄어 ×SHOCK_FAR_DAMAGE.
+// 반경이 사거리 배수를 따르므로 사거리가 늘면 최대 피해 범위도 같이 넓어진다.
+export const SHOCK_CLOSE = 0.35;
+export const SHOCK_NEAR_DAMAGE = 1.4;
+export const SHOCK_FAR_DAMAGE = 0.5;
+// 감전으로 튄 적이 기절하는 시간(초). 보스는 기절하지 않는다.
+export const SHOCK_STUN = 0.3;
 
 // 자동 조준은 이 거리 안의 적만 노린다(넓은 맵).
 export const TARGET_RANGE = 650;
@@ -29,11 +36,11 @@ export const TARGET_RANGE = 650;
 export const SWING_RADIUS = 110;
 export const SWING_ANGLE = (120 * Math.PI) / 180;
 export const SWING_EXTRA = (40 * Math.PI) / 180;
-// 오라: 플레이어 둘레. 1초 동안 5번, 1번에 공격 피해의 25%. 탄 수가 하나 늘 때마다 반경 +30%.
-export const AURA_RADIUS = 100;
+// 오라: 플레이어 둘레. 1초 동안 5번, 1번에 공격 피해의 35%. 반경은 사거리 배수에 비례하고, 탄 수가 하나 늘 때마다 +30%.
+export const AURA_RADIUS = 120;
 export const AURA_TIME = 1;
 export const AURA_TICKS = 5;
-export const AURA_TICK_DAMAGE = 0.25;
+export const AURA_TICK_DAMAGE = 0.35;
 // 낙뢰: 목표 자리에 0.3초 뒤 떨어진다.
 export const STRIKE_DELAY = 0.3;
 export const STRIKE_RADIUS = 45;
@@ -71,7 +78,7 @@ export const SPLIT_ORBIT_RADIUS = 100;
 export const ORBIT_SETTLE = 0.35;
 
 // 터렛: 지금 선 자리에 설치되어 스스로 쏜다(설치 중엔 플레이어가 직접 쏘지 않는다).
-// 터렛의 쿨타임(아래 TURRET_TICK)은 레이저·오라 같은 다른 형태의 5틱 관례에 맞춘 값(4 ÷ 5 = 0.8초)이다.
+// 터렛은 4초 동안 1초마다 쏜다(4발).
 export const TURRET_TIME = 4;
-export const TURRET_TICK = 0.8;
+export const TURRET_TICK = 1;
 export const MAX_TURRETS = 3;

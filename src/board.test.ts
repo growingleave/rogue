@@ -27,16 +27,16 @@ describe('ranges', () => {
 });
 
 describe('coefficient scaling', () => {
-  it('multiplies every shown change: +50% becomes +100% when doubled', () => {
+  it('multiplies every shown change: +80% becomes +160% when doubled', () => {
     const od = PART_BY_ID.get('overdrive')!;
     const doubled = scalePart(od, 2).mod!;
-    expect(doubled.damageMul).toBeCloseTo(2);
+    expect(doubled.damageMul).toBeCloseTo(2.6);
     expect(doubled.rate).toBeCloseTo(-0.6);
     const flipped = scalePart(od, -1).mod!;
-    expect(flipped.damageMul).toBeCloseTo(0.5);
+    expect(flipped.damageMul).toBeCloseTo(0.2);
     expect(flipped.rate).toBeCloseTo(0.3);
     const halved = scalePart(od, 0.5).mod!;
-    expect(halved.damageMul).toBeCloseTo(1.25);
+    expect(halved.damageMul).toBeCloseTo(1.4);
     expect(halved.rate).toBeCloseTo(-0.15);
   });
 
@@ -65,29 +65,52 @@ describe('coefficient scaling', () => {
     expect(scalePart(PART_BY_ID.get('accel')!, 2).accelRate).toBeCloseTo(0.66);
   });
 
-  it('applies scaler parts on the board to effects in their range', () => {
+  it('applies scaler parts to the one cell on their right', () => {
     const b = new Board();
-    b.set(0, 0, 'in-timer');
-    b.set(0, 1, 'overdrive');
-    b.setWire(at(0, 0), [at(0, 1)]);
+    b.set(0, 1, 'in-timer');
+    b.set(1, 1, 'overdrive');
+    b.setWire(at(0, 1), [at(1, 1)]);
     b.set(1, 0, 'scale-up');
-    expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(20);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.6);
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(26);
+    expect(intervalOf(b, at(0, 1))).toBeCloseTo(1.6);
     b.set(1, 0, null);
-    b.set(1, 1, 'scale-flip');
-    expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(5);
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.3);
+    // 오른쪽이 아니면(아래·대각선) 효과가 없다.
+    b.set(2, 1, 'scale-up');
+    b.set(2, 2, 'scale-up');
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(18);
+    b.set(2, 1, null);
+    b.set(2, 2, null);
+    b.set(1, 0, 'scale-flip');
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(2);
+    expect(intervalOf(b, at(0, 1))).toBeCloseTo(1 / 1.3);
   });
 
   it('turns a flipped shotgun into a single, stronger shot', () => {
     const b = new Board();
-    b.set(0, 0, 'in-timer');
-    b.set(0, 1, 'shotgun');
-    b.set(1, 1, 'scale-flip');
-    b.setWire(at(0, 0), [at(0, 1)]);
-    const a = activate(b, at(0, 0))!.attack;
+    b.set(0, 1, 'in-timer');
+    b.set(1, 1, 'shotgun');
+    b.set(1, 0, 'scale-flip');
+    b.setWire(at(0, 1), [at(1, 1)]);
+    const a = activate(b, at(0, 1))!.attack;
     expect(a.count).toBe(1);
     expect(a.damage).toBeCloseTo(14);
+  });
+
+  it('turns junk into an all-round upgrade when flipped', () => {
+    const b = new Board();
+    b.set(0, 1, 'in-timer');
+    b.set(1, 1, 'junk');
+    b.setWire(at(0, 1), [at(1, 1)]);
+    const worse = activate(b, at(0, 1))!.attack;
+    expect(worse.damage).toBeCloseTo(7);
+    expect(worse.range).toBeCloseTo(0.7);
+    expect(intervalOf(b, at(0, 1))).toBeCloseTo(1.3);
+    b.set(1, 0, 'scale-flip');
+    const better = activate(b, at(0, 1))!.attack;
+    expect(better.damage).toBeCloseTo(13);
+    expect(better.range).toBeCloseTo(1.3);
+    expect(better.speed).toBeGreaterThan(worse.speed);
+    expect(intervalOf(b, at(0, 1))).toBeCloseTo(1 / 1.3);
   });
 });
 
@@ -257,7 +280,7 @@ describe('statLines', () => {
 
   it('doubles every shown number under a doubling scaler', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
-    expect(lines).toEqual(['피해 +100%', '공격 속도 -60%']);
+    expect(lines).toEqual(['피해 +160%', '공격 속도 -60%']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
     expect(flipped).toContainEqual({ text: '폭발 피해 = 공격 피해 × -0.5', tone: 'bad' });
   });
@@ -299,7 +322,7 @@ describe('activate', () => {
     const a = activate(b, at(0, 0))!.attack;
     expect(a.form).toBe('laser');
     expect(a.count).toBe(3);
-    expect(a.damage).toBeCloseTo(10 * 0.6 * (1 - 0.2 * SIGNAL_DECAY));
+    expect(a.damage).toBeCloseTo(10 * 0.6);
   });
 
   it('gives the same attack whichever order shotgun and laser come in', () => {
@@ -322,11 +345,11 @@ describe('activate', () => {
     b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)]);
     const a = activate(b, at(0, 0))!.attack;
     expect(a.form).toBe('laser');
-    expect(a.damage).toBeCloseTo(8);
+    expect(a.damage).toBeCloseTo(10);
     expect(b.isOff(at(0, 2))).toBe(true);
     expect(b.isOff(at(0, 1))).toBe(false);
     expect(b.effectIndex(at(0, 3))).toBe(1);
-    expect(a.burnCoef).toBeCloseTo(0.5 * SIGNAL_DECAY);
+    expect(a.burnCoef).toBeCloseTo(0.65 * SIGNAL_DECAY);
   });
 
   it('adds boost damage once per boost next to the input or a wired effect', () => {
@@ -383,15 +406,6 @@ describe('new boosts', () => {
     b.set(0, 0, 'overcharge');
     expect(activate(b, at(1, 0))!.attack.damage).toBeCloseTo(18);
     expect(intervalOf(b, at(1, 0))).toBeCloseTo(1.5);
-  });
-
-  it('grows the explosion radius of effect parts next to a blast amplifier', () => {
-    const b = new Board();
-    b.set(1, 0, 'in-timer');
-    b.set(1, 1, 'explode');
-    b.setWire(at(1, 0), [at(1, 1)]);
-    b.set(0, 1, 'blast-amp');
-    expect(activate(b, at(1, 0))!.attack.explodeRadius).toBeCloseTo(55 * 1.5);
   });
 
   it('treats wider scatter as a downside when grading', () => {

@@ -31,7 +31,11 @@ import {
   POISON_STACKS,
   POISON_TIME,
   REPEAT_DELAY,
+  SHOCK_CLOSE,
+  SHOCK_FAR_DAMAGE,
+  SHOCK_NEAR_DAMAGE,
   SHOCK_RADIUS,
+  SHOCK_STUN,
   SHOCK_RANGE,
   SHOCK_TIME,
   SLOW_TIME,
@@ -87,6 +91,10 @@ export interface Foe {
   markUntil: number;
   slow: number;
   slowUntil: number;
+  // 감전 기절이 풀리는 시각. 기절한 적은 움직이지도 공격하지도 않는다.
+  stunUntil: number;
+  // 보스(분열체 포함): 처형·기절이 듣지 않고 넉백이 약하다.
+  boss: boolean;
   flash: number;
   // 마지막으로 명중 파편을 띄운 시각. 레이저처럼 자주 맞을 때 파편이 너무 많아지지 않게 한다.
   sparkAt: number;
@@ -367,6 +375,8 @@ export class Game {
       markUntil: 0,
       slow: 0,
       slowUntil: 0,
+      stunUntil: 0,
+      boss: false,
       flash: 0,
       sparkAt: -1,
       dead: false,
@@ -377,6 +387,7 @@ export class Game {
 
   // 빙결로 느려진 적의 이동속도 배수.
   speedFactor(f: Foe): number {
+    if (f.stunUntil > this.time) return 0;
     return f.slowUntil > this.time ? 1 - f.slow : 1;
   }
 
@@ -755,7 +766,7 @@ export class Game {
     this.auras.push({
       source,
       attack: a,
-      radius: AURA_RADIUS * (a.size / BASE_SIZE) * Math.sqrt(a.range) * (1 + 0.3 * (a.count - 1)),
+      radius: AURA_RADIUS * (a.size / BASE_SIZE) * a.range * (1 + 0.3 * (a.count - 1)),
       life: AURA_TIME,
       ticksLeft: AURA_TICKS,
       nextTick: 0,
@@ -901,7 +912,10 @@ export class Game {
         const band = d.r + ring.attack.size * 2;
         if (ring.hit.has(d.id) || Math.abs(Math.hypot(d.x - ring.x, d.y - ring.y) - ring.r) > band) continue;
         ring.hit.add(d.id);
-        const a = ring.attack;
+        // 가까울수록 아프다: 최대 피해 범위(반경의 SHOCK_CLOSE) 안은 ×NEAR, 끝으로 갈수록 ×FAR까지 줄어든다.
+        const k = Math.max(0, (ring.r / ring.maxR - SHOCK_CLOSE) / (1 - SHOCK_CLOSE));
+        const mul = SHOCK_NEAR_DAMAGE + (SHOCK_FAR_DAMAGE - SHOCK_NEAR_DAMAGE) * Math.min(1, k);
+        const a = { ...ring.attack, damage: ring.attack.damage * mul };
         this.strikeFoe(d, a.damage, a, ring.source);
         this.effects(this.hitFrom(a, ring.source, d, Math.atan2(d.y - ring.y, d.x - ring.x)), d);
       }
@@ -978,7 +992,7 @@ export class Game {
     const crit = a.critChance > 0 && Math.random() < a.critChance;
     const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source, crit ? '#ffe066' : hitColor(a), crit);
     if (a.lifesteal > 0 && dealt > 0) this.hp = Math.min(this.maxHp, this.hp + dealt * a.lifesteal);
-    if (a.executeAt > 0 && !d.dead && d.kind !== 'boss' && d.hp <= d.maxHp * a.executeAt) {
+    if (a.executeAt > 0 && !d.dead && !d.boss && d.hp <= d.maxHp * a.executeAt) {
       this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
       this.hurtFoe(d, d.hp);
     }
@@ -1002,14 +1016,19 @@ export class Game {
       d.slowUntil = this.time + SLOW_TIME;
     }
     if (a.knockback > 0 && !d.dead) {
-      const push = a.knockback / Math.max(1, d.r / 13) / (d.kind === 'boss' ? 4 : 1);
+      const push = a.knockback / Math.max(1, d.r / 13) / (d.boss ? 4 : 1);
       d.x = Math.min(Math.max(d.x + Math.cos(h.angle) * push, d.r), this.worldW - d.r);
       d.y = Math.min(Math.max(d.y + Math.sin(h.angle) * push, d.r), this.worldH - d.r);
     }
     if (a.shockCoef > 0) {
-      const next = this.nearestFoe(d.x, d.y, [d.id], SHOCK_RANGE);
-      if (next) {
+      // 맞은 적 근처의 다른 적 여럿(shockCount명)에게 튀고, 튄 적은 잠깐 기절한다(보스 제외).
+      const skip = [d.id];
+      for (let i = 0; i < Math.max(1, a.shockCount); i++) {
+        const next = this.nearestFoe(d.x, d.y, skip, SHOCK_RANGE);
+        if (!next) break;
+        skip.push(next.id);
         this.damage(next, base * a.shockCoef, '#bfe0ff', h.source);
+        if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
         this.zaps.push({ points: [[d.x, d.y], [(d.x + next.x) / 2 + 8, (d.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
       }
     }
@@ -1413,6 +1432,17 @@ export class Game {
         g.lineWidth = 2;
         g.beginPath();
         g.arc(d.x, d.y, d.r + 5, 0, Math.PI * 2);
+        g.stroke();
+      }
+      // 기절: 머리 위에 노란 번개 표시.
+      if (d.stunUntil > this.time) {
+        g.strokeStyle = '#ffe36b';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(d.x - 5, d.y - d.r - 12);
+        g.lineTo(d.x + 1, d.y - d.r - 7);
+        g.lineTo(d.x - 2, d.y - d.r - 5);
+        g.lineTo(d.x + 5, d.y - d.r);
         g.stroke();
       }
     }

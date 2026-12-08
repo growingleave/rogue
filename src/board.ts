@@ -29,6 +29,7 @@ export interface AttackSpec {
   accelShot: number;
   poisonCoef: number;
   shockCoef: number;
+  shockCount: number;
   bounce: number;
   markCoef: number;
   critChance: number;
@@ -55,6 +56,7 @@ const ADD_SPEC = [
   'accelShot',
   'poisonCoef',
   'shockCoef',
+  'shockCount',
   'bounce',
   'markCoef',
   'critChance',
@@ -93,6 +95,7 @@ export const BASE_ATTACK: AttackSpec = {
   accelShot: 0,
   poisonCoef: 0,
   shockCoef: 0,
+  shockCount: 0,
   bounce: 0,
   markCoef: 0,
   critChance: 0,
@@ -104,6 +107,7 @@ export const BASE_ATTACK: AttackSpec = {
 };
 
 const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
+  right: [{ r: 0, c: 1 }],
   plus: [
     { r: -1, c: 0 },
     { r: 1, c: 0 },
@@ -415,6 +419,7 @@ export function combine(
   a.pierce = Math.max(0, Math.round(a.pierce));
   a.omni = Math.max(0, Math.round(a.omni));
   a.bounce = Math.max(0, Math.round(a.bounce));
+  a.shockCount = Math.max(0, Math.round(a.shockCount));
   for (const key of ADD_SPEC) a[key] = Math.max(0, a[key]);
   a.critChance = Math.min(1, a.critChance);
   a.slow = Math.min(0.8, a.slow);

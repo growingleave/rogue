@@ -95,6 +95,39 @@ describe('hit effects', () => {
     expect(field.kills).toBe(3);
   });
 
+  it('shock zaps up to three nearby enemies and stuns them, but never a boss', () => {
+    const { game } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'shock']],
+      [[1, 1]],
+      [
+        { x: 320, y: 300, hp: 1e6 },
+        { x: 340, y: 340, hp: 1e6 },
+        { x: 340, y: 260, hp: 1e6 },
+        { x: 360, y: 300, hp: 1e6 },
+        { x: 380, y: 360, hp: 1e6 },
+      ],
+    );
+    run(game, 0.02);
+    game.foes[2].boss = true;
+    run(game, 1.6);
+    const zapped = game.foes.slice(1).filter((f) => lost(f) > 0);
+    expect(zapped.length).toBe(3);
+    expect(game.foes[2].stunUntil).toBe(0);
+    expect(zapped.some((f) => f !== game.foes[2] && f.stunUntil > 0)).toBe(true);
+  });
+
+  it('shockwave hurts nearby enemies more than ones at its edge', () => {
+    const { game } = setup(
+      [[1, 0, 'in-timer'], [1, 1, 'shockwave']],
+      [[1, 1]],
+      [{ x: 240, y: 300, hp: 1e6 }, { x: 345, y: 300, hp: 1e6 }],
+    );
+    run(game, 1.4);
+    const [near, far] = game.foes;
+    expect(lost(far)).toBeGreaterThan(0);
+    expect(lost(near)).toBeGreaterThan(lost(far) * 1.5);
+  });
+
   it('marks make enemies take more damage', () => {
     const plain = setup([[1, 0, 'in-timer']], [], [{ x: 320, y: 300, hp: 1e6 }]);
     const marked = setup([[1, 0, 'in-timer'], [1, 1, 'mark']], [[1, 1]], [{ x: 320, y: 300, hp: 1e6 }]);

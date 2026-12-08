@@ -285,6 +285,8 @@ export class WaveDirector implements Director {
   private think(f: Foe, dt: number, game: Game): void {
     const st = this.states.get(f.id);
     if (!st) return;
+    // 감전 기절: 움직이지도 쏘지도 않는다.
+    if (f.stunUntil > game.time) return;
     const def = ENEMIES[st.kind];
     const dmg = damageScale(this.wave);
     const px = game.player.x;
