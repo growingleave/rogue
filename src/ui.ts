@@ -576,12 +576,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (picked) {
       const part = board.effective(picked.r, picked.c)!;
       const scale = board.scaleAt(picked);
-      const order = board.effectIndex(picked);
       const extra = part.kind === 'input' ? inputSummary(picked) : [];
-      if (order > 0) {
-        const strength = Math.round(board.signalAt(picked) * 100);
-        extra.unshift(`신호 세기 ${strength}%: 와이어의 ${order + 1}번째 효과 파츠 (위 수치에 이미 반영됨)`);
-      }
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
         extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
       }
@@ -651,7 +646,16 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       `지금 이 입력의 공격 (${every}): ${chain}`,
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
       `와이어 ${wireUse(cell)}`,
+      loadLine(cell),
     ];
+  }
+
+  // 와이어 부하: 적정 개수보다 적으면 버프, 넘으면 디버프. 공격 피해에 이미 반영된 값.
+  function loadLine(cell: Cell): string {
+    const { count, fit, mul } = board.loadOf(cell);
+    const pct = Math.round((mul - 1) * 100);
+    const state = pct > 0 ? `피해 +${pct}%` : pct < 0 ? `과부하 피해 ${pct}%` : '피해 그대로';
+    return `효과 파츠 ${count}/${fit}개(적정): ${state} (위 피해에 이미 반영됨)`;
   }
 
   function wireUse(input: Cell): string {

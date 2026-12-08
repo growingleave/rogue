@@ -1,6 +1,8 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
+// 와이어 부하(적정 개수 버프·과부하)는 load.test.ts에서 따로 확인한다. 여기서는 다른 계산만 보도록 끈다.
+vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { MAX_TURRETS, MINI_STRIKE_DIST, ORBIT_RADIUS, SPLIT_ORBIT_RADIUS, STRIKE_RADIUS } from './tuning';
 
 beforeAll(() => {
@@ -167,7 +169,8 @@ describe('boomerang', () => {
   });
 
   it('curves toward the next enemy on the way out when homing', () => {
-    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'boomerang'], [1, 2, 'homing']], [[1, 1], [1, 2]], spots);
+    // 옆 적을 조금 더 아래(430)에 두어 유도 세기가 조금 바뀌어도 아슬아슬하게 빗나가지 않게 한다.
+    const { game, board } = setup([[1, 0, 'in-timer'], [1, 1, 'boomerang'], [1, 2, 'homing']], [[1, 1], [1, 2]], [spots[0], { x: 320, y: 430, hp: 1e6 }]);
     run(game, 1.2);
     board.set(1, 0, null);
     run(game, 2);
@@ -183,7 +186,6 @@ describe('orbit', () => {
 
   it('without pierce, vanishes on its first hit but hits twice as hard', () => {
     const { game, board } = setup(
-      // power를 먼저 두어 신호 감쇠 없이 100% 세기로 적용되게 한다(와이어 순서가 신호 세기를 정한다).
       [[1, 0, 'in-timer'], [1, 1, 'power'], [1, 2, 'orbit']],
       [[1, 1], [1, 2]],
       [ring(0), { x: 900, y: 300, hp: 1e6 }],

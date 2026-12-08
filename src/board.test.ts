@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BASE_ATTACK, Board, activate, intervalOf } from './board';
 import { PART_BY_ID, cooldownMulOf, scalePart, statLines } from './parts';
-import { PLAYER_SPEED, SIGNAL_DECAY } from './tuning';
+import { PLAYER_SPEED } from './tuning';
+
+// 와이어 부하(적정 개수 버프·과부하)는 load.test.ts에서 따로 확인한다. 여기서는 다른 계산만 보도록 끈다.
+vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 
 const at = (r: number, c: number) => ({ r, c });
 const texts = (id: string) => statLines(PART_BY_ID.get(id)!).map((l) => l.text);
@@ -111,36 +114,6 @@ describe('coefficient scaling', () => {
     expect(better.range).toBeCloseTo(1.3);
     expect(better.speed).toBeGreaterThan(worse.speed);
     expect(intervalOf(b, at(0, 1))).toBeCloseTo(1 / 1.3);
-  });
-});
-
-describe('signal decay', () => {
-  it('weakens each later effect part on the wire by the decay rate', () => {
-    const b = new Board(1, 8);
-    b.set(0, 0, 'in-timer');
-    for (let c = 1; c <= 4; c++) b.set(0, c, 'power');
-    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4)]);
-    const expected = [0, 1, 2, 3].reduce((m, i) => m * (1 + 0.3 * SIGNAL_DECAY ** i), 10);
-    expect(activate(b, at(0, 0))!.attack.damage).toBeCloseTo(expected);
-    expect(b.signalAt(at(0, 3))).toBeCloseTo(SIGNAL_DECAY ** 2);
-  });
-
-  it('counts only effect parts, so empty cells on the wire do not weaken the signal', () => {
-    const b = new Board(1, 8);
-    b.set(0, 0, 'in-timer');
-    b.set(0, 3, 'power');
-    b.set(0, 5, 'explode');
-    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3), at(0, 4), at(0, 5)]);
-    expect(b.effectIndex(at(0, 3))).toBe(0);
-    expect(b.effectIndex(at(0, 5))).toBe(1);
-    expect(b.effective(0, 5)!.mod!.explodeCoef).toBeCloseTo(0.5 * SIGNAL_DECAY);
-  });
-
-  it('leaves parts off a wire at full strength', () => {
-    const b = new Board();
-    b.set(2, 2, 'explode');
-    expect(b.effectIndex(at(2, 2))).toBe(-1);
-    expect(b.signalAt(at(2, 2))).toBe(1);
   });
 });
 
@@ -336,7 +309,7 @@ describe('activate', () => {
     expect(a.count).toBe(3);
   });
 
-  it('keeps only the first form part; later ones do nothing and do not weaken the signal', () => {
+  it('keeps only the first form part; later ones do nothing', () => {
     const b = new Board(1, 8);
     b.set(0, 0, 'in-timer');
     b.set(0, 1, 'laser');
@@ -349,7 +322,7 @@ describe('activate', () => {
     expect(b.isOff(at(0, 2))).toBe(true);
     expect(b.isOff(at(0, 1))).toBe(false);
     expect(b.effectIndex(at(0, 3))).toBe(1);
-    expect(a.burnCoef).toBeCloseTo(0.65 * SIGNAL_DECAY);
+    expect(a.burnCoef).toBeCloseTo(0.65);
   });
 
   it('adds boost damage once per boost next to the input or a wired effect', () => {

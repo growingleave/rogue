@@ -15,9 +15,13 @@ export const LASER_TICK_DAMAGE = 0.34;
 export const BRANCH_LENGTH = 0.5;
 export const BRANCH_DAMAGE = 0.5;
 
-// 신호 감쇠: 와이어에서 효과 파츠가 뒤에 있을수록 약하게 적용된다. 1번째 100%, 2번째 90%, 3번째 81%...
-// 파츠 설명의 모든 숫자에 이 세기를 곱한다(증폭기와 같은 방식).
-export const SIGNAL_DECAY = 0.9;
+// 와이어 부하(임시값): 입력마다 적정 파츠 개수(fit)가 있다. 와이어의 효과 파츠가
+// 적정보다 적으면 1개 모자랄 때마다 공격 피해 +LOAD_BONUS(일정하게 증가),
+// 많으면 k개 넘을 때 공격 피해 −LOAD_PENALTY×(1+2+…+k) (−5%, −15%, −30%, −50%…처럼 간격이 점점 커짐).
+// 순서와 상관없이 와이어 전체의 공격 피해에 한 번만 곱한다. 피해 배수 하한은 LOAD_MIN.
+export const LOAD_BONUS = 0.1;
+export const LOAD_PENALTY = 0.05;
+export const LOAD_MIN = 0.1;
 
 export const SHOCK_RADIUS = 160;
 export const SHOCK_TIME = 0.3;

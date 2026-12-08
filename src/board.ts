@@ -1,5 +1,5 @@
 import { MIN_MUL, PART_BY_ID, cooldownMulOf, scalePart, type Form, type PartDef, type RangeShape } from './parts';
-import { SIGNAL_DECAY } from './tuning';
+import { LOAD_BONUS, LOAD_MIN, LOAD_PENALTY } from './tuning';
 
 export interface Cell {
   r: number;
@@ -336,17 +336,18 @@ export class Board {
     return this.findOnWire(cell)?.index ?? -1;
   }
 
-  // 신호 세기: 와이어의 n번째 효과 파츠는 SIGNAL_DECAY^(n-1) 세기로 적용된다. 와이어 밖이면 1.
-  signalAt(cell: Cell): number {
-    const i = this.effectIndex(cell);
-    return i <= 0 ? 1 : SIGNAL_DECAY ** i;
+  // 와이어 부하: 작동하는 효과 파츠 개수와 입력의 적정 개수로 정해지는 공격 피해 배수.
+  loadOf(input: Cell): { count: number; fit: number; mul: number } {
+    const fit = this.get(input.r, input.c)?.fit ?? 0;
+    const count = this.wireEffects(this.wire(input)).filter((e) => !e.off).length;
+    return { count, fit, mul: loadMul(count, fit) };
   }
 
-  // 계수 배율과 신호 세기, 촉매까지 적용된 파츠.
+  // 계수 배율과 촉매까지 적용된 파츠.
   effective(r: number, c: number): PartDef | null {
     const part = this.get(r, c);
     if (!part) return null;
-    const scaled = scalePart(part, this.scaleAt({ r, c }) * this.signalAt({ r, c }));
+    const scaled = scalePart(part, this.scaleAt({ r, c }));
     return part.kind === 'effect' ? this.catalyze(scaled, { r, c }) : scaled;
   }
 
@@ -396,6 +397,13 @@ export class Board {
   }
 }
 
+// 적정보다 적으면 1개마다 +LOAD_BONUS, k개 넘으면 −LOAD_PENALTY×k(k+1)/2 (임시값, tuning.ts).
+export function loadMul(count: number, fit: number): number {
+  if (count <= fit) return 1 + (fit - count) * LOAD_BONUS;
+  const k = count - fit;
+  return Math.max(LOAD_MIN, 1 - (LOAD_PENALTY * k * (k + 1)) / 2);
+}
+
 export function combine(
   effects: PartDef[],
   boostBonus = 0,
@@ -435,6 +443,7 @@ export function activate(board: Board, input: Cell): Activation | null {
   const effects = board.effectsOn(input).map((e) => e.part);
   const form = effects.find((e) => e.form)?.form ?? 'projectile';
   const attack = combine(effects, board.boostBonus(input), part.damage ?? BASE_ATTACK.damage, form);
+  attack.damage *= board.loadOf(input).mul;
   return { cells: [input, ...board.wire(input)], attack };
 }
 
