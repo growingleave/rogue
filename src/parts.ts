@@ -32,6 +32,24 @@ import {
   TURRET_TICK,
   TURRET_TIME,
   LOAD_BONUS,
+  BOUNCE_FALLOFF,
+  CLOSE_FAR,
+  CLOSE_NEAR,
+  CRISIS_AT,
+  ECHO_DELAY,
+  FLAME_ANGLE,
+  FLAME_EXTRA,
+  FLAME_LENGTH,
+  FLAME_TICKS,
+  FLAME_TICK_DAMAGE,
+  FLAME_TIME,
+  MAX_MINES,
+  MINE_LIFE,
+  MINE_RADIUS,
+  MINE_THROW,
+  MINE_TRIGGER,
+  RHYTHM_BEATS,
+  WEAK_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -44,7 +62,9 @@ export type Form =
   | 'strike'
   | 'boomerang'
   | 'orbit'
-  | 'turret';
+  | 'turret'
+  | 'flame'
+  | 'mine';
 export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage' | 'kill' | 'hurt' | 'graze';
 // 파츠 목록 탭: 입력, 형태, 성격, 명중, 독립.
 export type PartGroup = 'input' | 'form' | 'trait' | 'hit' | 'boost';
@@ -60,9 +80,13 @@ export const FORM_NAME: Record<Form, string> = {
   boomerang: '부메랑',
   orbit: '궤도',
   turret: '터렛',
+  flame: '화염방사',
+  mine: '투척 지뢰',
 };
 
 const FORM_RULE: Partial<Record<Form, string>> = {
+  flame: `화염방사: 조준 방향 ${Math.round((FLAME_ANGLE * 2 * 180) / Math.PI)}° 부채꼴, 길이 ${FLAME_LENGTH}px × 사거리. ${FLAME_TIME}초 동안 ${FLAME_TICKS}번, 1번 피해 = 공격 피해 × ${FLAME_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 각도 +${Math.round((FLAME_EXTRA * 180) / Math.PI)}°. 불이 닿는 거리 안에 적이 있을 때만 뿜음`,
+  mine: `투척 지뢰: 가까운 적 쪽으로 던지되 ${MINE_THROW}px × 사거리까지만 날아감. 떨어진 뒤 적이 ${MINE_TRIGGER}px 안에 오거나 ${MINE_LIFE}초가 지나면 반경 ${MINE_RADIUS}px 폭발. 탄 수만큼 던짐. 지뢰는 최대 ${MAX_MINES}개(넘으면 오래된 것부터 터짐)`,
   swing: `휘두르기: 조준 방향 120° 부채꼴, 반경 ${SWING_RADIUS}px. 탄 수가 하나 늘 때마다 각도 +40°`,
   aura: `오라: 플레이어 둘레 반경 ${AURA_RADIUS}px × 사거리, ${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번 피해 = 공격 피해 × ${AURA_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 반경 +30%`,
   strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
@@ -116,6 +140,14 @@ export interface EffectMod {
   knockback?: number;
   executeAt?: number;
   lifesteal?: number;
+  // 테스트 중인 파츠
+  echoChance?: number;
+  rhythm?: number;
+  closeShot?: number;
+  crisis?: number;
+  spiral?: number;
+  weaken?: number;
+  minimal?: number;
 }
 
 // 촉매 파츠: 범위 안 효과 파츠의 특정 계수를 늘린다(폭발 증폭기, 화염 촉매).
@@ -343,7 +375,7 @@ export const PARTS: PartDef[] = [
     name: '후방 사격',
     kind: 'effect',
     icon: '후',
-    desc: '반대쪽으로도 같은 공격을 한다. 방향이 없는 형태(충격파·오라·낙뢰·궤도·터렛)에는 효과가 없다.',
+    desc: '반대쪽으로도 같은 공격을 한다. 방향이 없는 형태(충격파·오라·낙뢰·궤도·터렛·투척 지뢰)에는 효과가 없다.',
     mod: { backCoef: 1 },
   },
   {
@@ -449,7 +481,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '튕',
     hit: true,
-    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
+    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 튕길수록 피해가 줄어든다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
     mod: { bounce: 2 },
   },
   {
@@ -585,6 +617,81 @@ export const PARTS: PartDef[] = [
     mod: { damageMul: 0.65 },
     desc: '공격 대신 그 자리에 터렛을 설치해, 터렛이 잠깐 동안 같은 공격을 대신 쏜다. 터렛은 한 번에 일정 수까지만 있을 수 있다.',
   },
+  // ---------- 시험 중(테스트 모드 전용, 수치 임시) ----------
+  {
+    id: 'flame',
+    name: '화염방사',
+    kind: 'effect',
+    icon: '火',
+    form: 'flame',
+    desc: '조준 방향 짧은 부채꼴로 잠깐 동안 불을 뿜는다. 범위 안의 적을 계속 태운다. 폭발·화상 같은 명중 효과는 한 번에 적마다 한 번만.',
+  },
+  {
+    id: 'mine',
+    name: '투척 지뢰',
+    kind: 'effect',
+    icon: '雷',
+    form: 'mine',
+    mod: { damageMul: 1.6 },
+    desc: '가까운 적 쪽으로 지뢰를 짧게 던진다. 적이 다가오거나 잠시 뒤 터진다. 멀리는 못 던진다.',
+  },
+  {
+    id: 'echo',
+    name: '메아리',
+    kind: 'effect',
+    icon: '메',
+    desc: '가끔 신호가 메아리를 빼고 와이어를 한 번 더 돈다. 입력이 한 번 더 발동한 것과 같다.',
+    mod: { echoChance: 0.25 },
+  },
+  {
+    id: 'rhythm',
+    name: '3박자',
+    kind: 'effect',
+    icon: '3',
+    desc: '이 입력이 발동할 때마다 약하게, 조금 세게, 아주 세게를 반복한다.',
+    mod: { rhythm: 1 },
+  },
+  {
+    id: 'closeshot',
+    name: '역탄',
+    kind: 'effect',
+    icon: '역',
+    desc: '가까운 적일수록 아프고 먼 적일수록 약하다.',
+    mod: { closeShot: 1 },
+  },
+  {
+    id: 'crisis',
+    name: '위기',
+    kind: 'effect',
+    icon: '위',
+    desc: '체력이 낮을 때만 크게 강해진다. 게임 모드와 보스 시험에서만 의미가 있다.',
+    mod: { crisis: 1.5 },
+  },
+  {
+    id: 'spiral',
+    name: '나선',
+    kind: 'effect',
+    icon: '나',
+    desc: '탄이 나선을 그리며 넓게 퍼진다. 투사체에만 효과가 있다.',
+    mod: { spiral: 1, damageMul: 1.1 },
+  },
+  {
+    id: 'weaken',
+    name: '약화',
+    kind: 'effect',
+    icon: '약',
+    hit: true,
+    desc: '맞은 적이 잠깐 동안 주는 피해가 줄어든다. 게임 모드와 보스 시험에서만 의미가 있다.',
+    mod: { weaken: 0.3 },
+  },
+  {
+    id: 'minimal',
+    name: '미니멀',
+    kind: 'effect',
+    icon: '미',
+    desc: '와이어에 효과 파츠가 이것 하나뿐이면 강해진다.',
+    mod: { minimal: 0.8 },
+  },
   {
     id: 'boost',
     name: '강화',
@@ -705,6 +812,13 @@ const ADD_KEYS = [
   'knockback',
   'executeAt',
   'lifesteal',
+  'echoChance',
+  'rhythm',
+  'closeShot',
+  'crisis',
+  'spiral',
+  'weaken',
+  'minimal',
 ] as const;
 
 // 클수록 나쁜 계수(무작위의 흔들림). 등급과 색을 정할 때 반대로 본다.
@@ -788,10 +902,16 @@ export const gradable = (p: PartDef) => p.coefScale === undefined;
 // 잠시 빼 둔 파츠: 상점·파츠 목록에 나오지 않는다(코드와 기존 배치는 남겨 둔다).
 export const HIDDEN_PARTS = new Set(['swing']);
 
+// 시험 중인 파츠: 테스트 모드 파츠 목록에만 나오고, 게임 모드(상점·인벤토리)에는 나오지 않는다.
+export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'spiral', 'weaken', 'minimal']);
+
+// 게임 모드 상점에 나오는 파츠인지.
+export const inShop = (p: PartDef) => !HIDDEN_PARTS.has(p.id) && !TEST_ONLY_PARTS.has(p.id);
+
 const withGrades = (p: PartDef) => (gradable(p) ? [p, gradePart(p, 1), gradePart(p, -1)] : [p]);
 
-// 강화형·저하형까지 모든 파츠(숨긴 파츠 제외). 상점과 파츠 목록이 쓴다.
-export const ALL_PARTS: PartDef[] = PARTS.filter((p) => !HIDDEN_PARTS.has(p.id)).flatMap(withGrades);
+// 강화형·저하형까지 게임 모드 파츠(숨긴 파츠·시험 중 파츠 제외). 상점과 게임 모드 파츠 목록이 쓴다.
+export const ALL_PARTS: PartDef[] = PARTS.filter(inShop).flatMap(withGrades);
 
 // 숨긴 파츠까지 모든 파츠를 id로 찾는다.
 export const PART_BY_ID = new Map(PARTS.flatMap(withGrades).map((p) => [p.id, p]));
@@ -805,6 +925,7 @@ export interface StatLine {
 
 const num = (v: number) => Number(v.toFixed(2)).toString();
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const signedPct = (v: number) => `${v >= 0 ? '+' : ''}${pct(v)}`;
 const signed = (v: number) => (v >= 0 ? `+${num(v)}` : num(v));
 // 곱하는 계수를 증감 %로: ×1.5 → +50%, ×0.55 → -45%.
 const change = (m: number) => {
@@ -884,7 +1005,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.poisonCoef, (v) => `독: 초당 공격 피해 × ${num(v)}, ${POISON_TIME}초, 최대 ${POISON_STACKS}번 겹침`);
   add(m.shockCoef, (v) => `감전: 근처 적에게 공격 피해 × ${num(v)}, 튄 적은 ${SHOCK_STUN}초 기절 (보스 제외)`);
   add(m.shockCount, (v) => `감전이 튀는 적 ${Math.round(v)}명`);
-  add(m.bounce, (v) => `튕김: 다음 적에게 ${signed(v)}번 더`);
+  add(m.bounce, (v) => `튕김: 다음 적에게 ${signed(v)}번 더, 튕길 때마다 피해 ×${num(BOUNCE_FALLOFF)}`);
   add(m.markCoef, (v) => `표식: ${MARK_TIME}초 동안 받는 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(m.critChance, (v) => `치명타: ${pct(v)} 확률로 피해 2배`);
   add(m.emberCoef, (v) => `잔불: 맞은 자리에 ${EMBER_TIME}초 불바닥, 초당 공격 피해 × ${num(v)}`);
@@ -892,6 +1013,13 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.knockback, (v) => `넉백: ${num(v)}px 밀어냄`);
   add(m.executeAt, (v) => `처형: 체력 ${pct(v)} 이하인 적을 바로 처치 (보스 제외)`);
   add(m.lifesteal, (v) => `흡혈: 준 피해의 ${pct(v)}만큼 회복`);
+  add(m.echoChance, (v) => `메아리: ${pct(v)} 확률로 ${ECHO_DELAY}초 뒤 신호가 메아리를 빼고 와이어를 한 번 더 돎`);
+  add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 피해 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
+  add(m.closeShot, (v) => `역탄: 가까우면 피해 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
+  add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 피해 ${signedPct(v)}`);
+  add(m.spiral, () => '나선: 탄이 출발점 둘레를 돌며 바깥으로 퍼짐 (투사체만)');
+  add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
+  add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 ${change(1 + v)}`);
   add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);

@@ -1,0 +1,211 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Board, combine } from './board';
+import { Game, type Director, type Foe } from './game';
+// 와이어 부하는 load.test.ts에서 따로 확인한다. 여기서는 끈다.
+vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
+import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
+import { rollOffer } from './shop';
+import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, MINE_THROW } from './tuning';
+
+beforeAll(() => {
+  (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const at = (r: number, c: number) => ({ r, c });
+
+// 적을 고정된 자리에 세운다. 플레이어는 (200, 300)에서 움직이지 않는다.
+class Field implements Director {
+  placed = false;
+  constructor(private spots: { x: number; y: number; hp: number; boss?: boolean }[]) {}
+  update(_dt: number, game: Game): void {
+    if (this.placed) return;
+    this.placed = true;
+    for (const s of this.spots) {
+      const f = game.addFoe('t', s.x, s.y, 13, s.hp);
+      f.boss = s.boss ?? false;
+    }
+  }
+  drawFoe(): void {}
+}
+
+// 입력 (1,0)에서 오른쪽으로 효과 파츠를 차례로 잇는다.
+function setup(effects: string[], spots: { x: number; y: number; hp: number; boss?: boolean }[], input = 'in-timer') {
+  const board = new Board(5, 5);
+  board.set(1, 0, input);
+  effects.forEach((id, i) => board.set(1, i + 1, id));
+  board.setWire(at(1, 0), effects.map((_, i) => at(1, i + 1)));
+  const canvas = {
+    width: 0,
+    height: 0,
+    getBoundingClientRect: () => ({ width: 1000, height: 600 }),
+    getContext: () => ({ setTransform() {} }),
+  } as unknown as HTMLCanvasElement;
+  const game = new Game(canvas, { move: () => ({ x: 0, y: 0 }), joy: null, joyRadius: 50 } as never, board, new Field(spots));
+  game.showDamage = false;
+  return { game, board };
+}
+
+const run = (game: Game, seconds: number) => {
+  for (let i = 0; i < Math.round(seconds * 60); i++) game.update(1 / 60);
+};
+const lost = (f: Foe) => f.maxHp - f.hp;
+const BIG = 1e9;
+// 타이머 한 번의 피해(효과 없이).
+function timerHit(): number {
+  const { game } = setup([], [{ x: 300, y: 300, hp: BIG }]);
+  run(game, 1.5);
+  return lost(game.foes[0]);
+}
+
+describe('test-only parts', () => {
+  it('appear only in the test palette, never in the game-mode shop', () => {
+    for (const id of TEST_ONLY_PARTS) {
+      expect(PART_BY_ID.has(id), id).toBe(true);
+      expect(ALL_PARTS.some((p) => p.id === id || p.base === id), id).toBe(false);
+    }
+    let seed = 1;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 2000; i++) {
+      const base = rollOffer(5, rng).id.replace(/[+-]$/, '');
+      expect(TEST_ONLY_PARTS.has(base) || base === 'swing', base).toBe(false);
+    }
+  });
+});
+
+describe('bounce falloff', () => {
+  it('hits the next enemy for less after each bounce', () => {
+    const { game } = setup(['bounce'], [
+      { x: 300, y: 300, hp: BIG },
+      { x: 300, y: 420, hp: BIG },
+    ]);
+    run(game, 1.6);
+    const [first, second] = game.foes;
+    expect(lost(first)).toBeGreaterThan(0);
+    expect(lost(second)).toBeCloseTo(lost(first) * BOUNCE_FALLOFF, 5);
+  });
+});
+
+describe('minimal', () => {
+  it('boosts damage only when it is the only effect part on the wire', () => {
+    const minimal = PART_BY_ID.get('minimal')!;
+    const pierce = PART_BY_ID.get('pierce')!;
+    expect(combine([minimal], 0, 10).damage).toBeCloseTo(18);
+    expect(combine([minimal, pierce], 0, 10).damage).toBeCloseTo(10);
+  });
+});
+
+describe('rhythm', () => {
+  it('cycles x0.5, x1.25, x2 over this input’s fires', () => {
+    const base = timerHit();
+    const { game } = setup(['rhythm'], [{ x: 300, y: 300, hp: BIG }]);
+    const seen: number[] = [];
+    let prev = 0;
+    // 탄이 날아가는 시간만큼 어긋나게 잰다.
+    run(game, 0.5);
+    for (let i = 0; i < 4; i++) {
+      run(game, 1);
+      seen.push(lost(game.foes[0]) - prev);
+      prev = lost(game.foes[0]);
+    }
+    expect(seen.map((d) => d / base)).toEqual([0.5, 1.25, 2, 0.5].map((v) => expect.closeTo(v, 5)));
+  });
+});
+
+describe('echo', () => {
+  it('runs the signal once more without the echo part, and never echoes an echo', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const base = timerHit();
+    const { game } = setup(['echo'], [{ x: 300, y: 300, hp: BIG }]);
+    const flashes: number[] = [];
+    game.onActivate = (cells) => flashes.push(cells.length);
+    run(game, 1.5);
+    expect(lost(game.foes[0])).toBeCloseTo(base * 2, 5);
+    // 첫 발동은 입력+메아리 2칸, 메아리 신호는 메아리를 뺀 입력 1칸만 빛난다.
+    expect(flashes).toEqual([2, 1]);
+  });
+});
+
+describe('close shot', () => {
+  it('hurts near enemies more than far ones', () => {
+    const base = timerHit();
+    const near = setup(['closeshot'], [{ x: 250, y: 300, hp: BIG }]);
+    run(near.game, 1.5);
+    const far = setup(['closeshot'], [{ x: 800, y: 300, hp: BIG }]);
+    run(far.game, 2.5);
+    expect(lost(near.game.foes[0]) / base).toBeGreaterThan(1.4);
+    expect(lost(far.game.foes[0]) / base).toBeLessThan(0.75);
+  });
+});
+
+describe('crisis', () => {
+  it('only boosts damage at low health', () => {
+    const base = timerHit();
+    const healthy = setup(['crisis'], [{ x: 300, y: 300, hp: BIG }]);
+    run(healthy.game, 1.5);
+    const low = setup(['crisis'], [{ x: 300, y: 300, hp: BIG }]);
+    low.game.hp = 25;
+    run(low.game, 1.5);
+    expect(lost(healthy.game.foes[0])).toBeCloseTo(base, 5);
+    expect(lost(low.game.foes[0])).toBeCloseTo(base * 2.5, 5);
+  });
+});
+
+describe('weaken', () => {
+  it('cuts the damage hit enemies deal, half as much for bosses', () => {
+    const { game } = setup(['weaken'], [
+      { x: 300, y: 300, hp: BIG },
+      { x: 300, y: 300, hp: BIG, boss: true },
+    ]);
+    run(game, 1.5);
+    const hit = game.foes.filter((f) => lost(f) > 0);
+    expect(hit.length).toBeGreaterThan(0);
+    for (const f of hit) expect(game.weakFactor(f)).toBeCloseTo(f.boss ? 0.85 : 0.7);
+    run(game, 3);
+    // 약화는 2초 뒤 풀리지만 타이머가 계속 맞히므로, 맞히지 않은 적만 1이다.
+    for (const f of game.foes.filter((x) => lost(x) === 0)) expect(game.weakFactor(f)).toBe(1);
+  });
+});
+
+describe('flamethrower', () => {
+  it('burns enemies in a short cone in front, not behind or far away', () => {
+    const base = timerHit();
+    const { game } = setup(['flame'], [
+      { x: 300, y: 300, hp: BIG },
+      { x: 80, y: 300, hp: BIG },
+      { x: 600, y: 300, hp: BIG },
+    ]);
+    run(game, 1.95);
+    const [front, behind, far] = game.foes;
+    expect(lost(front)).toBeCloseTo(base * FLAME_TICKS * FLAME_TICK_DAMAGE, 5);
+    expect(lost(behind)).toBe(0);
+    expect(lost(far)).toBe(0);
+  });
+});
+
+describe('thrown mine', () => {
+  it('lands at the enemy when close, and explodes when it arrives', () => {
+    const base = timerHit();
+    const { game } = setup(['mine'], [{ x: 300, y: 300, hp: BIG }]);
+    run(game, 1.6);
+    expect(lost(game.foes[0])).toBeCloseTo(base * 1.6, 5);
+  });
+
+  it('only flies a short distance, so far enemies are out of reach', () => {
+    const { game } = setup(['mine'], [{ x: 200 + MINE_THROW + 200, y: 300, hp: BIG }]);
+    run(game, 5);
+    expect(lost(game.foes[0])).toBe(0);
+  });
+});
+
+describe('spiral', () => {
+  it('curls shots away from the straight line', () => {
+    const { game } = setup(['spiral'], [{ x: 700, y: 300, hp: BIG }]);
+    run(game, 1.2);
+    const shots = (game as unknown as { projectiles: { y: number }[] }).projectiles;
+    expect(shots.length).toBeGreaterThan(0);
+    expect(Math.abs(shots[0].y - 300)).toBeGreaterThan(20);
+  });
+});

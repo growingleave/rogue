@@ -86,3 +86,36 @@ export const ORBIT_SETTLE = 0.35;
 export const TURRET_TIME = 4;
 export const TURRET_TICK = 1;
 export const MAX_TURRETS = 3;
+
+// ---------- 테스트 중인 새 파츠(모두 임시값) ----------
+// 튕김: 한 번 튕길 때마다 피해가 이만큼 곱해진다(두 번째 적 ×0.75, 세 번째 ×0.56).
+export const BOUNCE_FALLOFF = 0.75;
+// 화염방사: 조준 방향 부채꼴(반각), 길이 = FLAME_LENGTH × 사거리. FLAME_TIME초 동안 FLAME_TICKS번, 1번 피해 = 공격 피해 × FLAME_TICK_DAMAGE.
+// 탄 수가 하나 늘 때마다 각도 +FLAME_EXTRA.
+export const FLAME_LENGTH = 150;
+export const FLAME_ANGLE = (50 * Math.PI) / 180;
+export const FLAME_EXTRA = (20 * Math.PI) / 180;
+export const FLAME_TIME = 0.8;
+export const FLAME_TICKS = 8;
+export const FLAME_TICK_DAMAGE = 0.2;
+// 투척 지뢰: 가장 가까운 적 쪽으로 던지되 MINE_THROW × 사거리까지만 날아간다(짧음).
+// 떨어지고 MINE_ARM초 뒤부터, 적이 MINE_TRIGGER px 안에 오거나 MINE_LIFE초가 지나면 터진다.
+export const MINE_THROW = 180;
+export const MINE_FLIGHT = 0.4;
+export const MINE_TRIGGER = 40;
+export const MINE_RADIUS = 60;
+export const MINE_LIFE = 3;
+export const MAX_MINES = 6;
+// 메아리: 신호가 메아리를 빼고 와이어를 한 번 더 도는 시간(초).
+export const ECHO_DELAY = 0.15;
+// 3박자: 이 입력의 발동마다 피해가 이 순서로 바뀌며 반복된다.
+export const RHYTHM_BEATS = [0.5, 1.25, 2];
+// 역탄: 바로 앞에서 피해 +CLOSE_NEAR, 조준 거리(TARGET_RANGE × 사거리) 끝에서 −CLOSE_FAR.
+export const CLOSE_NEAR = 0.6;
+export const CLOSE_FAR = 0.4;
+// 위기: 체력이 이 비율 이하일 때만.
+export const CRISIS_AT = 0.3;
+// 나선: 탄이 출발점 둘레를 돌며 바깥으로 퍼진다. 바깥으로 퍼지는 속도 = 탄속 × SPIRAL_OUT, 나머지는 도는 속도.
+export const SPIRAL_OUT = 0.55;
+// 약화: 맞은 적이 주는 피해 감소 시간(초). 보스는 효과가 절반.
+export const WEAK_TIME = 2;

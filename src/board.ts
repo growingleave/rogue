@@ -38,6 +38,12 @@ export interface AttackSpec {
   knockback: number;
   executeAt: number;
   lifesteal: number;
+  echoChance: number;
+  rhythm: number;
+  closeShot: number;
+  crisis: number;
+  spiral: number;
+  weaken: number;
 }
 
 // 더하는 계수: 와이어의 효과 파츠 값을 모두 더한다.
@@ -65,6 +71,12 @@ const ADD_SPEC = [
   'knockback',
   'executeAt',
   'lifesteal',
+  'echoChance',
+  'rhythm',
+  'closeShot',
+  'crisis',
+  'spiral',
+  'weaken',
 ] as const;
 
 export interface Activation {
@@ -104,6 +116,12 @@ export const BASE_ATTACK: AttackSpec = {
   knockback: 0,
   executeAt: 0,
   lifesteal: 0,
+  echoChance: 0,
+  rhythm: 0,
+  closeShot: 0,
+  crisis: 0,
+  spiral: 0,
+  weaken: 0,
 };
 
 const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
@@ -422,6 +440,8 @@ export function combine(
     for (const key of ADD_SPEC) a[key] += m[key] ?? 0;
   }
   a.damage *= Math.max(MIN_MUL, 1 + boostBonus);
+  // 미니멀: 와이어의 효과 파츠가 이것 하나뿐일 때만.
+  if (effects.length === 1) a.damage *= Math.max(MIN_MUL, 1 + (effects[0].mod?.minimal ?? 0));
   // 반전기 같은 음수 배율로 생길 수 있는 값을 정리한다.
   a.count = Math.max(1, Math.round(a.count));
   a.splitCount = Math.max(0, Math.round(a.splitCount));
@@ -433,6 +453,8 @@ export function combine(
   a.critChance = Math.min(1, a.critChance);
   a.slow = Math.min(0.8, a.slow);
   a.executeAt = Math.min(0.5, a.executeAt);
+  a.echoChance = Math.min(1, a.echoChance);
+  a.weaken = Math.min(0.9, a.weaken);
   return a;
 }
 

@@ -239,7 +239,7 @@ export class BossFight {
 
   private think(f: Foe, b: Brain, dt: number, game: Game, summon: Summon, aliveCount: number): void {
     const def = BOSSES[b.kind];
-    const dmg = this.dmgScale();
+    const dmg = this.dmgScale() * game.weakFactor(f);
     const p = game.player;
     const toward = Math.atan2(p.y - f.y, p.x - f.x);
     const dist = Math.hypot(p.x - f.x, p.y - f.y);

@@ -2,6 +2,7 @@ import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
 import { ACTION_SHEET, PLAYER_DRAW_HEIGHT, WALK_SHEET, loadPlayerSheets, sheetImage, type Sheet } from './sprites';
+import { MIN_MUL } from './parts';
 import { Vfx } from './vfx';
 import {
   AURA_RADIUS,
@@ -9,7 +10,27 @@ import {
   AURA_TICK_DAMAGE,
   AURA_TIME,
   BOOMERANG_TURN,
+  BOUNCE_FALLOFF,
   BOUNCE_RANGE,
+  CLOSE_FAR,
+  CLOSE_NEAR,
+  CRISIS_AT,
+  ECHO_DELAY,
+  FLAME_ANGLE,
+  FLAME_EXTRA,
+  FLAME_LENGTH,
+  FLAME_TICKS,
+  FLAME_TICK_DAMAGE,
+  FLAME_TIME,
+  MAX_MINES,
+  MINE_FLIGHT,
+  MINE_LIFE,
+  MINE_RADIUS,
+  MINE_THROW,
+  MINE_TRIGGER,
+  RHYTHM_BEATS,
+  SPIRAL_OUT,
+  WEAK_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
@@ -99,6 +120,9 @@ export interface Foe {
   // 마지막으로 명중 파편을 띄운 시각. 레이저처럼 자주 맞을 때 파편이 너무 많아지지 않게 한다.
   sparkAt: number;
   dead: boolean;
+  // 약화: 이 시각까지 이 적이 주는 피해가 weak 비율만큼 준다(보스는 절반).
+  weak?: number;
+  weakUntil?: number;
 }
 
 interface EnemyBullet {
@@ -153,6 +177,8 @@ interface Projectile {
   orbitRadius: number;
   orbitFrom: number;
   orbitOffset: number;
+  // 나선: 출발점(ox, oy) 둘레를 dir 방향으로 돌며 반지름 r이 커진다. 튕기면 풀린다.
+  spiral?: { ox: number; oy: number; ang: number; r: number; dir: number };
 }
 
 // 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
@@ -277,6 +303,35 @@ interface Delayed {
   source: string;
 }
 
+// 화염방사: 플레이어 앞 부채꼴. 매 틱 가장 가까운 적 쪽으로 다시 겨눈다(offset은 후방·전방위로 돌린 각도).
+interface Flame {
+  source: string;
+  attack: AttackSpec;
+  angle: number;
+  offset: number;
+  life: number;
+  ticksLeft: number;
+  nextTick: number;
+  effectsDone: Set<number>;
+}
+
+// 투척 지뢰: (fx, fy)에서 (x, y)로 MINE_FLIGHT초 동안 날아가 떨어진 뒤 적을 기다린다.
+interface Mine {
+  source: string;
+  attack: AttackSpec;
+  fx: number;
+  fy: number;
+  x: number;
+  y: number;
+  age: number;
+}
+
+// 메아리: 잠깐 뒤 이 입력의 신호가 메아리를 빼고 와이어를 한 번 더 돈다.
+interface Echo {
+  t: number;
+  cell: Cell;
+}
+
 export class Game {
   onActivate: (cells: Cell[]) => void = () => {};
   onDeath: () => void = () => {};
@@ -320,6 +375,11 @@ export class Game {
   private zaps: Zap[] = [];
   private slashes: Slash[] = [];
   private delayed: Delayed[] = [];
+  private flames: Flame[] = [];
+  private mines: Mine[] = [];
+  private echoes: Echo[] = [];
+  // 3박자: 입력(칸 키)마다 몇 번째 발동인지.
+  private beats = new Map<string, number>();
   private floaters: Floater[] = [];
   readonly vfx = new Vfx();
   private progress = new Map<string, number>();
@@ -386,6 +446,12 @@ export class Game {
   }
 
   // 빙결로 느려진 적의 이동속도 배수.
+  // 이 적이 주는 피해 배수(약화).
+  weakFactor(f: Foe): number {
+    if (!f.weak || (f.weakUntil ?? 0) <= this.time) return 1;
+    return 1 - f.weak * (f.boss ? 0.5 : 1);
+  }
+
   speedFactor(f: Foe): number {
     if (f.stunUntil > this.time) return 0;
     return f.slowUntil > this.time ? 1 - f.slow : 1;
@@ -432,6 +498,9 @@ export class Game {
     this.turrets = [];
     this.embers = [];
     this.delayed = [];
+    this.flames = [];
+    this.mines = [];
+    this.echoes = [];
     this.progress.clear();
     this.events = [];
   }
@@ -475,7 +544,10 @@ export class Game {
     const moved = this.movePlayer(dt);
     if (!this.calm) this.runInputs(dt, moved);
     this.runDelayed(dt);
+    this.runEchoes(dt);
     this.updateBeams(dt);
+    this.updateFlames(dt);
+    this.updateMines(dt);
     this.updateRings(dt);
     this.updateAuras(dt);
     this.updateStrikes(dt);
@@ -584,23 +656,36 @@ export class Game {
     for (const k of [...this.progress.keys()]) if (!live.has(k)) this.progress.delete(k);
   }
 
-  private fire(cell: Cell): void {
+  // echo: 메아리로 한 번 더 도는 신호. 메아리 파츠는 빼고 돌아서 다시 메아리를 부르지 않는다.
+  private fire(cell: Cell, echo = false): boolean {
     const act = activate(this.board, cell);
     const target = act ? this.aimAt(act.attack) : null;
-    if (!act || !target) return;
-    this.launch(act.attack, cellKey(cell));
-    this.onActivate(act.cells);
+    if (!act || !target) return false;
+    const source = cellKey(cell);
+    const a = act.attack;
+    if (a.rhythm > 0) {
+      const n = this.beats.get(source) ?? 0;
+      this.beats.set(source, n + 1);
+      a.damage *= Math.max(MIN_MUL, 1 + (RHYTHM_BEATS[n % RHYTHM_BEATS.length] - 1) * a.rhythm);
+    }
+    if (a.crisis > 0 && this.hp <= this.maxHp * CRISIS_AT) a.damage *= 1 + a.crisis;
+    this.launch(a, source);
+    this.onActivate(echo ? act.cells.filter((c) => this.board.get(c.r, c.c)?.mod?.echoChance === undefined) : act.cells);
+    if (!echo && a.echoChance > 0 && Math.random() < a.echoChance) this.echoes.push({ t: ECHO_DELAY, cell });
     // 서 있을 때 쏘면 공격 동작을 보여 주고 표적 쪽을 본다. 걷는 중에는 걷기 동작을 유지한다.
     if (!this.walking) {
       this.attackTime = 0;
       this.facing = target.x >= this.player.x ? 1 : -1;
     }
+    return true;
   }
 
   // 이 공격이 노릴 적이 있는지. 전방위·오라처럼 조준이 필요 없는 공격도 사거리 안에 적이 있어야 쏜다.
   // 조준 거리는 사거리 배수만큼 늘거나 준다.
+  // 화염방사는 불이 닿는 거리 안에 적이 있을 때만 뿜는다.
   private aimAt(a: AttackSpec): Foe | null {
-    return this.nearestFoe(this.player.x, this.player.y, [], TARGET_RANGE * a.range);
+    const range = a.form === 'flame' ? this.flameShape(a).length + 20 : TARGET_RANGE * a.range;
+    return this.nearestFoe(this.player.x, this.player.y, [], range);
   }
 
   private launch(a: AttackSpec, source: string): void {
@@ -617,7 +702,7 @@ export class Game {
 
   // 전방위·후방 사격·무작위가 정하는 발사 방향들과 각 방향의 피해 배수. 방향이 없는 형태는 한 번만.
   private angles(a: AttackSpec, aim: number): [number, number][] {
-    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'orbit' || a.form === 'turret') {
+    if (a.form === 'shockwave' || a.form === 'aura' || a.form === 'strike' || a.form === 'orbit' || a.form === 'turret' || a.form === 'mine') {
       return [[aim, 1]];
     }
     const out: [number, number][] =
@@ -645,8 +730,21 @@ export class Game {
         return this.fireOrbit(a, source);
       case 'turret':
         return this.placeTurret(a, source);
+      case 'flame':
+        return this.fireFlame(a, angle - aim, source);
+      case 'mine':
+        return this.throwMines(a, angle, source);
       default:
         return this.shoot(a, angle, source);
+    }
+  }
+
+  private runEchoes(dt: number): void {
+    if (this.echoes.length === 0) return;
+    const due = this.echoes.filter((e) => (e.t -= dt) <= 0);
+    this.echoes = this.echoes.filter((e) => e.t > 0);
+    for (const e of due) {
+      if (this.fire(e.cell, true)) this.floater(this.player.x, this.player.y - 34, '메아리', '#b8f0ff');
     }
   }
 
@@ -680,8 +778,10 @@ export class Game {
     const [ox, oy] = origin;
     // 날아가는 거리 = 기본 사거리(기본 탄속 × 기본 수명) × 사거리 배수. 탄속이 빠르면 같은 거리를 더 빨리 간다.
     const life = (BASE_ATTACK.speed * BASE_ATTACK.lifetime * a.range) / a.speed;
-    for (const ang of this.offsets(a.count).map((o) => base + o)) {
+    const spiral = a.spiral > 0 && a.form === 'projectile';
+    for (const [i, ang] of this.offsets(a.count).map((o, k) => [k, base + o] as const)) {
       this.addProjectile({
+        spiral: spiral ? { ox, oy, ang, r: 0, dir: i % 2 === 0 ? 1 : -1 } : undefined,
         spec: a,
         source,
         x: ox,
@@ -879,6 +979,94 @@ export class Game {
     }
   }
 
+  // 화염방사: 플레이어 앞 짧은 부채꼴. 잠깐 동안 여러 번 피해를 주고, 명중 효과는 적마다 한 번만.
+  private fireFlame(a: AttackSpec, offset: number, source: string): void {
+    const target = this.aimAt(a);
+    const aim = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0;
+    this.flames.push({ source, attack: a, angle: aim + offset, offset, life: FLAME_TIME, ticksLeft: FLAME_TICKS, nextTick: 0, effectsDone: new Set() });
+  }
+
+  private flameShape(a: AttackSpec): { length: number; half: number } {
+    return { length: FLAME_LENGTH * a.range, half: FLAME_ANGLE + (FLAME_EXTRA / 2) * (a.count - 1) };
+  }
+
+  private updateFlames(dt: number): void {
+    for (const f of this.flames) {
+      const a = f.attack;
+      const target = this.aimAt(a);
+      if (target) f.angle = Math.atan2(target.y - this.player.y, target.x - this.player.x) + f.offset;
+      f.life -= dt;
+      f.nextTick -= dt;
+      const { length, half } = this.flameShape(a);
+      while (f.ticksLeft > 0 && f.nextTick <= 0) {
+        f.ticksLeft--;
+        f.nextTick += FLAME_TIME / FLAME_TICKS;
+        for (const d of this.live()) {
+          const dx = d.x - this.player.x;
+          const dy = d.y - this.player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > length + d.r) continue;
+          const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - f.angle), Math.cos(Math.atan2(dy, dx) - f.angle)));
+          if (dist > d.r && diff > half + Math.asin(Math.min(1, d.r / dist))) continue;
+          this.strikeFoe(d, a.damage * FLAME_TICK_DAMAGE, a, f.source);
+          if (f.effectsDone.has(d.id) || d.dead) continue;
+          f.effectsDone.add(d.id);
+          this.effects(this.hitFrom(a, f.source, d, Math.atan2(dy, dx)), d);
+        }
+      }
+    }
+    this.flames = this.flames.filter((f) => f.life > 0 || f.ticksLeft > 0);
+  }
+
+  // 투척 지뢰: 가까운 적부터 탄 수만큼 골라 그쪽으로 던진다. 짧게만 날아가므로 먼 적에게는 앞에 떨어진다.
+  private throwMines(a: AttackSpec, aim: number, source: string): void {
+    const picked: number[] = [];
+    const reach = MINE_THROW * a.range;
+    const offsets = this.offsets(a.count);
+    for (let i = 0; i < a.count; i++) {
+      const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE * a.range);
+      if (t) picked.push(t.id);
+      const ang = t ? Math.atan2(t.y - this.player.y, t.x - this.player.x) : aim + offsets[i] * 2;
+      const dist = t ? Math.min(reach, Math.hypot(t.x - this.player.x, t.y - this.player.y)) : reach;
+      if (this.mines.length >= MAX_MINES) this.detonate(this.mines.shift()!);
+      this.mines.push({
+        source,
+        attack: a,
+        fx: this.player.x,
+        fy: this.player.y,
+        x: this.player.x + Math.cos(ang) * dist,
+        y: this.player.y + Math.sin(ang) * dist,
+        age: 0,
+      });
+    }
+  }
+
+  private updateMines(dt: number): void {
+    const keep: Mine[] = [];
+    for (const m of this.mines) {
+      m.age += dt;
+      const armed = m.age >= MINE_FLIGHT;
+      const near = armed && this.live().some((d) => Math.hypot(d.x - m.x, d.y - m.y) <= MINE_TRIGGER + d.r);
+      if (near || m.age >= MINE_FLIGHT + MINE_LIFE) this.detonate(m);
+      else keep.push(m);
+    }
+    this.mines = keep;
+  }
+
+  private detonate(m: Mine): void {
+    const a = m.attack;
+    const radius = MINE_RADIUS * (a.size / BASE_SIZE);
+    this.blasts.push({ x: m.x, y: m.y, radius, life: 0.3, color: 'rgb(255, 150, 70)' });
+    let first = true;
+    for (const d of this.live()) {
+      if (Math.hypot(d.x - m.x, d.y - m.y) > radius + d.r) continue;
+      this.strikeFoe(d, a.damage, a, m.source);
+      // 분열은 처음 맞은 적 하나에서만 갈라진다(여럿이 한꺼번에 갈라지지 않게).
+      this.effects({ ...this.hitFrom(a, m.source, d, Math.atan2(d.y - m.y, d.x - m.x)), splitCount: first ? a.splitCount : 0 }, d);
+      first = false;
+    }
+  }
+
   // 터렛: 지금 선 자리에 설치되어 스스로 쏜다. 한 번에 MAX_TURRETS개까지만 있을 수 있다(오래된 것부터 사라짐).
   private placeTurret(a: AttackSpec, source: string): void {
     if (this.turrets.length >= MAX_TURRETS) this.turrets.shift();
@@ -985,9 +1173,17 @@ export class Game {
     this.effects({ ...hit, damage: a.damage * mul, splitCount: 0 }, d);
   }
 
+  // 역탄: 플레이어에게 가까운 적일수록 아프고, 조준 거리 끝에서는 약하다.
+  private closeMul(a: AttackSpec, d: Foe): number {
+    if (a.closeShot <= 0) return 1;
+    const t = Math.min(1, Math.hypot(d.x - this.player.x, d.y - this.player.y) / (TARGET_RANGE * a.range));
+    return Math.max(MIN_MUL, 1 + a.closeShot * (CLOSE_NEAR - (CLOSE_NEAR + CLOSE_FAR) * t));
+  }
+
   // 직접 맞힘: 적중으로 세고, 치명타·표식을 적용해 피해를 주고, 흡혈한다.
   private strikeFoe(d: Foe, amount: number, a: AttackSpec, source: string): void {
     if (d.dead) return;
+    amount *= this.closeMul(a, d);
     this.countHit(source);
     const crit = a.critChance > 0 && Math.random() < a.critChance;
     const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source, crit ? '#ffe066' : hitColor(a), crit);
@@ -1001,8 +1197,12 @@ export class Game {
   // 명중 효과: 화상·독·표식·빙결·넉백·감전·잔불·폭발·분열.
   private effects(h: Hit, d: Foe): void {
     const a = h.spec;
-    const base = h.damage;
+    const base = h.damage * this.closeMul(a, d);
     this.burn(d, base * a.burnCoef, h.source);
+    if (a.weaken > 0) {
+      d.weak = (d.weakUntil ?? 0) > this.time ? Math.max(d.weak ?? 0, a.weaken) : a.weaken;
+      d.weakUntil = this.time + WEAK_TIME;
+    }
     if (a.poisonCoef > 0) {
       d.poison.push({ dps: base * a.poisonCoef, until: this.time + POISON_TIME, source: h.source });
       if (d.poison.length > POISON_STACKS) d.poison.shift();
@@ -1136,9 +1336,26 @@ export class Game {
           if (dist < PLAYER_RADIUS + p.size) return false;
           p.vx = (dx / dist) * p.speed;
           p.vy = (dy / dist) * p.speed;
+        } else if (p.spiral) {
+          // 나선: 출발점 둘레를 돌면서 바깥으로 퍼진다. 유도는 듣지 않는다.
+          const sp = p.spiral;
+          const out = p.speed * SPIRAL_OUT;
+          const around = p.speed * Math.sqrt(1 - SPIRAL_OUT * SPIRAL_OUT);
+          sp.r += out * boost * dt;
+          sp.ang += (sp.dir * around * boost * dt) / Math.max(sp.r, 30);
+          const nx = sp.ox + Math.cos(sp.ang) * sp.r;
+          const ny = sp.oy + Math.sin(sp.ang) * sp.r;
+          if (dt > 0) {
+            p.vx = (nx - p.x) / dt / boost;
+            p.vy = (ny - p.y) / dt / boost;
+          }
+          p.x = nx;
+          p.y = ny;
         } else if (p.homing > 0) this.steer(p, dt);
-        p.x += p.vx * boost * dt;
-        p.y += p.vy * boost * dt;
+        if (!p.spiral) {
+          p.x += p.vx * boost * dt;
+          p.y += p.vy * boost * dt;
+        }
       }
       p.life -= dt;
       const hit = this.foes.find(
@@ -1171,6 +1388,7 @@ export class Game {
             if (next) {
               p.bounce--;
               p.bounced = true;
+              p.damage *= BOUNCE_FALLOFF;
               const dist = Math.hypot(next.x - p.x, next.y - p.y);
               const ang = Math.atan2(next.y - p.y, next.x - p.x);
               p.vx = Math.cos(ang) * p.speed;
@@ -1186,6 +1404,8 @@ export class Game {
           const next = this.nearestFoe(p.x, p.y, p.hit, BOUNCE_RANGE);
           if (!next) return false;
           p.bounce--;
+          p.damage *= BOUNCE_FALLOFF;
+          p.spiral = undefined;
           const ang = Math.atan2(next.y - p.y, next.x - p.x);
           p.vx = Math.cos(ang) * p.speed;
           p.vy = Math.sin(ang) * p.speed;
@@ -1434,6 +1654,16 @@ export class Game {
         g.arc(d.x, d.y, d.r + 5, 0, Math.PI * 2);
         g.stroke();
       }
+      // 약화: 발밑에 보라색 아래 화살표.
+      if ((d.weakUntil ?? 0) > this.time) {
+        g.fillStyle = '#c49bff';
+        g.beginPath();
+        g.moveTo(d.x + d.r + 2, d.y - 4);
+        g.lineTo(d.x + d.r + 10, d.y - 4);
+        g.lineTo(d.x + d.r + 6, d.y + 3);
+        g.closePath();
+        g.fill();
+      }
       // 기절: 머리 위에 노란 번개 표시.
       if (d.stunUntil > this.time) {
         g.strokeStyle = '#ffe36b';
@@ -1490,6 +1720,45 @@ export class Game {
       g.arc(this.player.x, this.player.y, au.radius, 0, Math.PI * 2);
       g.fill();
       g.stroke();
+    }
+
+    for (const f of this.flames) {
+      if (f.life <= 0) continue;
+      const { length, half } = this.flameShape(f.attack);
+      const { x, y } = this.player;
+      const grad = g.createRadialGradient(x, y, 4, x, y, length);
+      const k = Math.min(1, f.life / FLAME_TIME + 0.3);
+      grad.addColorStop(0, `rgba(255, 240, 160, ${0.55 * k})`);
+      grad.addColorStop(0.5, `rgba(255, 140, 50, ${0.45 * k})`);
+      grad.addColorStop(1, 'rgba(255, 70, 30, 0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.arc(x, y, length, f.angle - half, f.angle + half);
+      g.closePath();
+      g.fill();
+    }
+
+    for (const m of this.mines) {
+      const t = Math.min(1, m.age / MINE_FLIGHT);
+      const mx = m.fx + (m.x - m.fx) * t;
+      const my = m.fy + (m.y - m.fy) * t - Math.sin(t * Math.PI) * 30;
+      if (t >= 1) {
+        g.strokeStyle = 'rgba(255, 150, 70, 0.25)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.arc(m.x, m.y, MINE_TRIGGER, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.fillStyle = '#5a6470';
+      g.beginPath();
+      g.arc(mx, my, 7, 0, Math.PI * 2);
+      g.fill();
+      const blink = t >= 1 && Math.floor(m.age * 6) % 2 === 0;
+      g.fillStyle = blink ? '#ff5a3c' : '#ffb35c';
+      g.beginPath();
+      g.arc(mx, my, 3, 0, Math.PI * 2);
+      g.fill();
     }
 
     for (const ring of this.rings) {

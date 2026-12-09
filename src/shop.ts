@@ -1,6 +1,6 @@
 // 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
 import type { Board } from './board';
-import { PARTS, PART_BY_ID, gradable, type Grade } from './parts';
+import { PARTS, PART_BY_ID, gradable, inShop, type Grade } from './parts';
 import { PART_VALUE } from './values';
 
 // 가격은 피해 측정값(src/values.ts)에서 나온다.
@@ -53,7 +53,7 @@ export interface Offer {
 }
 
 export function rollOffer(wave: number, rng: () => number): Offer {
-  const pool = PARTS;
+  const pool = PARTS.filter(inShop);
   const weights = pool.map((p) => (p.coefScale !== undefined ? 0.5 : 1));
   const total = weights.reduce((a, b) => a + b, 0);
   let pick = rng() * total;

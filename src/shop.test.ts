@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
-import { ALL_PARTS, PARTS, PART_BY_ID, gradePart } from './parts';
+import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
 import { BOARD_STEPS, Run, SHOP_LEVELS, partPrice, rerollPrice, sellPrice } from './shop';
 import { PART_VALUE } from './values';
 
@@ -33,8 +33,8 @@ describe('graded parts', () => {
   it('has no grades for scaler parts and no projectile part any more', () => {
     expect(PART_BY_ID.has('scale-up+')).toBe(false);
     expect(PART_BY_ID.has('projectile')).toBe(false);
-    // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기)는 목록에서 빠진다.
-    expect(ALL_PARTS.length).toBe((PARTS.length - 1) * 3 - 2 * 2);
+    // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기)와 시험 중 파츠는 목록에서 빠진다.
+    expect(ALL_PARTS.length).toBe((PARTS.length - 1 - TEST_ONLY_PARTS.size) * 3 - 2 * 2);
     expect(ALL_PARTS.some((p) => p.base === 'swing' || p.id === 'swing')).toBe(false);
     expect(PART_BY_ID.has('swing')).toBe(true);
   });

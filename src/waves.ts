@@ -288,7 +288,7 @@ export class WaveDirector implements Director {
     // 감전 기절: 움직이지도 쏘지도 않는다.
     if (f.stunUntil > game.time) return;
     const def = ENEMIES[st.kind];
-    const dmg = damageScale(this.wave);
+    const dmg = damageScale(this.wave) * game.weakFactor(f);
     const px = game.player.x;
     const py = game.player.y;
     const dist = Math.hypot(px - f.x, py - f.y);
