@@ -80,7 +80,11 @@ describe('wire load', () => {
     for (let c = 1; c <= 6; c++) b.set(0, c, 'power');
     b.setWire(at(0, 0), [1, 2, 3, 4, 5, 6].map((c) => at(0, c)));
     b.setLoadStat(at(0, 0), 'rate');
-    // 6개는 적정보다 2개 많아 −20%: 쿨타임 ×1.2.
-    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.2);
+    // 6개는 적정보다 2개 많아 −20%: 공격 횟수 ×0.8, 쿨타임 ×1.25. 공격력에 걸 때와 초당 피해가 같다.
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(1.25);
+    for (let c = 7; c <= 8; c++) b.set(0, c, 'power');
+    b.setWire(at(0, 0), [1, 2, 3, 4, 5, 6, 7, 8].map((c) => at(0, c)));
+    // 8개(4개 초과) −80%: 쿨타임 ×5.
+    expect(intervalOf(b, at(0, 0))).toBeCloseTo(5);
   });
 });

@@ -455,8 +455,9 @@ export function intervalOf(board: Board, input: Cell): number {
   if (part?.kind !== 'input') return Infinity;
   let mul = board.accelFor(input);
   for (const { part: e } of board.effectsOn(input)) mul *= cooldownMulOf(e.mod?.rate ?? 0);
-  // 와이어 부하를 공격 속도에 걸면: +20%면 그만큼 자주, −20%면 쿨타임이 그만큼 길어진다.
+  // 와이어 부하를 공격 속도에 걸면 공격 횟수에 그대로 곱한다: +20%면 1.2배 자주, −20%면 0.8배(쿨타임 ×1.25),
+  // −80%면 0.2배(쿨타임 ×5). 공격력에 걸 때와 초당 피해가 같게 변한다.
   const load = board.loadOf(input);
-  if (load.stat === 'rate') mul *= cooldownMulOf(load.mul - 1);
+  if (load.stat === 'rate') mul /= load.mul;
   return (part.cooldown ?? 1) * mul;
 }
