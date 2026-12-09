@@ -50,9 +50,13 @@ import {
   MINE_TRIGGER,
   RHYTHM_BEATS,
   WEAK_TIME,
-  INFERNO_BURN,
-  INFERNO_EMBER_GROW,
-  INFERNO_EMBER_TIME,
+  INFERNO_BLAST,
+  INFERNO_BLAST_RADIUS,
+  INFERNO_FIXED,
+  INFERNO_GAUGE,
+  INFERNO_TAKEN,
+  INFERNO_TICK,
+  INFERNO_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -914,7 +918,8 @@ export interface Synergy {
   id: string;
   name: string;
   parts: string[];
-  effect: string;
+  // 효과 설명(줄마다 하나).
+  effects: string[];
 }
 
 export const SYNERGIES: Synergy[] = [
@@ -922,7 +927,12 @@ export const SYNERGIES: Synergy[] = [
     id: 'inferno',
     name: '불바다',
     parts: ['flame', 'burn', 'ember'],
-    effect: `화상 초당 피해 ×${INFERNO_BURN}(적이 강하게 불타오름), 잔불이 ${INFERNO_EMBER_TIME}초 동안 점점 커져 반경·피해가 끝에 ×${INFERNO_EMBER_GROW}가 된 뒤 사라짐`,
+    effects: [
+      `이 와이어의 불(화염방사·화상·잔불)에 타는 동안 적 옆 도넛 모양 화염 게이지가 오름 (${INFERNO_GAUGE}초 타면 가득)`,
+      `가득 차면 화염 폭발 한 번: 반경 ${INFERNO_BLAST_RADIUS}px, 공격 피해 × ${INFERNO_BLAST}`,
+      `그 뒤 ${INFERNO_TIME}초 동안 받는 화염 피해 +${Math.round(INFERNO_TAKEN * 100)}%`,
+      `그동안 화염 피해를 받을 때마다 고정 피해 ${INFERNO_FIXED} (화상·잔불은 ${INFERNO_TICK}초마다 한 번)`,
+    ],
   },
 ];
 

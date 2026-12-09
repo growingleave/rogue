@@ -93,7 +93,7 @@ export const BOUNCE_FALLOFF = 0.75;
 // 화염방사: 조준 방향 부채꼴(반각), 길이 = FLAME_LENGTH × 사거리. FLAME_TIME초 동안 FLAME_TICKS번, 1번 피해 = 공격 피해 × FLAME_TICK_DAMAGE.
 // 탄 수가 하나 늘 때마다 각도 +FLAME_EXTRA.
 export const FLAME_LENGTH = 220;
-export const FLAME_ANGLE = (30 * Math.PI) / 180;
+export const FLAME_ANGLE = (22.5 * Math.PI) / 180;
 export const FLAME_EXTRA = (20 * Math.PI) / 180;
 export const FLAME_TIME = 0.8;
 export const FLAME_TICKS = 8;
@@ -115,10 +115,19 @@ export const CLOSE_NEAR = 0.6;
 export const CLOSE_FAR = 0.4;
 // 위기: 체력이 이 비율 이하일 때만.
 export const CRISIS_AT = 0.3;
-// 시너지 불바다(화염방사·화상·잔불을 와이어에 연달아): 화상 초당 피해 ×INFERNO_BURN,
-// 잔불은 INFERNO_EMBER_TIME초 동안 남으며 반경과 초당 피해가 점점 커져 끝에 ×INFERNO_EMBER_GROW가 된 뒤 사라진다.
-export const INFERNO_BURN = 2.5;
-export const INFERNO_EMBER_TIME = 3;
-export const INFERNO_EMBER_GROW = 2;
+// 시너지 불바다(화염방사·화상·잔불을 와이어에 연달아). 모두 임시값.
+// 불바다 공격의 불(화염방사·화상·잔불)에 타는 동안 적 옆 화염 게이지가 오른다(초당 1, 화염방사 1틱은 0.1).
+// INFERNO_GAUGE만큼 차면 점화: 화염 폭발 한 번(공격 피해 × INFERNO_BLAST, 반경 INFERNO_BLAST_RADIUS px),
+// INFERNO_TIME초 동안 받는 화염 피해 +INFERNO_TAKEN, 화염 피해를 받을 때마다 고정 피해 INFERNO_FIXED
+// (화상·잔불 같은 지속 피해는 INFERNO_TICK초마다 한 번으로 센다). 점화가 끝나면 게이지는 0부터 다시 오른다.
+// 타지 않는 동안 게이지는 초당 INFERNO_DECAY씩 준다.
+export const INFERNO_GAUGE = 4;
+export const INFERNO_TIME = 5;
+export const INFERNO_TAKEN = 0.5;
+export const INFERNO_FIXED = 3;
+export const INFERNO_TICK = 0.25;
+export const INFERNO_BLAST = 2;
+export const INFERNO_BLAST_RADIUS = 70;
+export const INFERNO_DECAY = 0.5;
 // 약화: 맞은 적이 주는 피해 감소 시간(초). 보스는 효과가 절반.
 export const WEAK_TIME = 2;

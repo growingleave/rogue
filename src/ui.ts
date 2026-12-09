@@ -1,6 +1,6 @@
 import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, partGroup, statLines, synergyMembers, synergyOf, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
+import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, SYNERGIES, TEST_ONLY_PARTS, partGroup, statLines, synergyMembers, synergyOf, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
@@ -219,6 +219,19 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   grid.className = 'board';
   roots.board.append(svg, grid);
 
+  // 판 오른쪽 시너지 칸: 시너지마다 판 전체에서 가장 많이 모은 개수(0/3 등). 누르면 설명이 나온다.
+  let boardRow = roots.board.parentElement!;
+  if (!boardRow.classList.contains('board-row')) {
+    boardRow = document.createElement('div');
+    boardRow.className = 'board-row';
+    roots.board.before(boardRow);
+    boardRow.append(roots.board);
+  }
+  boardRow.querySelector('.syn-side')?.remove();
+  const synSide = document.createElement('div');
+  synSide.className = 'syn-side';
+  boardRow.append(synSide);
+
   function buildGrid(): void {
     svg.setAttribute('viewBox', `0 0 ${board.cols * UNIT} ${board.rows * UNIT}`);
     roots.board.style.aspectRatio = `${board.cols} / ${board.rows}`;
@@ -239,8 +252,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   buildGrid();
 
   const counts = new Map<string, HTMLSpanElement>();
-  // 시너지 파츠의 목록 칸 표시(판 전체에서 가장 많이 모은 개수).
-  const synTags = new Map<string, { tag: HTMLSpanElement; syn: Synergy }>();
   // 게임 모드에서는 시험 중 파츠가 낀 시너지를 보여주지 않는다(모을 수 없으므로).
   const synergyShown = (syn: Synergy) => !run || syn.parts.every((id) => !TEST_ONLY_PARTS.has(id));
   const synText = (r: SynergyRun) => `${r.count}/${r.syn.parts.length}`;
@@ -251,12 +262,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     tile.append(span('icon', part.icon), span('name', part.name));
     const tileWeight = weightBadge(part);
     if (tileWeight) tile.append(tileWeight);
-    const tileSyn = synergyOf(part);
-    if (tileSyn && synergyShown(tileSyn)) {
-      const tag = span('syn-tag', '');
-      tile.append(tag);
-      synTags.set(part.id, { tag, syn: tileSyn });
-    }
     if (run) {
       const cnt = span('cnt', '');
       tile.append(cnt);
@@ -545,12 +550,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
           if (badge) el.append(badge);
           if (off) el.append(span('off-tag', '효과 없음'));
           const syn = board.synergyAt({ r, c });
-          if (syn && synergyShown(syn.syn)) {
-            const tag = span(`syn-tag${syn.active ? ' on' : ''}`, synText(syn));
-            tag.title = `시너지 ${syn.syn.name} ${synText(syn)}`;
-            el.append(tag);
-            if (syn.active) el.classList.add('syn-on');
-          }
+          if (syn && synergyShown(syn.syn) && syn.active) el.classList.add('syn-on');
           if (part.kind === 'input') {
             // 와이어 부하: 지금 이 입력에 걸린 버프·디버프를 칸 위에 크게 보여준다.
             const load = board.loadOf({ r, c });
@@ -585,14 +585,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       tile.hidden = partGroup(PART_BY_ID.get(id)!) !== tab || (!!run && run.count(id) <= 0);
       const cnt = counts.get(id);
       if (cnt) cnt.textContent = run!.count(id) > 1 ? `×${run!.count(id)}` : '';
-      const st = synTags.get(id);
-      if (st) {
-        const best = board.bestSynergy(st.syn);
-        st.tag.textContent = synText(best);
-        st.tag.classList.toggle('on', best.active);
-        st.tag.title = `시너지 ${st.syn.name}: ${synergyMembers(st.syn).join('·')}`;
-      }
     }
+    renderSynSide();
     for (const t of TABS) {
       const btn = tabButtons.get(t.group)!;
       const n = run
@@ -633,7 +627,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         : part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
           : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
-      showPart(part, extra, hint, board.isOff(picked), board.synergyAt(picked));
+      const pickedSyn = part.kind === 'input' ? board.synergiesOn(picked) : [board.synergyAt(picked)];
+      showPart(part, extra, hint, board.isOff(picked), pickedSyn);
       if (part.kind === 'input') {
         roots.info.querySelector('.info-title')!.after(loadPanel(picked));
         roots.info.classList.add('with-load');
@@ -643,7 +638,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (selected) {
       const selPart = PART_BY_ID.get(selected)!;
       const selSyn = synergyOf(selPart);
-      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn ? board.bestSynergy(selSyn) : null);
+      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn ? [board.bestSynergy(selSyn)] : []);
       if (run) {
         const id = selected;
         const sell = document.createElement('button');
@@ -664,7 +659,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         [],
         '놓았다. 더 놓으려면 파츠를 다시 고른다.',
         board.isOff(placedAt),
-        board.synergyAt(placedAt),
+        [board.synergyAt(placedAt)],
       );
     }
     if (locked) return showText('웨이브 중에는 판을 바꿀 수 없다. 놓인 파츠를 누르면 수치를 볼 수 있다.');
@@ -702,10 +697,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       `지금 이 입력의 공격 (${every}): ${chain}`,
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
       loadLine(cell),
-      ...board
-        .synergiesOn(cell)
-        .filter((r) => synergyShown(r.syn))
-        .map((r) => `시너지 ${r.syn.name} ${synText(r)}${r.active ? ` 발동 중: ${r.syn.effect}` : ` (${synergyMembers(r.syn).join('·')}를 연달아)`}`),
     ];
   }
 
@@ -772,16 +763,52 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       .join('');
   }
 
-  // 시너지 설명: 모은 개수, 모을 파츠(모은 것은 ✓), 조건, 효과.
-  function synergyLines(r: SynergyRun): StatLine[] {
+  // 시너지 설명 묶음: "시너지: 불바다 2/3" 아래에 모을 파츠(모은 것은 ✓)·조건·효과를 들여 써서 다른 색으로.
+  function synergyBlock(r: SynergyRun): HTMLLIElement {
     const have = new Set(r.ids);
     const members = r.syn.parts.map((id) => `${PART_BY_ID.get(id)?.name ?? id}${have.has(id) ? ' ✓' : ''}`).join(' · ');
-    return [
-      { text: `시너지 ${r.syn.name} ${synText(r)}${r.active ? ' 발동 중' : ''}`, tone: r.active ? 'good' : 'plain' },
-      { text: `모을 파츠: ${members}`, tone: 'plain' },
-      { text: '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음)', tone: 'plain' },
-      { text: `효과: ${r.syn.effect}`, tone: r.active ? 'good' : 'plain' },
-    ];
+    const li = document.createElement('li');
+    li.className = `syn-block${r.active ? ' on' : ''}`;
+    li.append(span('syn-title', `시너지: ${r.syn.name} ${synText(r)}${r.active ? ' 발동 중' : ''}`));
+    const sub = document.createElement('ul');
+    for (const text of [
+      `모을 파츠: ${members}`,
+      '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음)',
+      ...r.syn.effects.map((e) => `효과: ${e}`),
+    ]) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      sub.append(item);
+    }
+    li.append(sub);
+    return li;
+  }
+
+  function renderSynSide(): void {
+    const shown = SYNERGIES.filter(synergyShown);
+    boardRow.classList.toggle('has-syn', shown.length > 0);
+    synSide.replaceChildren(span('syn-head', '시너지'));
+    for (const syn of shown) {
+      const best = board.bestSynergy(syn);
+      const btn = document.createElement('button');
+      btn.className = `syn-item${best.active ? ' on' : best.count > 0 ? ' some' : ''}`;
+      btn.title = `${syn.name}: ${synergyMembers(syn).join('·')}를 와이어에 연달아`;
+      btn.append(span('syn-name', syn.name), span('syn-count', synText(best)));
+      btn.addEventListener('click', () => showSynergy(best));
+      synSide.append(btn);
+    }
+  }
+
+  function showSynergy(r: SynergyRun): void {
+    const title = document.createElement('div');
+    title.className = 'info-title';
+    title.append(span('info-name', r.syn.name), span('info-kind', '시너지'));
+    const list = document.createElement('ul');
+    list.append(synergyBlock(r));
+    const desc = document.createElement('p');
+    desc.textContent = '판 전체에서 가장 많이 모은 와이어 기준. 다 모은 칸은 주황색으로 빛난다.';
+    roots.info.classList.remove('with-load');
+    roots.info.replaceChildren(title, list, desc);
   }
 
   function wireUse(input: Cell): string {
@@ -790,7 +817,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.
-  function showPart(part: PartDef, extra: string[], hint: string, off = false, syn: SynergyRun | null = null): void {
+  function showPart(part: PartDef, extra: string[], hint: string, off = false, syns: (SynergyRun | null)[] = []): void {
     const title = document.createElement('div');
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
@@ -800,13 +827,13 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const lead: StatLine[] = off
       ? [{ text: '효과 없음: 이 와이어에는 앞에 이미 형태 파츠가 있다. 형태는 와이어에서 첫 번째만 작동한다.', tone: 'bad' }]
       : [];
-    const synLines = syn && synergyShown(syn.syn) ? synergyLines(syn) : [];
-    for (const line of [...lead, ...stats, ...synLines, ...notes]) {
+    for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');
       li.textContent = line.text;
       if (line.tone !== 'plain') li.className = `stat-${line.tone}`;
       list.appendChild(li);
     }
+    for (const r of syns) if (r && synergyShown(r.syn)) list.appendChild(synergyBlock(r));
     const desc = document.createElement('p');
     desc.textContent = `${part.desc} ${hint}`;
     roots.info.classList.remove('with-load');

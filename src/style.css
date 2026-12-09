@@ -1013,50 +1013,95 @@ select {
   font-weight: 800;
 }
 
-/* 시너지: 시너지 파츠의 칸·목록 왼쪽 위에 모은 개수(0/3). 다 모으면 주황으로 빛난다. */
-.syn-tag {
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  padding: 0 3px;
-  border-radius: 5px;
-  border: 1px solid rgba(255, 150, 70, 0.7);
-  background: rgba(40, 20, 10, 0.85);
-  color: #ffb070;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 12px;
-  pointer-events: none;
+/* 시너지: 판 오른쪽에 시너지마다 모은 개수(0/3 등). 다 모으면 주황색. 다 모은 칸도 주황으로 빛난다. */
+.board-row {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
 }
 
-.syn-tag.on {
+.board-row > .board-wrap {
+  margin: 0;
+}
+
+.board-row.has-syn > .board-wrap {
+  max-width: calc(100% - 60px);
+}
+
+.syn-side {
+  display: none;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 54px;
+}
+
+.board-row.has-syn .syn-side {
+  display: flex;
+}
+
+.syn-head {
+  color: #ffb070;
+  font-size: 10px;
+  text-align: center;
+}
+
+.syn-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 2px;
+  border: 1px solid rgba(255, 150, 70, 0.45);
+  border-radius: 6px;
+  background: rgba(40, 20, 10, 0.6);
+  color: #c98a5a;
+}
+
+.syn-item .syn-name {
+  font-size: 11px;
+}
+
+.syn-item .syn-count {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.syn-item.some {
+  color: #ffb070;
+  border-color: rgba(255, 150, 70, 0.8);
+}
+
+.syn-item.on {
   background: #ff8a3c;
   border-color: #ffd08a;
   color: #2a0f00;
-}
-
-.cell .syn-tag {
-  left: 3px;
-  top: 3px;
-  font-size: 10px;
-  line-height: 14px;
 }
 
 .cell.syn-on {
   box-shadow: inset 0 0 0 2px rgba(255, 138, 60, 0.9), 0 0 10px rgba(255, 120, 40, 0.5);
 }
 
-@media (max-width: 760px) {
-  .tile .syn-tag {
-    left: 1px;
-    top: 1px;
-    padding: 0 2px;
-    font-size: 8px;
-    line-height: 10px;
-  }
+/* 설명 칸의 시너지 묶음: 제목 아래 들여 쓴 주황 글자. */
+.info li.syn-block {
+  margin-top: 3px;
+  color: #ffb070;
+  font-weight: 700;
+}
 
-  .cell .syn-tag {
-    font-size: 9px;
-    line-height: 12px;
-  }
+.info li.syn-block.on {
+  color: #ff9a4a;
+}
+
+.info li.syn-block ul {
+  margin: 2px 0 0;
+  padding-left: 14px;
+  font-weight: 400;
+}
+
+.info li.syn-block ul li {
+  color: #ffc896;
+  list-style: circle;
 }

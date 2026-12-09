@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BURN, INFERNO_EMBER_GROW, MINE_THROW } from './tuning';
+import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_TIME, MINE_THROW } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -223,14 +223,26 @@ describe('synergy: inferno (flame + burn + ember)', () => {
     expect(board.synergyAt(at(1, 1))?.count).toBe(1);
   });
 
-  it('burns much harder and leaves growing embers when complete', () => {
+  it('fills a fire gauge, then ignites: one blast, more fire damage taken and fixed damage per fire hit', () => {
     const on = setup(['flame', 'burn', 'ember'], [{ x: 300, y: 300, hp: BIG }]);
     const off = setup(['flame', 'ember', 'pierce', 'burn'], [{ x: 300, y: 300, hp: BIG }]);
-    run(on.game, 1.1);
-    run(off.game, 1.1);
-    expect(on.game.foes[0].burnDps / off.game.foes[0].burnDps).toBeCloseTo(INFERNO_BURN, 5);
-    const embers = (g: Game) => (g as unknown as { embers: { grow: number; radius: number }[] }).embers;
-    expect(embers(on.game)[0].grow).toBe(INFERNO_EMBER_GROW);
-    expect(embers(off.game)[0].grow).toBe(1);
+    let ignitedAt = -1;
+    let before = 0;
+    on.game.update(1 / 60);
+    for (let i = 0; i < 60 * 8 && ignitedAt < 0; i++) {
+      before = lost(on.game.foes[0]);
+      on.game.update(1 / 60);
+      if ((on.game.foes[0].ignitedUntil ?? 0) > 0) ignitedAt = on.game.time;
+    }
+    expect(ignitedAt).toBeGreaterThan(0);
+    // 점화하는 순간 화염 폭발(공격 피해 × INFERNO_BLAST)이 한 번 들어간다.
+    expect(lost(on.game.foes[0]) - before).toBeGreaterThanOrEqual(10 * INFERNO_BLAST);
+    expect(on.game.foes[0].heat).toBe(0);
+    // 같은 시간 동안 시너지 없는 배치보다 훨씬 아프다. 시너지 없으면 게이지가 오르지 않는다.
+    run(on.game, INFERNO_TIME - 0.5);
+    run(off.game, on.game.time);
+    expect(off.game.foes[0].heat ?? 0).toBe(0);
+    expect(lost(on.game.foes[0])).toBeGreaterThan(lost(off.game.foes[0]) * 1.5);
+    expect(on.game.weakFactor(on.game.foes[0])).toBe(1);
   });
 });

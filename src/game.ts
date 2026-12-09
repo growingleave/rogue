@@ -30,9 +30,14 @@ import {
   MINE_TRIGGER,
   RHYTHM_BEATS,
   WEAK_TIME,
-  INFERNO_BURN,
-  INFERNO_EMBER_GROW,
-  INFERNO_EMBER_TIME,
+  INFERNO_BLAST,
+  INFERNO_BLAST_RADIUS,
+  INFERNO_DECAY,
+  INFERNO_FIXED,
+  INFERNO_GAUGE,
+  INFERNO_TAKEN,
+  INFERNO_TICK,
+  INFERNO_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
@@ -125,8 +130,14 @@ export interface Foe {
   // 약화: 이 시각까지 이 적이 주는 피해가 weak 비율만큼 준다(보스는 절반).
   weak?: number;
   weakUntil?: number;
-  // 불바다로 강하게 타는 중인 시각(표시용).
-  blazeUntil?: number;
+  // 시너지 불바다: 화염 게이지(heat, 초), 점화가 끝나는 시각, 폭발에 쓸 공격 피해와 출처,
+  // 점화 중 지속 화염 피해의 고정 피해 간격 타이머, 지금 화상이 불바다 공격에서 왔는지.
+  heat?: number;
+  ignitedUntil?: number;
+  heatDamage?: number;
+  heatSource?: string;
+  fixedTick?: number;
+  burnInferno?: boolean;
 }
 
 interface EnemyBullet {
@@ -265,9 +276,9 @@ interface Ember {
   radius: number;
   dps: number;
   life: number;
-  maxLife: number;
-  // 불바다 잔불: 시간이 갈수록 반경·피해가 커져 끝에 이 배수가 된다. 보통 잔불은 1.
-  grow: number;
+  // 불바다 공격이 남긴 잔불이면 화염 게이지를 올린다(heatDamage는 폭발에 쓸 공격 피해).
+  inferno: boolean;
+  heatDamage: number;
 }
 
 // 잠깐 보이는 선(낙뢰, 감전)과 부채꼴(휘두르기).
@@ -1011,7 +1022,10 @@ export class Game {
           if (dist > length + d.r) continue;
           const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - f.angle), Math.cos(Math.atan2(dy, dx) - f.angle)));
           if (dist > d.r && diff > half + Math.asin(Math.min(1, d.r / dist))) continue;
-          this.strikeFoe(d, a.damage * FLAME_TICK_DAMAGE, a, f.source);
+          const ignited = this.ignited(d);
+          this.strikeFoe(d, a.damage * FLAME_TICK_DAMAGE * this.fireMul(d), a, f.source);
+          if (ignited) this.fixedHit(d, f.source);
+          else if (a.inferno) this.heat(d, FLAME_TIME / FLAME_TICKS, a.damage, f.source);
           if (f.effectsDone.has(d.id) || d.dead) continue;
           f.effectsDone.add(d.id);
           this.effects(this.hitFrom(a, f.source, d, Math.atan2(dy, dx)), d);
@@ -1201,8 +1215,11 @@ export class Game {
   private effects(h: Hit, d: Foe): void {
     const a = h.spec;
     const base = h.damage * this.closeMul(a, d);
-    this.burn(d, base * a.burnCoef * (a.inferno ? INFERNO_BURN : 1), h.source);
-    if (a.inferno && a.burnCoef > 0) d.blazeUntil = this.time + BURN_TIME;
+    this.burn(d, base * a.burnCoef, h.source, a.inferno > 0);
+    if (a.inferno) {
+      d.heatDamage = base;
+      d.heatSource = h.source;
+    }
     if (a.weaken > 0) {
       d.weak = (d.weakUntil ?? 0) > this.time ? Math.max(d.weak ?? 0, a.weaken) : a.weaken;
       d.weakUntil = this.time + WEAK_TIME;
@@ -1237,16 +1254,15 @@ export class Game {
       }
     }
     if (a.emberCoef > 0) {
-      const life = a.inferno ? INFERNO_EMBER_TIME : EMBER_TIME;
       this.embers.push({
         source: h.source,
         x: h.x,
         y: h.y,
         radius: EMBER_RADIUS * (h.size / BASE_SIZE),
         dps: base * a.emberCoef,
-        life,
-        maxLife: life,
-        grow: a.inferno ? INFERNO_EMBER_GROW : 1,
+        life: EMBER_TIME,
+        inferno: a.inferno > 0,
+        heatDamage: base,
       });
     }
     this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
@@ -1296,13 +1312,46 @@ export class Game {
     }
   }
 
-  // 잔불 크기·피해 배수: 보통은 1, 불바다 잔불은 시간이 갈수록 grow까지 커진다.
-  private emberScale(e: Ember): number {
-    return 1 + (e.grow - 1) * (1 - e.life / e.maxLife);
+  // 시너지 불바다 점화 중인지.
+  private ignited(d: Foe): boolean {
+    return (d.ignitedUntil ?? 0) > this.time;
   }
 
-  private burn(d: Foe, dps: number, source: string): void {
+  // 받는 화염 피해(화염방사·화상·잔불) 배수: 점화 중이면 늘어난다.
+  private fireMul(d: Foe): number {
+    return this.ignited(d) ? 1 + INFERNO_TAKEN : 1;
+  }
+
+  // 불바다 화염 게이지를 올린다. 가득 차면 점화: 화염 폭발 한 번, 그 뒤 잠깐 받는 화염 피해 증가와 고정 피해.
+  private heat(d: Foe, amount: number, damage: number, source: string): void {
+    if (d.dead || this.ignited(d)) return;
+    d.heat = (d.heat ?? 0) + amount;
+    if (d.heat < INFERNO_GAUGE) return;
+    d.heat = 0;
+    d.ignitedUntil = this.time + INFERNO_TIME;
+    d.fixedTick = 0;
+    this.floater(d.x, d.y - d.r - 18, '불바다!', '#ff8a3c');
+    this.blasts.push({ x: d.x, y: d.y, radius: INFERNO_BLAST_RADIUS, life: 0.4, color: 'rgb(255, 110, 40)' });
+    for (const o of this.live()) {
+      if (Math.hypot(o.x - d.x, o.y - d.y) <= INFERNO_BLAST_RADIUS + o.r) this.damage(o, damage * INFERNO_BLAST, '#ff7a3c', source, '#ff7a3c', true);
+    }
+  }
+
+  // 점화 중 화염 피해를 받을 때마다 들어가는 고정 피해(표식 같은 배수 없이 그대로).
+  private fixedHit(d: Foe, source: string): void {
+    if (d.dead) return;
+    this.damageLog.push({ t: this.time, amount: INFERNO_FIXED });
+    this.events.push({ source, hits: 0, damage: INFERNO_FIXED });
+    if (this.showDamage) {
+      this.floaters.push({ x: d.x + (Math.random() - 0.5) * 30, y: d.y - d.r - 14, text: `${INFERNO_FIXED}`, color: '#ffd08a', life: 0.6 });
+    }
+    this.hurtFoe(d, INFERNO_FIXED);
+  }
+
+  private burn(d: Foe, dps: number, source: string, inferno = false): void {
     if (dps <= 0) return;
+    if (d.burnUntil <= this.time) d.burnInferno = false;
+    if (inferno) d.burnInferno = true;
     d.burnDps = Math.max(d.burnUntil > this.time ? d.burnDps : 0, dps);
     d.burnUntil = this.time + BURN_TIME;
     d.burnSource = source;
@@ -1477,27 +1526,51 @@ export class Game {
   // 화상·독·잔불 같은 지속 피해. 적중이 아니라 피해로만 센다.
   private tickDots(dt: number): void {
     for (const d of this.live()) {
-      let dps = 0;
+      // 화염(화상·잔불)과 독을 따로 모은다. 화염은 불바다 점화 중 더 아프다.
+      let fire = 0;
+      let poison = 0;
       let source = '';
+      let heated = false;
+      let heatDamage = 0;
+      let heatSource = '';
       if (d.burnUntil > this.time) {
-        dps += d.burnDps;
+        fire += d.burnDps;
         source = d.burnSource;
+        if (d.burnInferno) {
+          heated = true;
+          heatDamage = d.heatDamage ?? 0;
+          heatSource = d.heatSource ?? d.burnSource;
+        }
       }
       if (d.poison.length > 0) {
         d.poison = d.poison.filter((p) => p.until > this.time);
         for (const p of d.poison) {
-          dps += p.dps;
+          poison += p.dps;
           source = p.source;
         }
       }
       for (const e of this.embers) {
-        const k = this.emberScale(e);
-        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius * k + d.r) {
-          dps += e.dps * k;
+        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r) {
+          fire += e.dps;
           source = e.source;
+          if (e.inferno) {
+            heated = true;
+            heatDamage = e.heatDamage;
+            heatSource = e.source;
+          }
         }
       }
-      if (dps <= 0) continue;
+      if (heated) this.heat(d, dt, heatDamage, heatSource);
+      else if (d.heat) d.heat = Math.max(0, d.heat - INFERNO_DECAY * dt);
+      if (fire > 0 && this.ignited(d)) {
+        d.fixedTick = (d.fixedTick ?? 0) - dt;
+        if (d.fixedTick <= 0) {
+          d.fixedTick += INFERNO_TICK;
+          this.fixedHit(d, source);
+        }
+      }
+      const dps = fire * this.fireMul(d) + poison;
+      if (dps <= 0 || d.dead) continue;
       const amount = dps * dt;
       this.damageLog.push({ t: this.time, amount });
       this.events.push({ source, hits: 0, damage: amount });
@@ -1624,12 +1697,9 @@ export class Game {
     }
 
     for (const e of this.embers) {
-      const k = this.emberScale(e);
-      g.fillStyle = e.grow > 1
-        ? `rgba(255, ${Math.round(150 - 60 * (k - 1))}, 40, ${0.2 + 0.2 * Math.min(1, e.life)})`
-        : `rgba(255, 110, 50, ${0.15 + 0.15 * Math.min(1, e.life)})`;
+      g.fillStyle = `rgba(255, 110, 50, ${0.15 + 0.15 * Math.min(1, e.life)})`;
       g.beginPath();
-      g.arc(e.x, e.y, e.radius * k, 0, Math.PI * 2);
+      g.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
       g.fill();
     }
     for (const s of this.strikes) {
@@ -1659,14 +1729,29 @@ export class Game {
         g.arc(d.x, d.y, d.r + 5, 0, Math.PI * 2);
         g.stroke();
       }
-      // 불바다: 강하게 타는 적은 일렁이는 불꽃 테두리.
-      if ((d.blazeUntil ?? 0) > this.time) {
+      // 불바다: 적 오른쪽 위 도넛 모양 화염 게이지. 점화 중에는 남은 시간을 보여 주고 적 둘레가 일렁인다.
+      const ignited = this.ignited(d);
+      if ((d.heat ?? 0) > 0 || ignited) {
+        const cx = d.x + d.r + 11;
+        const cy = d.y - d.r - 4;
+        const frac = ignited ? ((d.ignitedUntil ?? 0) - this.time) / INFERNO_TIME : (d.heat ?? 0) / INFERNO_GAUGE;
         const flick = 0.5 + 0.5 * Math.sin(this.time * 18 + d.id);
-        g.strokeStyle = `rgba(255, ${Math.round(120 + 80 * flick)}, 40, 0.9)`;
-        g.lineWidth = 3;
+        g.lineWidth = 4;
+        g.strokeStyle = 'rgba(50, 20, 8, 0.85)';
         g.beginPath();
-        g.arc(d.x, d.y, d.r + 4 + flick * 3, 0, Math.PI * 2);
+        g.arc(cx, cy, 8, 0, Math.PI * 2);
         g.stroke();
+        g.strokeStyle = ignited ? `rgb(255, ${Math.round(70 + 60 * flick)}, 30)` : '#ffa040';
+        g.beginPath();
+        g.arc(cx, cy, 8, -Math.PI / 2, -Math.PI / 2 + Math.min(1, frac) * Math.PI * 2);
+        g.stroke();
+        if (ignited) {
+          g.strokeStyle = `rgba(255, ${Math.round(110 + 80 * flick)}, 40, 0.9)`;
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(d.x, d.y, d.r + 4 + flick * 3, 0, Math.PI * 2);
+          g.stroke();
+        }
       }
       // 약화: 발밑에 보라색 아래 화살표.
       if ((d.weakUntil ?? 0) > this.time) {
