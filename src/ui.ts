@@ -1,6 +1,6 @@
-import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat } from './board';
+import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, type PartDef, type PartGroup, type StatLine } from './parts';
+import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, partGroup, statLines, synergyMembers, synergyOf, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
@@ -239,6 +239,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   buildGrid();
 
   const counts = new Map<string, HTMLSpanElement>();
+  // 시너지 파츠의 목록 칸 표시(판 전체에서 가장 많이 모은 개수).
+  const synTags = new Map<string, { tag: HTMLSpanElement; syn: Synergy }>();
+  // 게임 모드에서는 시험 중 파츠가 낀 시너지를 보여주지 않는다(모을 수 없으므로).
+  const synergyShown = (syn: Synergy) => !run || syn.parts.every((id) => !TEST_ONLY_PARTS.has(id));
+  const synText = (r: SynergyRun) => `${r.count}/${r.syn.parts.length}`;
   for (const part of run ? ALL_PARTS : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id))) {
     const tile = document.createElement('button');
     tile.className = `tile kind-${part.kind}${gradeClass(part)}`;
@@ -246,6 +251,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     tile.append(span('icon', part.icon), span('name', part.name));
     const tileWeight = weightBadge(part);
     if (tileWeight) tile.append(tileWeight);
+    const tileSyn = synergyOf(part);
+    if (tileSyn && synergyShown(tileSyn)) {
+      const tag = span('syn-tag', '');
+      tile.append(tag);
+      synTags.set(part.id, { tag, syn: tileSyn });
+    }
     if (run) {
       const cnt = span('cnt', '');
       tile.append(cnt);
@@ -533,6 +544,13 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
           const badge = weightBadge(part);
           if (badge) el.append(badge);
           if (off) el.append(span('off-tag', '효과 없음'));
+          const syn = board.synergyAt({ r, c });
+          if (syn && synergyShown(syn.syn)) {
+            const tag = span(`syn-tag${syn.active ? ' on' : ''}`, synText(syn));
+            tag.title = `시너지 ${syn.syn.name} ${synText(syn)}`;
+            el.append(tag);
+            if (syn.active) el.classList.add('syn-on');
+          }
           if (part.kind === 'input') {
             // 와이어 부하: 지금 이 입력에 걸린 버프·디버프를 칸 위에 크게 보여준다.
             const load = board.loadOf({ r, c });
@@ -567,6 +585,13 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       tile.hidden = partGroup(PART_BY_ID.get(id)!) !== tab || (!!run && run.count(id) <= 0);
       const cnt = counts.get(id);
       if (cnt) cnt.textContent = run!.count(id) > 1 ? `×${run!.count(id)}` : '';
+      const st = synTags.get(id);
+      if (st) {
+        const best = board.bestSynergy(st.syn);
+        st.tag.textContent = synText(best);
+        st.tag.classList.toggle('on', best.active);
+        st.tag.title = `시너지 ${st.syn.name}: ${synergyMembers(st.syn).join('·')}`;
+      }
     }
     for (const t of TABS) {
       const btn = tabButtons.get(t.group)!;
@@ -593,7 +618,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       }
       const name = board.get(wireFrom.r, wireFrom.c)!.name;
       return showText(
-        `배선 중: ${name} 와이어 ${wireUse(wireFrom)}. 빛나는 칸을 눌러 잇고, 마지막 칸을 다시 누르면 한 칸 줄어든다. 입력 파츠를 다시 누르면 와이어를 지운다. 무거운 파츠는 2개로 센다.`,
+        `배선 중: ${name} 와이어 ${wireUse(wireFrom)}${wireSynergy(wireFrom)}. 빛나는 칸을 눌러 잇고, 마지막 칸을 다시 누르면 한 칸 줄어든다. 입력 파츠를 다시 누르면 와이어를 지운다. 무거운 파츠는 2개로 센다.`,
       );
     }
     if (picked) {
@@ -608,7 +633,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         : part.kind === 'input'
           ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
           : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
-      showPart(part, extra, hint, board.isOff(picked));
+      showPart(part, extra, hint, board.isOff(picked), board.synergyAt(picked));
       if (part.kind === 'input') {
         roots.info.querySelector('.info-title')!.after(loadPanel(picked));
         roots.info.classList.add('with-load');
@@ -616,7 +641,9 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       return;
     }
     if (selected) {
-      showPart(PART_BY_ID.get(selected)!, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.');
+      const selPart = PART_BY_ID.get(selected)!;
+      const selSyn = synergyOf(selPart);
+      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn ? board.bestSynergy(selSyn) : null);
       if (run) {
         const id = selected;
         const sell = document.createElement('button');
@@ -637,6 +664,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         [],
         '놓았다. 더 놓으려면 파츠를 다시 고른다.',
         board.isOff(placedAt),
+        board.synergyAt(placedAt),
       );
     }
     if (locked) return showText('웨이브 중에는 판을 바꿀 수 없다. 놓인 파츠를 누르면 수치를 볼 수 있다.');
@@ -668,12 +696,16 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
                   : part.trigger === 'graze'
                     ? `스침 ${Number((cd * per).toFixed(1))}번마다`
                     : `${cd.toFixed(2)}초마다`;
-    const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번' };
+    const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', flame: '줄기', mine: '개' };
     const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
     return [
       `지금 이 입력의 공격 (${every}): ${chain}`,
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
       loadLine(cell),
+      ...board
+        .synergiesOn(cell)
+        .filter((r) => synergyShown(r.syn))
+        .map((r) => `시너지 ${r.syn.name} ${synText(r)}${r.active ? ` 발동 중: ${r.syn.effect}` : ` (${synergyMembers(r.syn).join('·')}를 연달아)`}`),
     ];
   }
 
@@ -732,13 +764,33 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     return box;
   }
 
+  function wireSynergy(input: Cell): string {
+    return board
+      .synergiesOn(input)
+      .filter((r) => synergyShown(r.syn))
+      .map((r) => `, 시너지 ${r.syn.name} ${synText(r)}${r.active ? ' 발동' : ''}`)
+      .join('');
+  }
+
+  // 시너지 설명: 모은 개수, 모을 파츠(모은 것은 ✓), 조건, 효과.
+  function synergyLines(r: SynergyRun): StatLine[] {
+    const have = new Set(r.ids);
+    const members = r.syn.parts.map((id) => `${PART_BY_ID.get(id)?.name ?? id}${have.has(id) ? ' ✓' : ''}`).join(' · ');
+    return [
+      { text: `시너지 ${r.syn.name} ${synText(r)}${r.active ? ' 발동 중' : ''}`, tone: r.active ? 'good' : 'plain' },
+      { text: `모을 파츠: ${members}`, tone: 'plain' },
+      { text: '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음)', tone: 'plain' },
+      { text: `효과: ${r.syn.effect}`, tone: r.active ? 'good' : 'plain' },
+    ];
+  }
+
   function wireUse(input: Cell): string {
     const { count, fit } = board.loadOf(input);
     return `효과 파츠 ${count}/${fit}개(적정)`;
   }
 
   // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.
-  function showPart(part: PartDef, extra: string[], hint: string, off = false): void {
+  function showPart(part: PartDef, extra: string[], hint: string, off = false, syn: SynergyRun | null = null): void {
     const title = document.createElement('div');
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
@@ -748,7 +800,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const lead: StatLine[] = off
       ? [{ text: '효과 없음: 이 와이어에는 앞에 이미 형태 파츠가 있다. 형태는 와이어에서 첫 번째만 작동한다.', tone: 'bad' }]
       : [];
-    for (const line of [...lead, ...stats, ...notes]) {
+    const synLines = syn && synergyShown(syn.syn) ? synergyLines(syn) : [];
+    for (const line of [...lead, ...stats, ...synLines, ...notes]) {
       const li = document.createElement('li');
       li.textContent = line.text;
       if (line.tone !== 'plain') li.className = `stat-${line.tone}`;

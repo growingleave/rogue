@@ -29,8 +29,10 @@ import {
   MINE_THROW,
   MINE_TRIGGER,
   RHYTHM_BEATS,
-  SPIRAL_OUT,
   WEAK_TIME,
+  INFERNO_BURN,
+  INFERNO_EMBER_GROW,
+  INFERNO_EMBER_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
@@ -123,6 +125,8 @@ export interface Foe {
   // 약화: 이 시각까지 이 적이 주는 피해가 weak 비율만큼 준다(보스는 절반).
   weak?: number;
   weakUntil?: number;
+  // 불바다로 강하게 타는 중인 시각(표시용).
+  blazeUntil?: number;
 }
 
 interface EnemyBullet {
@@ -177,8 +181,6 @@ interface Projectile {
   orbitRadius: number;
   orbitFrom: number;
   orbitOffset: number;
-  // 나선: 출발점(ox, oy) 둘레를 dir 방향으로 돌며 반지름 r이 커진다. 튕기면 풀린다.
-  spiral?: { ox: number; oy: number; ang: number; r: number; dir: number };
 }
 
 // 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
@@ -263,6 +265,9 @@ interface Ember {
   radius: number;
   dps: number;
   life: number;
+  maxLife: number;
+  // 불바다 잔불: 시간이 갈수록 반경·피해가 커져 끝에 이 배수가 된다. 보통 잔불은 1.
+  grow: number;
 }
 
 // 잠깐 보이는 선(낙뢰, 감전)과 부채꼴(휘두르기).
@@ -778,10 +783,8 @@ export class Game {
     const [ox, oy] = origin;
     // 날아가는 거리 = 기본 사거리(기본 탄속 × 기본 수명) × 사거리 배수. 탄속이 빠르면 같은 거리를 더 빨리 간다.
     const life = (BASE_ATTACK.speed * BASE_ATTACK.lifetime * a.range) / a.speed;
-    const spiral = a.spiral > 0 && a.form === 'projectile';
-    for (const [i, ang] of this.offsets(a.count).map((o, k) => [k, base + o] as const)) {
+    for (const ang of this.offsets(a.count).map((o) => base + o)) {
       this.addProjectile({
-        spiral: spiral ? { ox, oy, ang, r: 0, dir: i % 2 === 0 ? 1 : -1 } : undefined,
         spec: a,
         source,
         x: ox,
@@ -1198,7 +1201,8 @@ export class Game {
   private effects(h: Hit, d: Foe): void {
     const a = h.spec;
     const base = h.damage * this.closeMul(a, d);
-    this.burn(d, base * a.burnCoef, h.source);
+    this.burn(d, base * a.burnCoef * (a.inferno ? INFERNO_BURN : 1), h.source);
+    if (a.inferno && a.burnCoef > 0) d.blazeUntil = this.time + BURN_TIME;
     if (a.weaken > 0) {
       d.weak = (d.weakUntil ?? 0) > this.time ? Math.max(d.weak ?? 0, a.weaken) : a.weaken;
       d.weakUntil = this.time + WEAK_TIME;
@@ -1233,7 +1237,17 @@ export class Game {
       }
     }
     if (a.emberCoef > 0) {
-      this.embers.push({ source: h.source, x: h.x, y: h.y, radius: EMBER_RADIUS * (h.size / BASE_SIZE), dps: base * a.emberCoef, life: EMBER_TIME });
+      const life = a.inferno ? INFERNO_EMBER_TIME : EMBER_TIME;
+      this.embers.push({
+        source: h.source,
+        x: h.x,
+        y: h.y,
+        radius: EMBER_RADIUS * (h.size / BASE_SIZE),
+        dps: base * a.emberCoef,
+        life,
+        maxLife: life,
+        grow: a.inferno ? INFERNO_EMBER_GROW : 1,
+      });
     }
     this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
     if (h.splitCount > 0 && !h.child) {
@@ -1280,6 +1294,11 @@ export class Game {
         });
       }
     }
+  }
+
+  // 잔불 크기·피해 배수: 보통은 1, 불바다 잔불은 시간이 갈수록 grow까지 커진다.
+  private emberScale(e: Ember): number {
+    return 1 + (e.grow - 1) * (1 - e.life / e.maxLife);
   }
 
   private burn(d: Foe, dps: number, source: string): void {
@@ -1336,26 +1355,9 @@ export class Game {
           if (dist < PLAYER_RADIUS + p.size) return false;
           p.vx = (dx / dist) * p.speed;
           p.vy = (dy / dist) * p.speed;
-        } else if (p.spiral) {
-          // 나선: 출발점 둘레를 돌면서 바깥으로 퍼진다. 유도는 듣지 않는다.
-          const sp = p.spiral;
-          const out = p.speed * SPIRAL_OUT;
-          const around = p.speed * Math.sqrt(1 - SPIRAL_OUT * SPIRAL_OUT);
-          sp.r += out * boost * dt;
-          sp.ang += (sp.dir * around * boost * dt) / Math.max(sp.r, 30);
-          const nx = sp.ox + Math.cos(sp.ang) * sp.r;
-          const ny = sp.oy + Math.sin(sp.ang) * sp.r;
-          if (dt > 0) {
-            p.vx = (nx - p.x) / dt / boost;
-            p.vy = (ny - p.y) / dt / boost;
-          }
-          p.x = nx;
-          p.y = ny;
         } else if (p.homing > 0) this.steer(p, dt);
-        if (!p.spiral) {
-          p.x += p.vx * boost * dt;
-          p.y += p.vy * boost * dt;
-        }
+        p.x += p.vx * boost * dt;
+        p.y += p.vy * boost * dt;
       }
       p.life -= dt;
       const hit = this.foes.find(
@@ -1405,7 +1407,6 @@ export class Game {
           if (!next) return false;
           p.bounce--;
           p.damage *= BOUNCE_FALLOFF;
-          p.spiral = undefined;
           const ang = Math.atan2(next.y - p.y, next.x - p.x);
           p.vx = Math.cos(ang) * p.speed;
           p.vy = Math.sin(ang) * p.speed;
@@ -1490,8 +1491,9 @@ export class Game {
         }
       }
       for (const e of this.embers) {
-        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r) {
-          dps += e.dps;
+        const k = this.emberScale(e);
+        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius * k + d.r) {
+          dps += e.dps * k;
           source = e.source;
         }
       }
@@ -1622,9 +1624,12 @@ export class Game {
     }
 
     for (const e of this.embers) {
-      g.fillStyle = `rgba(255, 110, 50, ${0.15 + 0.15 * Math.min(1, e.life)})`;
+      const k = this.emberScale(e);
+      g.fillStyle = e.grow > 1
+        ? `rgba(255, ${Math.round(150 - 60 * (k - 1))}, 40, ${0.2 + 0.2 * Math.min(1, e.life)})`
+        : `rgba(255, 110, 50, ${0.15 + 0.15 * Math.min(1, e.life)})`;
       g.beginPath();
-      g.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+      g.arc(e.x, e.y, e.radius * k, 0, Math.PI * 2);
       g.fill();
     }
     for (const s of this.strikes) {
@@ -1652,6 +1657,15 @@ export class Game {
         g.lineWidth = 2;
         g.beginPath();
         g.arc(d.x, d.y, d.r + 5, 0, Math.PI * 2);
+        g.stroke();
+      }
+      // 불바다: 강하게 타는 적은 일렁이는 불꽃 테두리.
+      if ((d.blazeUntil ?? 0) > this.time) {
+        const flick = 0.5 + 0.5 * Math.sin(this.time * 18 + d.id);
+        g.strokeStyle = `rgba(255, ${Math.round(120 + 80 * flick)}, 40, 0.9)`;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(d.x, d.y, d.r + 4 + flick * 3, 0, Math.PI * 2);
         g.stroke();
       }
       // 약화: 발밑에 보라색 아래 화살표.

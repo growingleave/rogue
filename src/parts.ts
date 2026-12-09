@@ -50,6 +50,9 @@ import {
   MINE_TRIGGER,
   RHYTHM_BEATS,
   WEAK_TIME,
+  INFERNO_BURN,
+  INFERNO_EMBER_GROW,
+  INFERNO_EMBER_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -145,7 +148,6 @@ export interface EffectMod {
   rhythm?: number;
   closeShot?: number;
   crisis?: number;
-  spiral?: number;
   weaken?: number;
   minimal?: number;
 }
@@ -668,14 +670,6 @@ export const PARTS: PartDef[] = [
     mod: { crisis: 1.5 },
   },
   {
-    id: 'spiral',
-    name: '나선',
-    kind: 'effect',
-    icon: '나',
-    desc: '탄이 나선을 그리며 넓게 퍼진다. 투사체에만 효과가 있다.',
-    mod: { spiral: 1, damageMul: 1.1 },
-  },
-  {
     id: 'weaken',
     name: '약화',
     kind: 'effect',
@@ -816,7 +810,6 @@ const ADD_KEYS = [
   'rhythm',
   'closeShot',
   'crisis',
-  'spiral',
   'weaken',
   'minimal',
 ] as const;
@@ -903,7 +896,7 @@ export const gradable = (p: PartDef) => p.coefScale === undefined;
 export const HIDDEN_PARTS = new Set(['swing']);
 
 // 시험 중인 파츠: 테스트 모드 파츠 목록에만 나오고, 게임 모드(상점·인벤토리)에는 나오지 않는다.
-export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'spiral', 'weaken', 'minimal']);
+export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'weaken', 'minimal']);
 
 // 게임 모드 상점에 나오는 파츠인지.
 export const inShop = (p: PartDef) => !HIDDEN_PARTS.has(p.id) && !TEST_ONLY_PARTS.has(p.id);
@@ -915,6 +908,28 @@ export const ALL_PARTS: PartDef[] = PARTS.filter(inShop).flatMap(withGrades);
 
 // 숨긴 파츠까지 모든 파츠를 id로 찾는다.
 export const PART_BY_ID = new Map(PARTS.flatMap(withGrades).map((p) => [p.id, p]));
+
+// 시너지: 정해진 파츠들을 한 와이어에 연달아(사이에 다른 칸 없이) 이으면 추가 효과가 생긴다. 순서는 상관없다. 수치는 임시.
+export interface Synergy {
+  id: string;
+  name: string;
+  parts: string[];
+  effect: string;
+}
+
+export const SYNERGIES: Synergy[] = [
+  {
+    id: 'inferno',
+    name: '불바다',
+    parts: ['flame', 'burn', 'ember'],
+    effect: `화상 초당 피해 ×${INFERNO_BURN}(적이 강하게 불타오름), 잔불이 ${INFERNO_EMBER_TIME}초 동안 점점 커져 반경·피해가 끝에 ×${INFERNO_EMBER_GROW}가 된 뒤 사라짐`,
+  },
+];
+
+// 등급 파츠(화상+ 등)는 원래 파츠로 센다.
+export const baseId = (p: PartDef) => p.base ?? p.id;
+export const synergyOf = (p: PartDef): Synergy | null => SYNERGIES.find((s) => s.parts.includes(baseId(p))) ?? null;
+export const synergyMembers = (s: Synergy) => s.parts.map((id) => PART_BY_ID.get(id)?.name ?? id);
 
 // 좋은 수치는 good(파란 글자), 나쁜 수치는 bad(빨간 글자), 설명은 plain.
 export type Tone = 'good' | 'bad' | 'plain';
@@ -1017,7 +1032,6 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 피해 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
   add(m.closeShot, (v) => `역탄: 가까우면 피해 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
   add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 피해 ${signedPct(v)}`);
-  add(m.spiral, () => '나선: 탄이 출발점 둘레를 돌며 바깥으로 퍼짐 (투사체만)');
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);

@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, MINE_THROW } from './tuning';
+import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BURN, INFERNO_EMBER_GROW, MINE_THROW } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -200,12 +200,37 @@ describe('thrown mine', () => {
   });
 });
 
-describe('spiral', () => {
-  it('curls shots away from the straight line', () => {
-    const { game } = setup(['spiral'], [{ x: 700, y: 300, hp: BIG }]);
-    run(game, 1.2);
-    const shots = (game as unknown as { projectiles: { y: number }[] }).projectiles;
-    expect(shots.length).toBeGreaterThan(0);
-    expect(Math.abs(shots[0].y - 300)).toBeGreaterThan(20);
+describe('synergy: inferno (flame + burn + ember)', () => {
+  const runOf = (effects: string[]) => {
+    const { board } = setup(effects, []);
+    return board.synergiesOn(at(1, 0)).find((r) => r.syn.id === 'inferno');
+  };
+
+  it('counts how many different members sit next to each other on the wire', () => {
+    expect(runOf(['flame', 'burn', 'ember'])?.active).toBe(true);
+    expect(runOf(['ember', 'flame', 'burn'])?.active).toBe(true);
+    expect(runOf(['burn+', 'ember-', 'flame'])?.active).toBe(true);
+    expect(runOf(['flame', 'pierce', 'burn', 'ember'])?.count).toBe(2);
+    expect(runOf(['flame', 'burn', 'burn', 'ember'])?.count).toBe(2);
+    expect(runOf(['pierce', 'burn'])?.count).toBe(1);
+    expect(runOf(['pierce'])).toBeUndefined();
+  });
+
+  it('shows 0 for a member that is not on any wire', () => {
+    const { board } = setup(['flame'], []);
+    board.set(3, 3, 'ember');
+    expect(board.synergyAt(at(3, 3))?.count).toBe(0);
+    expect(board.synergyAt(at(1, 1))?.count).toBe(1);
+  });
+
+  it('burns much harder and leaves growing embers when complete', () => {
+    const on = setup(['flame', 'burn', 'ember'], [{ x: 300, y: 300, hp: BIG }]);
+    const off = setup(['flame', 'ember', 'pierce', 'burn'], [{ x: 300, y: 300, hp: BIG }]);
+    run(on.game, 1.1);
+    run(off.game, 1.1);
+    expect(on.game.foes[0].burnDps / off.game.foes[0].burnDps).toBeCloseTo(INFERNO_BURN, 5);
+    const embers = (g: Game) => (g as unknown as { embers: { grow: number; radius: number }[] }).embers;
+    expect(embers(on.game)[0].grow).toBe(INFERNO_EMBER_GROW);
+    expect(embers(off.game)[0].grow).toBe(1);
   });
 });
