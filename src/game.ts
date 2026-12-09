@@ -1221,7 +1221,7 @@ export class Game {
   private effects(h: Hit, d: Foe): void {
     const a = h.spec;
     const base = h.damage * this.closeMul(a, d);
-    this.burn(d, base * a.burnCoef, h.source, a.inferno > 0);
+    this.burn(d, base * a.burnCoef * (1 + a.infernoBurn), h.source, a.inferno > 0);
     if (a.inferno) {
       d.heatDamage = base;
       d.heatSource = h.source;

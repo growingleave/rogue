@@ -121,6 +121,8 @@ export const CRISIS_AT = 0.3;
 // INFERNO_TIME초 동안 받는 화염 피해 +INFERNO_TAKEN, 화염 피해를 받을 때마다 고정 피해 INFERNO_FIXED
 // (화상·잔불 같은 지속 피해는 INFERNO_TICK초마다 한 번으로 센다). 점화가 끝나면 게이지는 0부터 다시 오른다.
 // 타지 않는 동안 게이지는 초당 INFERNO_DECAY씩 준다.
+// 2개 단계: 화상 초당 피해 +INFERNO_BURN_UP. 3개 단계는 이것 + 아래 화염 게이지.
+export const INFERNO_BURN_UP = 0.3;
 export const INFERNO_GAUGE = 4;
 export const INFERNO_TIME = 5;
 export const INFERNO_TAKEN = 0.5;

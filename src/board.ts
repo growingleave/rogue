@@ -1,5 +1,5 @@
 import { MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergiesOf, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
-import { LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER } from './tuning';
+import { INFERNO_BURN_UP, LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER } from './tuning';
 
 export interface Cell {
   r: number;
@@ -45,6 +45,8 @@ export interface AttackSpec {
   weaken: number;
   // 시너지 불바다가 켜졌으면 1.
   inferno: number;
+  // 시너지 불바다 2개 이상: 화상 초당 피해 증가.
+  infernoBurn: number;
   // 시너지 붕괴: 맞은 적이 상태이상 1종마다 받는 피해 증가(단계별). 없으면 0.
   rot: number;
 }
@@ -124,6 +126,7 @@ export const BASE_ATTACK: AttackSpec = {
   crisis: 0,
   weaken: 0,
   inferno: 0,
+  infernoBurn: 0,
   rot: 0,
 };
 
@@ -580,7 +583,10 @@ export function activate(board: Board, input: Cell): Activation | null {
   const load = board.loadOf(input);
   if (load.stat === 'damage') attack.damage *= load.mul;
   for (const run of board.synergiesOn(input)) {
-    if (run.active && run.syn.id === 'inferno') attack.inferno = 1;
+    if (run.active && run.syn.id === 'inferno') {
+      attack.infernoBurn = INFERNO_BURN_UP;
+      if (run.tier >= 1) attack.inferno = 1;
+    }
     if (run.active && run.syn.id === 'rot') attack.rot = ROT_PER[run.tier];
   }
   return { cells: [input, ...board.wire(input)], attack };

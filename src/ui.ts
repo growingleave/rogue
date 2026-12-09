@@ -778,7 +778,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       { text: `모을 파츠: ${members}` },
       { text: '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음). 한 파츠는 시너지 하나에만 셈' },
       ...(tiered ? r.syn.tiers.map((t, i) => ({ text: `${t.count}개: ${t.text}${i === r.tier ? '  ← 발동 중' : ''}`, on: i === r.tier })) : []),
-      ...r.syn.effects.map((e) => ({ text: `효과: ${e}` })),
+      ...r.syn.effects.map((e) => ({ text: e })),
     ];
     for (const line of lines) {
       const item = document.createElement('li');

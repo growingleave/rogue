@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_TIME, ROT_PER, MINE_THROW } from './tuning';
+import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -291,5 +291,20 @@ describe('synergy: rot (status parts)', () => {
     run(off.game, 1.5);
     off.game.foes[0].rotUntil = 0;
     expect(off.game.rotMul(off.game.foes[0])).toBe(1);
+  });
+});
+
+describe('synergy: inferno tiers', () => {
+  it('2 parts: burn hurts more but no fire gauge; 3 parts: both', () => {
+    const two = setup(['burn', 'ember'], [{ x: 300, y: 300, hp: BIG }]);
+    const none = setup(['burn', 'pierce'], [{ x: 300, y: 300, hp: BIG }]);
+    run(two.game, 1.5);
+    run(none.game, 1.5);
+    expect(two.board.synergiesOn(at(1, 0))[0].tier).toBe(0);
+    expect(two.game.foes[0].burnDps / none.game.foes[0].burnDps).toBeCloseTo(1 + INFERNO_BURN_UP, 5);
+    run(two.game, 3);
+    expect(two.game.foes[0].heat ?? 0).toBe(0);
+    const three = setup(['flame', 'burn', 'ember'], [{ x: 300, y: 300, hp: BIG }]);
+    expect(three.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
   });
 });
