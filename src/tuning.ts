@@ -129,5 +129,11 @@ export const INFERNO_TICK = 0.25;
 export const INFERNO_BLAST = 2;
 export const INFERNO_BLAST_RADIUS = 70;
 export const INFERNO_DECAY = 0.5;
+// 시너지 붕괴(감전·화상·빙결·독 중 2·3·4개를 와이어에 연달아). 모두 임시값.
+// 맞은 적은 ROT_TIME초 동안, 걸린 상태이상(화상·독·빙결·감전) 1종마다 받는 피해가 단계별 ROT_PER만큼 는다.
+// 감전 상태는 감전 공격에 맞거나 튄 뒤 SHOCKED_TIME초.
+export const ROT_PER = [0.05, 0.1, 0.15];
+export const ROT_TIME = 4;
+export const SHOCKED_TIME = 2;
 // 약화: 맞은 적이 주는 피해 감소 시간(초). 보스는 효과가 절반.
 export const WEAK_TIME = 2;

@@ -1105,3 +1105,8 @@ select {
   color: #ffc896;
   list-style: circle;
 }
+
+.info li.syn-block ul li.tier-on {
+  color: #ff9a4a;
+  font-weight: 700;
+}

@@ -1,6 +1,6 @@
 import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, SYNERGIES, TEST_ONLY_PARTS, partGroup, statLines, synergyMembers, synergyOf, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
+import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, synergiesOf, synergyMembers, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
@@ -253,7 +253,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   const counts = new Map<string, HTMLSpanElement>();
   // 게임 모드에서는 시험 중 파츠가 낀 시너지를 보여주지 않는다(모을 수 없으므로).
-  const synergyShown = (syn: Synergy) => !run || syn.parts.every((id) => !TEST_ONLY_PARTS.has(id));
+  // 시험 중 시너지는 테스트 모드에서만 보인다.
+  const synergyShown = (syn: Synergy) => board.synergies().includes(syn);
   const synText = (r: SynergyRun) => `${r.count}/${r.syn.parts.length}`;
   for (const part of run ? ALL_PARTS : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id))) {
     const tile = document.createElement('button');
@@ -637,8 +638,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     }
     if (selected) {
       const selPart = PART_BY_ID.get(selected)!;
-      const selSyn = synergyOf(selPart);
-      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn ? [board.bestSynergy(selSyn)] : []);
+      const selSyn = synergiesOf(selPart).map((syn) => board.bestSynergy(syn));
+      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn);
       if (run) {
         const id = selected;
         const sell = document.createElement('button');
@@ -769,15 +770,20 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const members = r.syn.parts.map((id) => `${PART_BY_ID.get(id)?.name ?? id}${have.has(id) ? ' ✓' : ''}`).join(' · ');
     const li = document.createElement('li');
     li.className = `syn-block${r.active ? ' on' : ''}`;
-    li.append(span('syn-title', `시너지: ${r.syn.name} ${synText(r)}${r.active ? ' 발동 중' : ''}`));
+    const tiered = r.syn.tiers.length > 1;
+    const state = !r.active ? '' : tiered ? ` (${r.syn.tiers[r.tier].count}개 단계 발동 중)` : ' 발동 중';
+    li.append(span('syn-title', `시너지: ${r.syn.name} ${synText(r)}${state}`));
     const sub = document.createElement('ul');
-    for (const text of [
-      `모을 파츠: ${members}`,
-      '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음)',
-      ...r.syn.effects.map((e) => `효과: ${e}`),
-    ]) {
+    const lines: { text: string; on?: boolean }[] = [
+      { text: `모을 파츠: ${members}` },
+      { text: '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음). 한 파츠는 시너지 하나에만 셈' },
+      ...(tiered ? r.syn.tiers.map((t, i) => ({ text: `${t.count}개: ${t.text}${i === r.tier ? '  ← 발동 중' : ''}`, on: i === r.tier })) : []),
+      ...r.syn.effects.map((e) => ({ text: `효과: ${e}` })),
+    ];
+    for (const line of lines) {
       const item = document.createElement('li');
-      item.textContent = text;
+      item.textContent = line.text;
+      if (line.on) item.className = 'tier-on';
       sub.append(item);
     }
     li.append(sub);
@@ -785,7 +791,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   function renderSynSide(): void {
-    const shown = SYNERGIES.filter(synergyShown);
+    const shown = board.synergies();
     boardRow.classList.toggle('has-syn', shown.length > 0);
     synSide.replaceChildren(span('syn-head', '시너지'));
     for (const syn of shown) {

@@ -38,6 +38,8 @@ import {
   INFERNO_TAKEN,
   INFERNO_TICK,
   INFERNO_TIME,
+  ROT_TIME,
+  SHOCKED_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
   BURN_TIME,
@@ -138,6 +140,10 @@ export interface Foe {
   heatSource?: string;
   fixedTick?: number;
   burnInferno?: boolean;
+  // 시너지 붕괴: rotUntil까지 걸린 상태이상 1종마다 받는 피해 +rot. 감전 상태가 끝나는 시각.
+  rot?: number;
+  rotUntil?: number;
+  shockedUntil?: number;
 }
 
 interface EnemyBullet {
@@ -1220,6 +1226,10 @@ export class Game {
       d.heatDamage = base;
       d.heatSource = h.source;
     }
+    if (a.rot > 0) {
+      d.rot = (d.rotUntil ?? 0) > this.time ? Math.max(d.rot ?? 0, a.rot) : a.rot;
+      d.rotUntil = this.time + ROT_TIME;
+    }
     if (a.weaken > 0) {
       d.weak = (d.weakUntil ?? 0) > this.time ? Math.max(d.weak ?? 0, a.weaken) : a.weaken;
       d.weakUntil = this.time + WEAK_TIME;
@@ -1243,6 +1253,8 @@ export class Game {
     }
     if (a.shockCoef > 0) {
       // 맞은 적 근처의 다른 적 여럿(shockCount명)에게 튀고, 튄 적은 잠깐 기절한다(보스 제외).
+      // 맞은 적과 튄 적은 잠깐 감전 상태(붕괴가 세는 상태이상).
+      d.shockedUntil = this.time + SHOCKED_TIME;
       const skip = [d.id];
       for (let i = 0; i < Math.max(1, a.shockCount); i++) {
         const next = this.nearestFoe(d.x, d.y, skip, SHOCK_RANGE);
@@ -1250,6 +1262,7 @@ export class Game {
         skip.push(next.id);
         this.damage(next, base * a.shockCoef, '#bfe0ff', h.source);
         if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
+        next.shockedUntil = this.time + SHOCKED_TIME;
         this.zaps.push({ points: [[d.x, d.y], [(d.x + next.x) / 2 + 8, (d.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
       }
     }
@@ -1310,6 +1323,23 @@ export class Game {
         });
       }
     }
+  }
+
+  // 걸린 상태이상: 화상·독·빙결·감전. 붕괴가 센다.
+  statuses(d: Foe): { burn: boolean; poison: boolean; slow: boolean; shock: boolean } {
+    return {
+      burn: d.burnUntil > this.time,
+      poison: d.poison.some((p) => p.until > this.time),
+      slow: d.slowUntil > this.time,
+      shock: (d.shockedUntil ?? 0) > this.time,
+    };
+  }
+
+  // 붕괴: 받는 피해 배수 = 1 + 단계 값 × 걸린 상태이상 종류 수.
+  rotMul(d: Foe): number {
+    if ((d.rotUntil ?? 0) <= this.time || !d.rot) return 1;
+    const n = Object.values(this.statuses(d)).filter(Boolean).length;
+    return 1 + d.rot * n;
   }
 
   // 시너지 불바다 점화 중인지.
@@ -1492,6 +1522,7 @@ export class Game {
   private damage(d: Foe, amount: number, color: string, source: string, spark = color, big = false): number {
     if (d.dead) return 0;
     if (d.markUntil > this.time) amount *= 1 + d.mark;
+    amount *= this.rotMul(d);
     this.damageLog.push({ t: this.time, amount });
     this.events.push({ source, hits: 0, damage: amount });
     d.flash = 0.1;
@@ -1569,7 +1600,7 @@ export class Game {
           this.fixedHit(d, source);
         }
       }
-      const dps = fire * this.fireMul(d) + poison;
+      const dps = (fire * this.fireMul(d) + poison) * this.rotMul(d);
       if (dps <= 0 || d.dead) continue;
       const amount = dps * dt;
       this.damageLog.push({ t: this.time, amount });
@@ -1752,6 +1783,17 @@ export class Game {
           g.arc(d.x, d.y, d.r + 4 + flick * 3, 0, Math.PI * 2);
           g.stroke();
         }
+      }
+      // 붕괴: 적 왼쪽 위에 상태이상 4칸(화상·독·빙결·감전). 걸린 것만 밝다.
+      if ((d.rotUntil ?? 0) > this.time) {
+        const st = this.statuses(d);
+        const pips: [boolean, string][] = [[st.burn, '255, 107, 74'], [st.poison, '155, 227, 106'], [st.slow, '159, 220, 255'], [st.shock, '255, 227, 107']];
+        g.fillStyle = 'rgba(20, 10, 30, 0.8)';
+        g.fillRect(d.x - d.r - 18, d.y - d.r - 14, 15, 15);
+        pips.forEach(([on, rgb], i) => {
+          g.fillStyle = `rgba(${rgb}, ${on ? 1 : 0.2})`;
+          g.fillRect(d.x - d.r - 17 + (i % 2) * 7, d.y - d.r - 13 + Math.floor(i / 2) * 7, 6, 6);
+        });
       }
       // 약화: 발밑에 보라색 아래 화살표.
       if ((d.weakUntil ?? 0) > this.time) {

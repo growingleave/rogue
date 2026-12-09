@@ -51,6 +51,7 @@ function enter(mode: 'test' | 'game'): void {
 function startTest(): void {
   enter('test');
   const board = new Board(BOARD_SIZE, BOARD_SIZE);
+  board.testMode = true;
   const g = new Game(canvas, input, board, new DummyField());
   game = g;
   mountUI(roots, board, g);

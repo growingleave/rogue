@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_TIME, MINE_THROW } from './tuning';
+import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_TIME, ROT_PER, MINE_THROW } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -31,12 +31,14 @@ class Field implements Director {
   drawFoe(): void {}
 }
 
-// 입력 (1,0)에서 오른쪽으로 효과 파츠를 차례로 잇는다.
+// 입력 (1,0)에서 오른쪽으로 효과 파츠를 차례로 잇는다. 4개를 넘으면 아래 줄로 꺾어 왼쪽으로.
+const wireCell = (i: number) => (i < 4 ? at(1, i + 1) : at(2, 4 - (i - 4)));
 function setup(effects: string[], spots: { x: number; y: number; hp: number; boss?: boolean }[], input = 'in-timer') {
   const board = new Board(5, 5);
+  board.testMode = true;
   board.set(1, 0, input);
-  effects.forEach((id, i) => board.set(1, i + 1, id));
-  board.setWire(at(1, 0), effects.map((_, i) => at(1, i + 1)));
+  effects.forEach((id, i) => board.set(wireCell(i).r, wireCell(i).c, id));
+  board.setWire(at(1, 0), effects.map((_, i) => wireCell(i)));
   const canvas = {
     width: 0,
     height: 0,
@@ -244,5 +246,50 @@ describe('synergy: inferno (flame + burn + ember)', () => {
     expect(off.game.foes[0].heat ?? 0).toBe(0);
     expect(lost(on.game.foes[0])).toBeGreaterThan(lost(off.game.foes[0]) * 1.5);
     expect(on.game.weakFactor(on.game.foes[0])).toBe(1);
+  });
+});
+
+describe('synergy tiers and sharing', () => {
+  const runs = (effects: string[]) => {
+    const { board } = setup(effects, []);
+    return Object.fromEntries(board.synergiesOn(at(1, 0)).map((r) => [r.syn.id, r]));
+  };
+
+  it('steps up at 2, 3 and 4 status parts', () => {
+    expect(runs(['shock']).rot.active).toBe(false);
+    expect(runs(['shock', 'poison']).rot.tier).toBe(0);
+    expect(runs(['shock', 'freeze', 'poison']).rot.tier).toBe(1);
+    expect(runs(['poison', 'burn', 'freeze', 'shock']).rot.tier).toBe(2);
+  });
+
+  it('counts a shared part (burn) for only one synergy, the more complete one first', () => {
+    const r = runs(['flame', 'ember', 'burn', 'shock', 'freeze', 'poison']);
+    expect(r.rot.count).toBe(4);
+    expect(r.inferno.count).toBe(2);
+    const q = runs(['flame', 'ember', 'burn', 'shock', 'freeze']);
+    expect(q.inferno.count).toBe(3);
+    expect(q.rot.count).toBe(2);
+  });
+
+  it('is off in game mode while it is being tested', () => {
+    const { board } = setup(['shock', 'freeze', 'poison'], []);
+    board.testMode = false;
+    expect(board.synergiesOn(at(1, 0))).toEqual([]);
+  });
+});
+
+describe('synergy: rot (status parts)', () => {
+  it('makes hit enemies take more damage for each status they carry', () => {
+    const two = setup(['burn', 'poison'], [{ x: 300, y: 300, hp: BIG }]);
+    run(two.game, 1.5);
+    expect(two.game.rotMul(two.game.foes[0])).toBeCloseTo(1 + ROT_PER[0] * 2, 5);
+    const four = setup(['shock', 'burn', 'freeze', 'poison'], [{ x: 300, y: 300, hp: BIG }]);
+    run(four.game, 1.5);
+    expect(four.game.rotMul(four.game.foes[0])).toBeCloseTo(1 + ROT_PER[2] * 4, 5);
+    // 붕괴가 풀리면 원래대로.
+    const off = setup(['shock', 'burn', 'freeze', 'poison'], [{ x: 300, y: 300, hp: BIG }]);
+    run(off.game, 1.5);
+    off.game.foes[0].rotUntil = 0;
+    expect(off.game.rotMul(off.game.foes[0])).toBe(1);
   });
 });

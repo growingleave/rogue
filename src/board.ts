@@ -1,5 +1,5 @@
-import { MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergyOf, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
-import { LOAD_BONUS, LOAD_MIN, LOAD_PENALTY } from './tuning';
+import { MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergiesOf, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
+import { LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER } from './tuning';
 
 export interface Cell {
   r: number;
@@ -45,6 +45,8 @@ export interface AttackSpec {
   weaken: number;
   // 시너지 불바다가 켜졌으면 1.
   inferno: number;
+  // 시너지 붕괴: 맞은 적이 상태이상 1종마다 받는 피해 증가(단계별). 없으면 0.
+  rot: number;
 }
 
 // 더하는 계수: 와이어의 효과 파츠 값을 모두 더한다.
@@ -122,6 +124,7 @@ export const BASE_ATTACK: AttackSpec = {
   crisis: 0,
   weaken: 0,
   inferno: 0,
+  rot: 0,
 };
 
 const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
@@ -159,6 +162,8 @@ export class Board {
   private wires = new Map<string, Cell[]>();
   // 입력마다 와이어 부하를 공격력과 공격 속도 중 어디에 걸지. 없으면 공격력.
   private loadStats = new Map<string, LoadStat>();
+  // 테스트 모드 판: 시험 중 시너지도 발동한다.
+  testMode = false;
 
   constructor(
     public rows = 4,
@@ -349,54 +354,78 @@ export class Board {
     });
   }
 
+  // 이 판에서 쓸 수 있는 시너지(게임 모드에서는 시험 중 시너지를 뺀다).
+  synergies(): Synergy[] {
+    return SYNERGIES.filter((syn) => this.testMode || !syn.testOnly);
+  }
+
   // 시너지 줄: 같은 시너지의 서로 다른 파츠가 와이어에 사이 칸 없이 연달아 붙은 구간들 [from, to).
-  private synergyWindows(ids: (string | null)[], syn: Synergy): [number, number][] {
+  // 다른 시너지가 이미 가져간 칸(claimed)은 끊긴 칸으로 본다.
+  private synergyWindows(ids: (string | null)[], syn: Synergy, claimed: Set<number>): [number, number][] {
     const out: [number, number][] = [];
     for (let i = 0; i < ids.length; i++) {
       const seen = new Set<string>();
       let j = i;
-      while (j < ids.length && ids[j] && syn.parts.includes(ids[j]!) && !seen.has(ids[j]!)) seen.add(ids[j++]!);
+      while (j < ids.length && !claimed.has(j) && ids[j] && syn.parts.includes(ids[j]!) && !seen.has(ids[j]!)) seen.add(ids[j++]!);
       if (j > i) out.push([i, j]);
     }
     return out;
   }
 
-  // 이 입력 와이어의 시너지 진행: 시너지마다 가장 많이 모은 줄(모은 개수와 그 파츠들).
-  synergiesOn(input: Cell): SynergyRun[] {
-    const path = this.wire(input);
+  // 와이어 하나의 시너지 배정. 한 파츠는 시너지 하나에만 센다(화상은 불바다나 붕괴 중 하나).
+  // 더 많이 완성한(모은 개수 ÷ 전체 개수) 시너지가 먼저 칸을 가져가고, 같으면 더 많이 모은 쪽, 그다음 목록 순서.
+  private assignSynergies(path: Cell[]): SynergyRun[] {
     const ids = this.wireIds(path);
+    const claimed = new Set<number>();
     const out: SynergyRun[] = [];
-    for (const syn of SYNERGIES) {
-      let best: [number, number] = [0, 0];
-      for (const w of this.synergyWindows(ids, syn)) if (w[1] - w[0] > best[1] - best[0]) best = w;
-      const count = best[1] - best[0];
-      if (count > 0) out.push({ syn, count, active: count === syn.parts.length, ids: ids.slice(...best) as string[], cells: path.slice(...best) });
+    let left = this.synergies();
+    while (left.length > 0) {
+      let pick: { syn: Synergy; w: [number, number] } | null = null;
+      for (const syn of left) {
+        let w: [number, number] = [0, 0];
+        for (const x of this.synergyWindows(ids, syn, claimed)) if (x[1] - x[0] > w[1] - w[0]) w = x;
+        if (!pick) {
+          pick = { syn, w };
+          continue;
+        }
+        const n = w[1] - w[0];
+        const m = pick.w[1] - pick.w[0];
+        const r = n / syn.parts.length;
+        const q = m / pick.syn.parts.length;
+        if (r > q || (r === q && n > m)) pick = { syn, w };
+      }
+      left = left.filter((syn) => syn !== pick!.syn);
+      const [from, to] = pick!.w;
+      if (to === from) continue;
+      for (let k = from; k < to; k++) claimed.add(k);
+      out.push(makeRun(pick!.syn, ids.slice(from, to) as string[], path.slice(from, to)));
     }
     return out;
   }
 
-  // 이 칸의 파츠가 속한 시너지와, 이 칸이 든 줄에서 모은 개수. 와이어 밖이면 0개.
-  synergyAt(cell: Cell): SynergyRun | null {
-    const part = this.get(cell.r, cell.c);
-    const syn = part ? synergyOf(part) : null;
-    if (!syn) return null;
-    let best: SynergyRun = { syn, count: 0, active: false, ids: [], cells: [] };
-    for (const input of this.inputs()) {
-      const path = this.wire(input);
-      const at = path.findIndex((p) => sameCell(p, cell));
-      if (at < 0) continue;
-      const ids = this.wireIds(path);
-      for (const [from, to] of this.synergyWindows(ids, syn)) {
-        if (at < from || at >= to || to - from <= best.count) continue;
-        best = { syn, count: to - from, active: to - from === syn.parts.length, ids: ids.slice(from, to) as string[], cells: path.slice(from, to) };
-      }
-    }
-    return best;
+  // 이 입력 와이어의 시너지 진행(시너지마다 모은 줄 하나).
+  synergiesOn(input: Cell): SynergyRun[] {
+    return this.assignSynergies(this.wire(input));
   }
 
-  // 판 전체에서 이 시너지를 가장 많이 모은 줄(파츠 목록에서 보여 준다).
+  // 이 칸의 파츠가 세어진 시너지와 그 줄. 와이어 밖이거나 어느 줄에도 안 들어가면 이 파츠의 첫 시너지 0개.
+  synergyAt(cell: Cell): SynergyRun | null {
+    const part = this.get(cell.r, cell.c);
+    const mine = part ? synergiesOf(part).filter((syn) => this.synergies().includes(syn)) : [];
+    if (mine.length === 0) return null;
+    let best: SynergyRun | null = null;
+    for (const input of this.inputs()) {
+      for (const run of this.synergiesOn(input)) {
+        if (!run.cells.some((p) => sameCell(p, cell))) continue;
+        if (!best || run.count > best.count) best = run;
+      }
+    }
+    return best ?? makeRun(mine[0], [], []);
+  }
+
+  // 판 전체에서 이 시너지를 가장 많이 모은 줄(시너지 칸·파츠 목록에서 보여 준다).
   bestSynergy(syn: Synergy): SynergyRun {
-    let best: SynergyRun = { syn, count: 0, active: false, ids: [], cells: [] };
+    let best = makeRun(syn, [], []);
     for (const input of this.inputs()) {
       const run = this.synergiesOn(input).find((x) => x.syn === syn);
       if (run && run.count > best.count) best = run;
@@ -482,9 +511,19 @@ export class Board {
 export interface SynergyRun {
   syn: Synergy;
   count: number;
+  // 도달한 단계(syn.tiers의 번호). 없으면 -1.
+  tier: number;
   active: boolean;
   ids: string[];
   cells: Cell[];
+}
+
+function makeRun(syn: Synergy, ids: string[], cells: Cell[]): SynergyRun {
+  let tier = -1;
+  syn.tiers.forEach((t, i) => {
+    if (ids.length >= t.count) tier = i;
+  });
+  return { syn, count: ids.length, tier, active: tier >= 0, ids, cells };
 }
 
 export type LoadStat = 'damage' | 'rate';
@@ -540,7 +579,10 @@ export function activate(board: Board, input: Cell): Activation | null {
   const attack = combine(effects, board.boostBonus(input), part.damage ?? BASE_ATTACK.damage, form);
   const load = board.loadOf(input);
   if (load.stat === 'damage') attack.damage *= load.mul;
-  for (const run of board.synergiesOn(input)) if (run.active && run.syn.id === 'inferno') attack.inferno = 1;
+  for (const run of board.synergiesOn(input)) {
+    if (run.active && run.syn.id === 'inferno') attack.inferno = 1;
+    if (run.active && run.syn.id === 'rot') attack.rot = ROT_PER[run.tier];
+  }
   return { cells: [input, ...board.wire(input)], attack };
 }
 

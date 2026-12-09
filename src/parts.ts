@@ -57,6 +57,9 @@ import {
   INFERNO_TAKEN,
   INFERNO_TICK,
   INFERNO_TIME,
+  ROT_PER,
+  ROT_TIME,
+  SHOCKED_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -913,32 +916,57 @@ export const ALL_PARTS: PartDef[] = PARTS.filter(inShop).flatMap(withGrades);
 // 숨긴 파츠까지 모든 파츠를 id로 찾는다.
 export const PART_BY_ID = new Map(PARTS.flatMap(withGrades).map((p) => [p.id, p]));
 
-// 시너지: 정해진 파츠들을 한 와이어에 연달아(사이에 다른 칸 없이) 이으면 추가 효과가 생긴다. 순서는 상관없다. 수치는 임시.
+// 시너지: 정해진 파츠들을 한 와이어에 연달아(사이에 다른 칸 없이) 이으면 추가 효과가 생긴다. 순서는 상관없다.
+// 모은 개수에 따라 단계(tiers)가 있다. 한 파츠는 시너지 하나에만 센다. 수치는 임시.
+export interface SynergyTier {
+  count: number;
+  text: string;
+}
+
 export interface Synergy {
   id: string;
   name: string;
   parts: string[];
-  // 효과 설명(줄마다 하나).
+  tiers: SynergyTier[];
+  // 공통 효과 설명(줄마다 하나).
   effects: string[];
+  // 시험 중: 테스트 모드에서만 발동하고 보인다.
+  testOnly?: boolean;
 }
+
+const pctOf = (v: number) => `${Math.round(v * 100)}%`;
 
 export const SYNERGIES: Synergy[] = [
   {
     id: 'inferno',
     name: '불바다',
     parts: ['flame', 'burn', 'ember'],
+    tiers: [{ count: 3, text: '발동' }],
     effects: [
       `이 와이어의 불(화염방사·화상·잔불)에 타는 동안 적 옆 도넛 모양 화염 게이지가 오름 (${INFERNO_GAUGE}초 타면 가득)`,
       `가득 차면 화염 폭발 한 번: 반경 ${INFERNO_BLAST_RADIUS}px, 공격 피해 × ${INFERNO_BLAST}`,
       `그 뒤 ${INFERNO_TIME}초 동안 받는 화염 피해 +${Math.round(INFERNO_TAKEN * 100)}%`,
       `그동안 화염 피해를 받을 때마다 고정 피해 ${INFERNO_FIXED} (화상·잔불은 ${INFERNO_TICK}초마다 한 번)`,
     ],
+    testOnly: true,
+  },
+  {
+    id: 'rot',
+    name: '붕괴',
+    parts: ['shock', 'burn', 'freeze', 'poison'],
+    tiers: ROT_PER.map((v, i) => ({ count: i + 2, text: `상태이상 1종마다 받는 피해 +${pctOf(v)} (4종이면 +${pctOf(v * 4)})` })),
+    effects: [
+      `이 와이어에 맞은 적은 ${ROT_TIME}초 동안 붕괴: 걸린 상태이상 종류만큼 받는 피해가 늘어남 (다른 입력의 공격·지속 피해 포함)`,
+      `상태이상: 화상 · 독 · 빙결 · 감전 (감전은 감전 공격에 맞거나 튄 뒤 ${SHOCKED_TIME}초)`,
+    ],
+    testOnly: true,
   },
 ];
 
 // 등급 파츠(화상+ 등)는 원래 파츠로 센다.
 export const baseId = (p: PartDef) => p.base ?? p.id;
-export const synergyOf = (p: PartDef): Synergy | null => SYNERGIES.find((s) => s.parts.includes(baseId(p))) ?? null;
+// 이 파츠가 들어가는 시너지들(화상처럼 둘 이상일 수 있다. 판에서는 그중 하나에만 센다).
+export const synergiesOf = (p: PartDef): Synergy[] => SYNERGIES.filter((s) => s.parts.includes(baseId(p)));
 export const synergyMembers = (s: Synergy) => s.parts.map((id) => PART_BY_ID.get(id)?.name ?? id);
 
 // 좋은 수치는 good(파란 글자), 나쁜 수치는 bad(빨간 글자), 설명은 plain.
