@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { BOSSES, BOSS_OF_WAVE, beamDist, isBossKind, type BossKind } from './bosses';
 import { Game } from './game';
-import { WaveDirector } from './waves';
+import { BOSS_HP_BUFF, WaveDirector, hpScale } from './waves';
 
 (globalThis as unknown as { window: object }).window ??= { devicePixelRatio: 1 };
 
@@ -309,5 +309,16 @@ describe('bosses', () => {
     expect(beamDist(0, 0, 0, 100, 50, 10)).toBeCloseTo(10);
     expect(beamDist(0, 0, 0, 100, 150, 0)).toBeCloseTo(50);
     expect(BOSSES.clone.hp).toBe(400);
+  });
+});
+
+describe('boss health buff', () => {
+  it('gets more extra health the later the boss comes', () => {
+    const buffs = [5, 10, 15, 20].map((w) => BOSS_HP_BUFF[w]);
+    for (let i = 1; i < buffs.length; i++) expect(buffs[i]).toBeGreaterThan(buffs[i - 1]);
+    const { boss, step } = setup('fortress');
+    step(1.5);
+    const b = boss();
+    expect(b.maxHp).toBeCloseTo(BOSSES.fortress.hp * hpScale(15) * BOSS_HP_BUFF[15]);
   });
 });

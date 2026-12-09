@@ -52,6 +52,9 @@ export const LAST_WAVE = 20;
 export const isBossWave = (n: number) => n > 0 && n % 5 === 0;
 // 적 체력 배수. 측정 결과에 맞춘 임시 곡선(docs/DEVELOPMENT_PLAN.md 참고).
 export const hpScale = (n: number) => 1 + 0.58 * Math.max(0, n - 1) ** 0.8;
+// 보스 체력 추가 배수(임시): 앞 보스는 조금, 뒤 보스일수록 많이. 분열 모체의 분열체도 같은 배수를 따른다.
+export const BOSS_HP_BUFF: Record<number, number> = { 5: 1.15, 10: 1.4, 15: 1.8, 20: 2.3 };
+export const bossHpBuff = (n: number) => BOSS_HP_BUFF[n] ?? 1;
 export const damageScale = (n: number) => 1 + 0.06 * (n - 1);
 // 예산 1 = 졸개 한 마리. 이전보다 적을 2.5배 많이 내보낸다.
 export const waveBudget = (n: number) => Math.round(2.5 * (8 + 4 * n));
@@ -229,7 +232,7 @@ export class WaveDirector implements Director {
   spawn(kind: EnemyKind | BossKind, x: number, y: number, game: Game): Foe {
     if (isBossKind(kind)) {
       const b = BOSSES[kind];
-      const foe = game.addFoe(kind, x, y, b.r, b.hp * hpScale(this.wave));
+      const foe = game.addFoe(kind, x, y, b.r, b.hp * hpScale(this.wave) * bossHpBuff(this.wave));
       this.bosses.register(foe, kind);
       return foe;
     }
