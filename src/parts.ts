@@ -206,7 +206,7 @@ export const PARTS: PartDef[] = [
     trigger: 'hits',
     damage: 45,
     cooldown: 1,
-    per: 4,
+    per: 5,
     fit: 5,
     desc: '다른 와이어의 공격이 적에게 맞은 횟수가 쌓이면 공격한다. 자기 와이어의 적중은 세지 않는다.',
   },
