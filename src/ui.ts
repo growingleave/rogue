@@ -9,6 +9,16 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOAD_STAT_NAME: Record<LoadStat, string> = { damage: '공격력', rate: '공격 속도' };
 const loadPct = (mul: number) => Math.round((mul - 1) * 100);
 const signedPct = (pct: number) => (pct > 0 ? `+${pct}%` : pct < 0 ? `−${-pct}%` : '±0%');
+// 부하 값을 보여주는 말. 공격 속도에 건 디버프는 파츠의 "공격 속도 −%"(쿨타임 ×(1+v))와 계산이 달라
+// 헷갈리지 않게 쿨타임 배수로 적는다: −20%면 쿨타임 ×1.25.
+const cooldownText = (mul: number) => `×${Number((1 / mul).toFixed(2))}`;
+function loadText(mul: number, stat: LoadStat, form: 'short' | 'value' | 'long'): string {
+  const pct = loadPct(mul);
+  if (stat === 'rate' && pct < 0) {
+    return form === 'short' ? `쿨 ${cooldownText(mul)}` : form === 'value' ? cooldownText(mul) : `쿨타임 ${cooldownText(mul)}`;
+  }
+  return form === 'short' ? `${stat === 'damage' ? '공' : '속'} ${signedPct(pct)}` : form === 'value' ? signedPct(pct) : `${LOAD_STAT_NAME[stat]} ${signedPct(pct)}`;
+}
 const UNIT = 100;
 
 
@@ -528,8 +538,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
             const load = board.loadOf({ r, c });
             const pct = loadPct(load.mul);
             const tone = pct > 0 ? 'good' : pct < 0 ? 'bad' : 'even';
-            const tag = span(`load-tag ${tone}`, `${load.stat === 'damage' ? '공' : '속'} ${signedPct(pct)}`);
-            tag.title = `와이어 부하: 효과 파츠 ${load.count}/${load.fit}개(적정), ${LOAD_STAT_NAME[load.stat]} ${signedPct(pct)}`;
+            const tag = span(`load-tag ${tone}`, loadText(load.mul, load.stat, 'short'));
+            tag.title = `와이어 부하: 효과 파츠 ${load.count}/${load.fit}개(적정), ${loadText(load.mul, load.stat, 'long')}`;
             el.append(tag);
           }
         }
@@ -671,8 +681,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   function loadLine(cell: Cell): string {
     const { count, fit, mul, stat } = board.loadOf(cell);
     const pct = loadPct(mul);
-    const name = LOAD_STAT_NAME[stat];
-    const state = pct > 0 ? `${name} ${signedPct(pct)}` : pct < 0 ? `과부하 ${name} ${signedPct(pct)}` : `${name} 그대로`;
+    const text = loadText(mul, stat, 'long');
+    const state = pct > 0 ? text : pct < 0 ? `과부하 ${text}` : `${LOAD_STAT_NAME[stat]} 그대로`;
     return `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`;
   }
 
@@ -683,7 +693,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     box.className = 'load-panel';
     const head = document.createElement('div');
     head.className = 'load-head';
-    head.append(span('load-title', `부하 ${count}/${fit}개 · ${LOAD_STAT_NAME[stat]} ${signedPct(loadPct(mul))}`));
+    head.append(span('load-title', `부하 ${count}/${fit}개 · ${loadText(mul, stat, 'long')}`));
     for (const s of ['damage', 'rate'] as LoadStat[]) {
       const b = document.createElement('button');
       b.className = `tool load-stat${s === stat ? ' active' : ''}`;
@@ -711,11 +721,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       const bar = document.createElement('div');
       bar.className = `load-bar ${pct >= 0 ? 'good' : 'bad'}`;
       bar.style.height = `${Math.round((Math.min(100, Math.abs(pct)) / 100) * 13)}px`;
-      const val = span('load-val', signedPct(pct));
+      const val = span('load-val', loadText(loadMul(n, fit), stat, 'value'));
       if (pct >= 0) up.append(val, bar);
       else down.append(bar, val);
       col.append(up, down, span('load-n', n === count ? `▲${n}` : `${n}`));
-      col.title = `효과 파츠 ${n}개: ${LOAD_STAT_NAME[stat]} ${signedPct(pct)}`;
+      col.title = `효과 파츠 ${n}개: ${loadText(loadMul(n, fit), stat, 'long')}`;
       chart.append(col);
     }
     box.append(head, chart);
