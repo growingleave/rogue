@@ -182,7 +182,7 @@ export const PARTS: PartDef[] = [
     kind: 'input',
     icon: '⇝',
     trigger: 'move',
-    damage: 8,
+    damage: 7,
     cooldown: 0.5,
     fit: 4,
     desc: '움직인 거리가 쌓이면 와이어를 따라 신호를 보내 공격한다. 멈춰 있으면 발동하지 않는다.',

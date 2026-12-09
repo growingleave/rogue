@@ -214,7 +214,7 @@ describe('move', () => {
 describe('statLines', () => {
   it('shows base damage and cooldown for inputs, and the move distance', () => {
     const lines = texts('in-move');
-    expect(lines).toContain('기본 피해 8');
+    expect(lines).toContain('기본 피해 7');
     expect(lines).toContain('쿨타임 0.5초');
     expect(lines.join(' ')).toContain(`${0.5 * PLAYER_SPEED}px`);
   });
@@ -254,7 +254,7 @@ describe('activate', () => {
     b.set(2, 0, 'in-move');
     b.setWire(at(0, 0), [at(0, 1)]);
     expect(activate(b, at(0, 0))!.attack).toEqual({ ...BASE_ATTACK, damage: 10 });
-    expect(activate(b, at(2, 0))!.attack.damage).toBe(8);
+    expect(activate(b, at(2, 0))!.attack.damage).toBe(7);
   });
 
   it('combines effects along the wire and ignores parts off the wire', () => {
