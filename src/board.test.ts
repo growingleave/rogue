@@ -220,8 +220,8 @@ describe('statLines', () => {
   });
 
   it('expresses count-based inputs as cooldown times a factor', () => {
-    expect(texts('in-hits')).toContain('쿨타임 1초 × 10 = 적중 10번마다 발동');
-    expect(texts('in-damage')).toContain('쿨타임 1초 × 100 = 피해 100마다 발동');
+    expect(texts('in-hits')).toContain('쿨타임 1초 × 3 = 적중 3번마다 발동');
+    expect(texts('in-damage')).toContain('쿨타임 1초 × 40 = 피해 40마다 발동');
     expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 
