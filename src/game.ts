@@ -114,6 +114,15 @@ function hitColor(a: AttackSpec): string {
 const GRAZE_GAP = 22;
 const BASE_SIZE = BASE_ATTACK.size;
 
+// 피해 기록 한 줄(입력 또는 그 안의 파츠).
+export interface DamageRow {
+  name: string;
+  total: number;
+  share: number;
+  dps: number;
+  parts: { name: string; total: number; share: number; dps: number }[];
+}
+
 // 공격받는 대상. 테스트 모드의 허수아비(체력 무한)와 웨이브의 적이 모두 Foe다.
 export interface Foe {
   id: number;
@@ -439,8 +448,9 @@ export class Game {
   private grazes = 0;
   private damageLog: { t: number; amount: number }[] = [];
   // 피해 기록(테스트 모드): 파츠(이름표)마다 모은 피해와 최근 DPS_WINDOW초 기록.
-  private tally = new Map<string, number>();
-  private tallyLog: { t: number; tag: string; amount: number }[] = [];
+  // 열쇠는 입력 칸(source)과 이름표.
+  private tally = new Map<string, Map<string, number>>();
+  private tallyLog: { t: number; source: string; tag: string; amount: number }[] = [];
   private tallyFrom = 0;
 
   constructor(
@@ -1260,7 +1270,7 @@ export class Game {
     if (a.lifesteal > 0 && dealt > 0) this.hp = Math.min(this.maxHp, this.hp + dealt * a.lifesteal);
     if (a.executeAt > 0 && !d.dead && !d.boss && d.hp <= d.maxHp * a.executeAt) {
       this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
-      if (Number.isFinite(d.hp)) this.tallyAdd('처형', d.hp);
+      if (Number.isFinite(d.hp)) this.tallyAdd('처형', d.hp, source);
       this.hurtFoe(d, d.hp);
     }
   }
@@ -1761,15 +1771,16 @@ export class Game {
     for (const d of this.live()) {
       // 화염(화상·잔불)과 독을 따로 모은다. 화염은 불바다 점화 중 더 아프다.
       let fire = 0;
-      let burnPart = 0;
       let poison = 0;
+      // 피해 기록용: [이름표, 초당 피해(배수 전), 입력].
+      const parts: [string, number, string][] = [];
       let source = '';
       let heated = false;
       let heatDamage = 0;
       let heatSource = '';
       if (d.burnUntil > this.time) {
         fire += d.burnDps;
-        burnPart = d.burnDps;
+        parts.push(['화상', d.burnDps, d.burnSource]);
         source = d.burnSource;
         if (d.burnInferno) {
           heated = true;
@@ -1781,12 +1792,14 @@ export class Game {
         d.poison = d.poison.filter((p) => p.until > this.time);
         for (const p of d.poison) {
           poison += p.dps;
+          parts.push(['독', p.dps, p.source]);
           source = p.source;
         }
       }
       for (const e of this.embers) {
         if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r) {
           fire += e.dps;
+          parts.push(['잔불', e.dps, e.source]);
           source = e.source;
           if (e.inferno) {
             heated = true;
@@ -1807,12 +1820,10 @@ export class Game {
       const dps = (fire * this.fireMul(d) + poison) * this.rotMul(d);
       if (dps <= 0 || d.dead) continue;
       const amount = dps * dt;
-      // 피해 기록은 화상·잔불·독으로 나눠 센다.
+      // 피해 기록은 화상·잔불·독과 그 입력으로 나눠 센다.
       const k = this.rotMul(d) * dt;
       const fm = this.fireMul(d);
-      if (burnPart > 0) this.record('화상', burnPart * fm * k, source);
-      if (fire - burnPart > 0) this.record('잔불', (fire - burnPart) * fm * k, source);
-      if (poison > 0) this.record('독', poison * k, source);
+      for (const [tag, v, src] of parts) this.record(tag, v * (tag === '독' ? 1 : fm) * k, src);
       this.hurtFoe(d, amount);
       d.burnShown += amount;
       if (d.burnShown >= 3 && this.showDamage) {
@@ -1848,12 +1859,14 @@ export class Game {
   private record(tag: string, amount: number, source: string): void {
     this.damageLog.push({ t: this.time, amount });
     this.events.push({ source, hits: 0, damage: amount });
-    this.tallyAdd(tag, amount);
+    this.tallyAdd(tag, amount, source);
   }
 
-  private tallyAdd(tag: string, amount: number): void {
-    this.tally.set(tag, (this.tally.get(tag) ?? 0) + amount);
-    this.tallyLog.push({ t: this.time, tag, amount });
+  private tallyAdd(tag: string, amount: number, source: string): void {
+    let m = this.tally.get(source);
+    if (!m) this.tally.set(source, (m = new Map()));
+    m.set(tag, (m.get(tag) ?? 0) + amount);
+    this.tallyLog.push({ t: this.time, source, tag, amount });
   }
 
   resetTally(): void {
@@ -1862,30 +1875,55 @@ export class Game {
     this.tallyFrom = this.time;
   }
 
-  // 파츠별 피해: 총 피해, 비율, 최근 DPS_WINDOW초 초당 피해. 큰 순.
-  damageByPart(): { tag: string; total: number; share: number; dps: number }[] {
+  // 입력 칸 이름: 그 칸의 입력 파츠 이름. 같은 입력이 여럿이면 칸 위치를 붙인다. 지금 판에 없으면 (빠짐).
+  private inputName(source: string): string {
+    const [r, c] = source.split(',').map(Number);
+    const part = Number.isFinite(r) && Number.isFinite(c) ? this.board.get(r, c) : null;
+    if (part?.kind !== 'input') return '(판에서 빠진 입력)';
+    const same = this.board.inputs().filter((cell) => this.board.get(cell.r, cell.c)?.id === part.id).length;
+    return same > 1 ? `${part.name} (${r + 1}행 ${c + 1}열)` : part.name;
+  }
+
+  // 입력별 피해, 그 안에서 파츠별 피해. 총 피해·비율·최근 DPS_WINDOW초 초당 피해, 큰 순.
+  // 입력의 비율은 전체 중, 파츠의 비율은 그 입력 안에서.
+  damageByInput(): DamageRow[] {
     const cutoff = this.time - DPS_WINDOW;
     while (this.tallyLog.length > 0 && this.tallyLog[0].t < cutoff) this.tallyLog.shift();
     const recent = new Map<string, number>();
-    for (const e of this.tallyLog) recent.set(e.tag, (recent.get(e.tag) ?? 0) + e.amount);
-    const all = [...this.tally.values()].reduce((a, b) => a + b, 0);
+    for (const e of this.tallyLog) {
+      recent.set(e.source, (recent.get(e.source) ?? 0) + e.amount);
+      recent.set(`${e.source}|${e.tag}`, (recent.get(`${e.source}|${e.tag}`) ?? 0) + e.amount);
+    }
     const window = Math.max(1e-9, Math.min(DPS_WINDOW, this.time - this.tallyFrom));
+    const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+    const all = [...this.tally.values()].reduce((a, m) => a + sum(m), 0);
     return [...this.tally.entries()]
-      .map(([tag, total]) => ({ tag, total, share: all > 0 ? total / all : 0, dps: (recent.get(tag) ?? 0) / window }))
+      .map(([source, m]) => {
+        const total = sum(m);
+        const parts = [...m.entries()]
+          .map(([tag, v]) => ({ name: tag, total: v, share: total > 0 ? v / total : 0, dps: (recent.get(`${source}|${tag}`) ?? 0) / window }))
+          .sort((a, b) => b.total - a.total);
+        return { name: this.inputName(source), total, share: all > 0 ? total / all : 0, dps: (recent.get(source) ?? 0) / window, parts };
+      })
       .sort((a, b) => b.total - a.total);
   }
 
-  // 테스트 모드 화면 왼쪽 위에 피해 기록 표를 그린다.
+  // 테스트 모드 화면 왼쪽 위에 피해 기록 표를 그린다. 입력 줄 아래에 그 입력의 파츠 줄을 들여 쓴다.
   drawTally(g: CanvasRenderingContext2D, x: number, y: number): void {
-    const rows = this.damageByPart();
-    if (rows.length === 0) return;
+    const groups = this.damageByInput();
+    if (groups.length === 0) return;
     const fmt = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('ko-KR') : v >= 10 ? Math.round(v).toString() : v.toFixed(1));
+    const rows: { row: { name: string; total: number; share: number; dps: number }; head: boolean }[] = [];
+    for (const gr of groups) {
+      rows.push({ row: gr, head: true });
+      for (const p of gr.parts) rows.push({ row: p, head: false });
+    }
     g.save();
-    g.font = '12px system-ui, sans-serif';
     const lineH = 16;
     const w = 236;
     g.fillStyle = 'rgba(6, 14, 24, 0.72)';
     g.fillRect(x - 6, y - 13, w, lineH * (rows.length + 1) + 8);
+    g.font = '12px system-ui, sans-serif';
     g.textAlign = 'left';
     g.fillStyle = '#8fb3c9';
     g.fillText('피해 기록', x, y);
@@ -1893,15 +1931,16 @@ export class Game {
     g.fillText('총 피해', x + 120, y);
     g.fillText('비율', x + 164, y);
     g.fillText('초당', x + 220, y);
-    rows.forEach((r, i) => {
+    rows.forEach(({ row, head }, i) => {
       const ry = y + lineH * (i + 1);
-      g.fillStyle = '#e8f4ff';
+      g.font = head ? 'bold 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
+      g.fillStyle = head ? '#4fe3ff' : '#e8f4ff';
       g.textAlign = 'left';
-      g.fillText(r.tag, x, ry);
+      g.fillText(head ? row.name : `  ${row.name}`, x + (head ? 0 : 8), ry);
       g.textAlign = 'right';
-      g.fillText(fmt(r.total), x + 120, ry);
-      g.fillText(`${Math.round(r.share * 100)}%`, x + 164, ry);
-      g.fillText(fmt(r.dps), x + 220, ry);
+      g.fillText(fmt(row.total), x + 120, ry);
+      g.fillText(`${Math.round(row.share * 100)}%`, x + 164, ry);
+      g.fillText(fmt(row.dps), x + 220, ry);
     });
     g.restore();
   }

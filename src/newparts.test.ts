@@ -406,22 +406,32 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
   });
 });
 
-describe('damage by part (test mode record)', () => {
-  it('splits damage by the part that dealt it and adds up to the total', () => {
-    const { game } = setup(['burn', 'shock'], [
+describe('damage record (test mode)', () => {
+  it('splits damage by input first, then by the part that dealt it, adding up to the total', () => {
+    const { game, board } = setup(['burn', 'shock'], [
       { x: 300, y: 300, hp: BIG },
       { x: 360, y: 300, hp: BIG },
     ]);
+    // 두 번째 입력: (3,0) 타이머 → (3,1) 독.
+    board.set(3, 0, 'in-timer');
+    board.set(3, 1, 'poison');
+    board.setWire(at(3, 0), [at(3, 1)]);
     run(game, 2.5);
-    const rows = game.damageByPart();
-    const tags = rows.map((r) => r.tag);
-    expect(tags).toContain('투사체');
-    expect(tags).toContain('화상');
-    expect(tags).toContain('감전');
+    const groups = game.damageByInput();
+    expect(groups.map((g) => g.name)).toEqual(expect.arrayContaining(['타이머 (2행 1열)', '타이머 (4행 1열)']));
+    const first = groups.find((g) => g.name === '타이머 (2행 1열)')!;
+    const second = groups.find((g) => g.name === '타이머 (4행 1열)')!;
+    expect(first.parts.map((p) => p.name)).toEqual(expect.arrayContaining(['투사체', '화상', '감전']));
+    expect(first.parts.map((p) => p.name)).not.toContain('독');
+    expect(second.parts.map((p) => p.name).sort()).toEqual(['독', '투사체']);
+    for (const g of groups) {
+      expect(g.parts.reduce((s, p) => s + p.total, 0)).toBeCloseTo(g.total, 5);
+      expect(g.parts.reduce((s, p) => s + p.share, 0)).toBeCloseTo(1, 5);
+    }
     const total = game.foes.reduce((s, f) => s + lost(f), 0);
-    expect(rows.reduce((s, r) => s + r.total, 0)).toBeCloseTo(total, 5);
-    expect(rows.reduce((s, r) => s + r.share, 0)).toBeCloseTo(1, 5);
+    expect(groups.reduce((s, g) => s + g.total, 0)).toBeCloseTo(total, 5);
+    expect(groups.reduce((s, g) => s + g.share, 0)).toBeCloseTo(1, 5);
     game.resetTally();
-    expect(game.damageByPart()).toEqual([]);
+    expect(game.damageByInput()).toEqual([]);
   });
 });
