@@ -945,7 +945,7 @@ export const SYNERGIES: Synergy[] = [
       { count: 2, text: burnUp },
       {
         count: 3,
-        text: `2개 효과 + 이 와이어로 불 피해를 주면 적의 게이지가 오름`,
+        text: `이 와이어로 불 피해를 주면 적의 게이지가 오름`,
         more: `가득 차면 폭발(공격 피해 ×${INFERNO_BLAST}), ${INFERNO_TIME}초 동안 받는 불 피해 +${pctOf(INFERNO_TAKEN)}, 불 피해마다 고정 피해 ${INFERNO_FIXED}`,
       },
     ],
