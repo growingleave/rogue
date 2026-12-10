@@ -770,22 +770,25 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const members = r.syn.parts.map((id) => `${PART_BY_ID.get(id)?.name ?? id}${have.has(id) ? ' ✓' : ''}`).join(' · ');
     const li = document.createElement('li');
     li.className = `syn-block${r.active ? ' on' : ''}`;
-    const tiered = r.syn.tiers.length > 1;
-    const state = !r.active ? '' : tiered ? ` (${r.syn.tiers[r.tier].count}개 단계 발동 중)` : ' 발동 중';
-    li.append(span('syn-title', `시너지: ${r.syn.name} ${synText(r)}${state}`));
+    li.append(span('syn-title', `시너지: ${r.syn.name} ${synText(r)}`));
     const sub = document.createElement('ul');
-    const lines: { text: string; on?: boolean }[] = [
-      { text: `모을 파츠: ${members}` },
-      { text: '조건: 한 와이어에 사이 칸 없이 연달아 이음 (순서 상관없음). 한 파츠는 시너지 하나에만 셈' },
-      ...(tiered ? r.syn.tiers.map((t, i) => ({ text: `${t.count}개: ${t.text}${i === r.tier ? '  ← 발동 중' : ''}`, on: i === r.tier })) : []),
-      ...r.syn.effects.map((e) => ({ text: e })),
-    ];
-    for (const line of lines) {
+    const add = (text: string, cls = '', to = sub) => {
       const item = document.createElement('li');
-      item.textContent = line.text;
-      if (line.on) item.className = 'tier-on';
-      sub.append(item);
-    }
+      item.textContent = text;
+      if (cls) item.className = cls;
+      to.append(item);
+      return item;
+    };
+    add(`필요: ${members} (한 와이어에 연달아)`);
+    if (r.syn.desc) add(r.syn.desc);
+    r.syn.tiers.forEach((t, i) => {
+      const item = add(`${t.count}개: ${t.text}`, i === r.tier ? 'tier-on' : '');
+      if (t.more) {
+        const more = document.createElement('ul');
+        add(t.more, '', more);
+        item.append(more);
+      }
+    });
     li.append(sub);
     return li;
   }
@@ -812,7 +815,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const list = document.createElement('ul');
     list.append(synergyBlock(r));
     const desc = document.createElement('p');
-    desc.textContent = '판 전체에서 가장 많이 모은 와이어 기준. 다 모은 칸은 주황색으로 빛난다.';
+    desc.textContent = '순서는 상관없고, 한 파츠는 시너지 하나에만 센다. 발동한 칸은 주황색으로 빛난다.';
     roots.info.classList.remove('with-load');
     roots.info.replaceChildren(title, list, desc);
   }

@@ -1110,3 +1110,12 @@ select {
   color: #ff9a4a;
   font-weight: 700;
 }
+
+.info li.syn-block ul li ul {
+  padding-left: 14px;
+}
+
+.info li.syn-block ul li ul li {
+  list-style: none;
+  font-weight: 400;
+}

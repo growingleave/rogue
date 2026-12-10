@@ -51,16 +51,12 @@ import {
   RHYTHM_BEATS,
   WEAK_TIME,
   INFERNO_BLAST,
-  INFERNO_BLAST_RADIUS,
   INFERNO_FIXED,
-  INFERNO_GAUGE,
   INFERNO_TAKEN,
-  INFERNO_TICK,
   INFERNO_TIME,
   INFERNO_BURN_UP,
   ROT_PER,
   ROT_TIME,
-  SHOCKED_TIME,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -922,6 +918,8 @@ export const PART_BY_ID = new Map(PARTS.flatMap(withGrades).map((p) => [p.id, p]
 export interface SynergyTier {
   count: number;
   text: string;
+  // 이어지는 설명(들여 쓴 줄).
+  more?: string;
 }
 
 export interface Synergy {
@@ -929,13 +927,14 @@ export interface Synergy {
   name: string;
   parts: string[];
   tiers: SynergyTier[];
-  // 공통 효과 설명(줄마다 하나).
-  effects: string[];
+  // 모든 단계에 공통인 설명. 단계 줄 위에 한 줄로 보인다.
+  desc?: string;
   // 시험 중: 테스트 모드에서만 발동하고 보인다.
   testOnly?: boolean;
 }
 
 const pctOf = (v: number) => `${Math.round(v * 100)}%`;
+const burnUp = `화상 피해 +${pctOf(INFERNO_BURN_UP)}`;
 
 export const SYNERGIES: Synergy[] = [
   {
@@ -943,14 +942,12 @@ export const SYNERGIES: Synergy[] = [
     name: '불바다',
     parts: ['flame', 'burn', 'ember'],
     tiers: [
-      { count: 2, text: `화상 피해 +${Math.round(INFERNO_BURN_UP * 100)}%` },
-      { count: 3, text: `화상 피해 +${Math.round(INFERNO_BURN_UP * 100)}% + 화염 게이지(아래)` },
-    ],
-    effects: [
-      `화염 게이지(3개): 이 와이어의 불(화염방사·화상·잔불)에 타는 동안 적 옆 도넛 모양 게이지가 오름 (${INFERNO_GAUGE}초 타면 가득)`,
-      `화염 게이지(3개): 가득 차면 화염 폭발 한 번, 반경 ${INFERNO_BLAST_RADIUS}px, 공격 피해 × ${INFERNO_BLAST}`,
-      `화염 게이지(3개): 그 뒤 ${INFERNO_TIME}초 동안 받는 화염 피해 +${Math.round(INFERNO_TAKEN * 100)}%`,
-      `화염 게이지(3개): 그동안 화염 피해를 받을 때마다 고정 피해 ${INFERNO_FIXED} (화상·잔불은 ${INFERNO_TICK}초마다 한 번)`,
+      { count: 2, text: burnUp },
+      {
+        count: 3,
+        text: `2개 효과 + 이 와이어로 불 피해를 주면 적의 게이지가 오름`,
+        more: `가득 차면 폭발(공격 피해 ×${INFERNO_BLAST}), ${INFERNO_TIME}초 동안 받는 불 피해 +${pctOf(INFERNO_TAKEN)}, 불 피해마다 고정 피해 ${INFERNO_FIXED}`,
+      },
     ],
     testOnly: true,
   },
@@ -958,11 +955,8 @@ export const SYNERGIES: Synergy[] = [
     id: 'rot',
     name: '붕괴',
     parts: ['shock', 'burn', 'freeze', 'poison'],
-    tiers: ROT_PER.map((v, i) => ({ count: i + 2, text: `상태이상 1종마다 받는 피해 +${pctOf(v)} (4종이면 +${pctOf(v * 4)})` })),
-    effects: [
-      `공통: 이 와이어에 맞은 적은 ${ROT_TIME}초 동안 붕괴: 걸린 상태이상 종류만큼 받는 피해가 늘어남 (다른 입력의 공격·지속 피해 포함)`,
-      `공통: 상태이상은 화상 · 독 · 빙결 · 감전 (감전은 감전 공격에 맞거나 튄 뒤 ${SHOCKED_TIME}초)`,
-    ],
+    desc: `맞은 적은 ${ROT_TIME}초 동안 걸린 상태이상 1종마다 받는 피해 증가`,
+    tiers: ROT_PER.map((v, i) => ({ count: i + 2, text: `+${pctOf(v)}` })),
     testOnly: true,
   },
 ];
