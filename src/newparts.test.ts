@@ -319,14 +319,20 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
   };
   const one = [{ x: 300, y: 300, hp: BIG }];
 
-  it('arc links shots from the same input to each other, never to the player', () => {
-    // 속사로 0.56초마다 한 발: 날아가는 앞뒤 탄이 240px 안이라 이어진다.
+  it('arc links the newest shot to the player until the next shot, then chains the shots in order', () => {
+    type Arcs = { arcs: [number, number][][] };
+    const atPlayer = (game: Game) => (game as unknown as Arcs).arcs.filter((l) => l.some(([x, y]) => x === game.player.x && y === game.player.y)).length;
+    // 타이머: 1초마다 한 발. 날아가는 동안 그 탄과 플레이어가 이어져 있다.
+    const one = setup(['arc'], [{ x: 790, y: 300, hp: BIG }]);
+    run(one.game, 1.3);
+    expect((one.game as unknown as Arcs).arcs.length).toBe(1);
+    expect(atPlayer(one.game)).toBe(1);
+    // 속사: 두 발이 날아가면 앞 탄 ― 뒤 탄 ― 플레이어로 이어진다.
     const { game } = setup(['rapid', 'arc'], [{ x: 790, y: 300, hp: BIG }]);
     run(game, 1.3);
-    const arcs = (game as unknown as { arcs: [number, number][][] }).arcs;
-    expect(arcs.length).toBeGreaterThan(0);
-    for (const link of arcs) for (const [x, y] of link) expect(Math.hypot(x - game.player.x, y - game.player.y)).toBeGreaterThan(20);
-    // 가까운 탄 2개까지만, 240px 넘으면 끊긴다.
+    expect((game as unknown as Arcs).arcs.length).toBe(2);
+    expect(atPlayer(game)).toBe(1);
+    // 낙뢰 줄: 가까운 낙뢰 2개까지만, 240px 넘으면 끊긴다.
     const links = (game as unknown as { arcLinks: (g: { x: number; y: number }[]) => unknown[] }).arcLinks.call(game, [
       { x: 0, y: 0 },
       { x: 100, y: 0 },

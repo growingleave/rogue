@@ -1483,7 +1483,7 @@ export class Game {
     return links;
   }
 
-  // 전류 줄: 같은 입력의 탄마다 ARC_RANGE 안의 가까운 탄 ARC_LINKS개와 잇는다. 탄이 하나뿐이면 줄이 없다.
+  // 전류 줄(낙뢰): 함께 떨어진 낙뢰마다 ARC_RANGE 안의 가까운 낙뢰 ARC_LINKS개와 잇는다.
   private arcLinks(group: { x: number; y: number }[]): [Point, Point][] {
     return this.nearLinks(group, ARC_RANGE, ARC_LINKS).map(([p, q]) => [
       [p.x, p.y],
@@ -1545,10 +1545,37 @@ export class Game {
     }
   }
 
-  // 전류(투사체): 같은 입력에서 나간 탄끼리(몇 번째 발사인지와 상관없이) 줄을 잇고, ARC_TICK초마다 줄에 닿은 적에게 피해.
+  // 전류 줄(투사체): 같은 입력의 탄을 쏜 순서대로 잇는다. 한 번에 여러 발(산탄 등)은 부채꼴 순서로 잇고,
+  // 앞 발사와는 가장 가까운 탄끼리 잇는다. 가장 최근 발사의 탄은 플레이어와 이어져 있다가, 다음 탄이 나오면 그 탄과 이어진다.
+  // 거리 제한은 없다(탄은 날아갈 수 있는 거리가 정해져 있다).
+  private chainLinks(group: Projectile[]): [Point, Point][] {
+    const pt = (p: { x: number; y: number }): Point => [p.x, p.y];
+    const volleys = this.groupBy(group, (p) => p.volley ?? 0).sort((a, b) => (a[0].volley ?? 0) - (b[0].volley ?? 0));
+    const out: [Point, Point][] = [];
+    const closest = (from: { x: number; y: number }, list: Projectile[]) =>
+      list.reduce((a, b) => (Math.hypot(b.x - from.x, b.y - from.y) < Math.hypot(a.x - from.x, a.y - from.y) ? b : a));
+    volleys.forEach((v, i) => {
+      for (let k = 1; k < v.length; k++) out.push([pt(v[k - 1]), pt(v[k])]);
+      if (i === 0) return;
+      // 앞 발사와는 가장 가까운 한 쌍을 잇는다.
+      let best: [Projectile, Projectile] = [volleys[i - 1][0], v[0]];
+      let bestD = Infinity;
+      for (const a of volleys[i - 1]) {
+        const b = closest(a, v);
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < bestD) [bestD, best] = [d, [a, b]];
+      }
+      out.push([pt(best[0]), pt(best[1])]);
+    });
+    const newest = volleys[volleys.length - 1];
+    if (newest) out.push([pt(this.player), pt(closest(this.player, newest))]);
+    return out;
+  }
+
+  // 전류(투사체): 같은 입력에서 나간 탄끼리 줄을 잇고(chainLinks), ARC_TICK초마다 줄에 닿은 적에게 피해.
   private updateArcs(dt: number): void {
     const groups = this.groupBy(this.projectiles.filter((p) => p.spec.arcCoef > 0), (p) => p.source);
-    this.arcs = groups.flatMap((g) => this.arcLinks(g));
+    this.arcs = groups.flatMap((g) => this.chainLinks(g));
     if (this.arcs.length === 0) {
       this.arcClock = 0;
       return;
@@ -1558,7 +1585,7 @@ export class Game {
     this.arcClock -= ARC_TICK;
     for (const g of groups) {
       const p = g.reduce((a, b) => (b.damage > a.damage ? b : a));
-      this.arcHit(this.arcLinks(g), p.damage * p.spec.arcCoef, p.spec, p.source);
+      this.arcHit(this.chainLinks(g), p.damage * p.spec.arcCoef, p.spec, p.source);
     }
   }
 

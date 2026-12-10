@@ -60,7 +60,6 @@ import {
   NET_COEF,
   NET_TICK,
   STORM_VOLT,
-  ARC_RANGE,
   ARC_TICK,
   ARC_STRIKE,
 } from './tuning';
@@ -694,7 +693,7 @@ export const PARTS: PartDef[] = [
     name: '전류',
     kind: 'effect',
     icon: '≈',
-    desc: '이 입력에서 나간 탄(투사체·부메랑·궤도·낙뢰)끼리 전기가 흘러, 그 사이를 지나는 적에게 피해를 준다.',
+    desc: '이 입력에서 나간 탄(투사체·부메랑·궤도·낙뢰)끼리 전기가 흘러, 그 사이를 지나는 적에게 피해를 준다. 가장 최근 탄은 다음 탄이 나올 때까지 플레이어와 이어져 있다.',
     mod: { arcCoef: 0.3 },
   },
   {
@@ -1094,7 +1093,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 피해 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
   add(m.closeShot, (v) => `역탄: 가까우면 피해 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
   add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 피해 ${signedPct(v)}`);
-  add(m.arcCoef, (v) => `전류: ${ARC_RANGE}px 안의 탄끼리 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다 공격 피해 × ${num(v)} (낙뢰는 떨어질 때 한 번 × ${num(v * ARC_STRIKE)}, 하나뿐이면 바로 전 낙뢰 자리와)`);
+  add(m.arcCoef, (v) => `전류: 쏜 순서대로 탄끼리, 가장 최근 탄은 플레이어와 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다 공격 피해 × ${num(v)} (낙뢰는 떨어질 때 함께 떨어진 낙뢰끼리 한 번 × ${num(v * ARC_STRIKE)}, 하나뿐이면 바로 전 낙뢰 자리와)`);
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
