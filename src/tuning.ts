@@ -139,3 +139,14 @@ export const ROT_TIME = 4;
 export const SHOCKED_TIME = 2;
 // 약화: 맞은 적이 주는 피해 감소 시간(초). 보스는 효과가 절반.
 export const WEAK_TIME = 2;
+// 전류: 같은 공격으로 나간 투사체·낙뢰끼리 전기로 이어진다(하나뿐이면 플레이어와). 모두 임시값.
+// 줄 길이가 ARC_RANGE를 넘으면 끊긴다. 투사체 줄은 ARC_TICK초마다 닿은 적에게 공격 피해 × 전류 계수,
+// 낙뢰 줄은 떨어질 때 한 번 공격 피해 × 전류 계수 × ARC_STRIKE.
+export const ARC_RANGE = 240;
+export const ARC_TICK = 0.2;
+export const ARC_STRIKE = 2;
+// 시너지 뇌전(전류·낙뢰·감전). 2개: 전기 피해(전류·감전·낙뢰) +STORM_VOLT.
+// 3개: 감전 거리 ×STORM_RANGE, 감전이 STORM_CHAIN번까지 적에서 적으로 이어 튀고, 튈 적이 없으면 마지막 적이 다시 맞는다.
+export const STORM_VOLT = 0.3;
+export const STORM_RANGE = 1.5;
+export const STORM_CHAIN = 5;

@@ -39,6 +39,11 @@ import {
   INFERNO_TICK,
   INFERNO_TIME,
   ROT_TIME,
+  ARC_RANGE,
+  ARC_STRIKE,
+  ARC_TICK,
+  STORM_CHAIN,
+  STORM_RANGE,
   SHOCKED_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
@@ -198,6 +203,8 @@ interface Projectile {
   orbitRadius: number;
   orbitFrom: number;
   orbitOffset: number;
+  // 같은 공격으로 함께 나간 탄 묶음 번호(전류가 이 묶음끼리 잇는다). addProjectile이 정한다.
+  volley?: number;
 }
 
 // 부메랑이 너무 오래 떠돌지 않게 하는 안전장치(초).
@@ -263,6 +270,7 @@ interface Strike {
   damage: number;
   // 분열로 생긴 작은 낙뢰는 다시 갈라지지 않는다.
   child: boolean;
+  volley: number;
 }
 
 // 터렛: 설치된 자리에서 스스로 쏜다.
@@ -400,6 +408,10 @@ export class Game {
   private flames: Flame[] = [];
   private mines: Mine[] = [];
   private echoes: Echo[] = [];
+  // 전류: 탄 묶음 번호, 이번 프레임의 전기 줄(그리기용), 투사체 줄 피해 주기.
+  private volley = 0;
+  private arcs: [Point, Point][] = [];
+  private arcClock = 0;
   // 3박자: 입력(칸 키)마다 몇 번째 발동인지.
   private beats = new Map<string, number>();
   private floaters: Floater[] = [];
@@ -575,6 +587,7 @@ export class Game {
     this.updateStrikes(dt);
     this.updateTurrets(dt);
     this.moveProjectiles(dt);
+    this.updateArcs(dt);
     this.tickDots(dt);
     this.director.update?.(dt, this);
     this.moveEnemyBullets(dt);
@@ -713,6 +726,7 @@ export class Game {
   private launch(a: AttackSpec, source: string): void {
     const target = this.aimAt(a);
     if (!target) return;
+    this.volley++;
     const angle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
     for (const [ang, mul] of this.angles(a, angle)) {
       this.launchOne(mul === 1 ? a : { ...a, damage: a.damage * mul }, ang, angle, source);
@@ -920,25 +934,31 @@ export class Game {
       const t = this.nearestFoe(this.player.x, this.player.y, picked, TARGET_RANGE * a.range);
       if (!t) break;
       picked.push(t.id);
-      this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY, damage: a.damage, child: false });
+      this.strikes.push({ source, attack: a, x: t.x, y: t.y, radius: STRIKE_RADIUS * (a.size / BASE_SIZE), t: STRIKE_DELAY, damage: a.damage, child: false, volley: this.volley });
     }
   }
 
   private updateStrikes(dt: number): void {
     const due = this.strikes.filter((s) => (s.t -= dt) <= 0);
     this.strikes = this.strikes.filter((s) => s.t > 0);
+    // 전류: 함께 떨어진 낙뢰끼리(하나뿐이면 플레이어와) 한 번 잇는다.
+    for (const group of this.groupBy(due.filter((s) => s.attack.arcCoef > 0), (s) => s.volley)) {
+      const s = group[0];
+      this.arcHit(this.arcLinks(group), s.damage * s.attack.arcCoef * ARC_STRIKE, s.attack, s.source, 0.25);
+    }
     for (const s of due) {
       const h = s.child ? 130 : 260;
       this.blasts.push({ x: s.x, y: s.y, radius: s.radius, life: 0.25, color: 'rgb(170, 200, 255)' });
       this.zaps.push({ points: [[s.x, s.y - h], [s.x + 12, s.y - h * 0.58], [s.x - 10, s.y - h * 0.27], [s.x, s.y]], life: 0.2, color: '#cfe3ff' });
       for (const d of this.live()) {
         if (Math.hypot(d.x - s.x, d.y - s.y) > s.radius + d.r) continue;
-        this.strikeFoe(d, s.damage, s.attack, s.source);
+        this.strikeFoe(d, s.damage * (1 + s.attack.volt), s.attack, s.source);
         // 낙뢰의 분열은 작은 낙뢰로 처리하므로 작은 탄은 만들지 않는다.
         this.effects({ ...this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), damage: s.damage, splitCount: 0, child: s.child }, d);
       }
       const n = s.attack.splitCount;
       if (!s.child && n > 0) {
+        this.volley++;
         for (let k = 0; k < n; k++) {
           const ang = (k * Math.PI * 2) / n;
           const dist = s.radius * MINI_STRIKE_DIST;
@@ -951,6 +971,7 @@ export class Game {
             t: MINI_STRIKE_DELAY,
             damage: s.damage * s.attack.splitCoef,
             child: true,
+            volley: this.volley,
           });
         }
       }
@@ -1105,6 +1126,7 @@ export class Game {
         const target = this.nearestFoe(t.x, t.y, [], TARGET_RANGE * t.attack.range);
         if (!target) continue;
         const angle = Math.atan2(target.y - t.y, target.x - t.x);
+        this.volley++;
         this.shoot(t.attack, angle, t.source, [t.x, t.y]);
       }
     }
@@ -1254,16 +1276,27 @@ export class Game {
     if (a.shockCoef > 0) {
       // 맞은 적 근처의 다른 적 여럿(shockCount명)에게 튀고, 튄 적은 잠깐 기절한다(보스 제외).
       // 맞은 적과 튄 적은 잠깐 감전 상태(붕괴가 세는 상태이상).
+      // 뇌전 3개: 거리가 늘고, 적에서 적으로 STORM_CHAIN번까지 이어 튄다. 튈 적이 없으면 마지막 적이 다시 맞는다.
       d.shockedUntil = this.time + SHOCKED_TIME;
+      const amount = base * a.shockCoef * (1 + a.volt);
+      const range = SHOCK_RANGE * (a.storm > 0 ? STORM_RANGE : 1);
       const skip = [d.id];
-      for (let i = 0; i < Math.max(1, a.shockCount); i++) {
-        const next = this.nearestFoe(d.x, d.y, skip, SHOCK_RANGE);
-        if (!next) break;
+      let from = d;
+      const jumps = a.storm > 0 ? STORM_CHAIN : Math.max(1, a.shockCount);
+      for (let i = 0; i < jumps; i++) {
+        const next = this.nearestFoe(from.x, from.y, skip, range);
+        if (!next) {
+          if (a.storm <= 0 || from.dead) break;
+          this.damage(from, amount, '#bfe0ff', h.source);
+          this.zaps.push({ points: [[from.x - 10, from.y - from.r - 8], [from.x + 6, from.y - 4], [from.x - 4, from.y + from.r]], life: 0.15, color: '#bfe0ff' });
+          continue;
+        }
         skip.push(next.id);
-        this.damage(next, base * a.shockCoef, '#bfe0ff', h.source);
+        this.damage(next, amount, '#bfe0ff', h.source);
         if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
         next.shockedUntil = this.time + SHOCKED_TIME;
-        this.zaps.push({ points: [[d.x, d.y], [(d.x + next.x) / 2 + 8, (d.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
+        this.zaps.push({ points: [[from.x, from.y], [(from.x + next.x) / 2 + 8, (from.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
+        if (a.storm > 0) from = next;
       }
     }
     if (a.emberCoef > 0) {
@@ -1280,6 +1313,7 @@ export class Game {
     }
     this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
     if (h.splitCount > 0 && !h.child) {
+      this.volley++;
       // 갈라진 작은 탄은 형태를 따른다: 부메랑이면 잠깐 날아갔다 돌아오고, 궤도면 위성처럼 플레이어 주위를 돈다.
       const boomerang = a.form === 'boomerang';
       const orbit = a.form === 'orbit';
@@ -1400,8 +1434,78 @@ export class Game {
     this.events.push({ source, hits: 1, damage: 0 });
   }
 
+  private groupBy<T>(items: T[], key: (t: T) => number): T[][] {
+    const m = new Map<number, T[]>();
+    for (const t of items) {
+      const k = key(t);
+      const g = m.get(k);
+      if (g) g.push(t);
+      else m.set(k, [t]);
+    }
+    return [...m.values()];
+  }
+
+  // 전류 줄: 묶음 안에서 나간 순서대로 이웃끼리 잇는다. 하나뿐이면 플레이어와. ARC_RANGE보다 멀면 끊긴다.
+  private arcLinks(group: { x: number; y: number }[]): [Point, Point][] {
+    const pts: Point[] = group.map((p) => [p.x, p.y]);
+    if (pts.length === 1) pts.unshift([this.player.x, this.player.y]);
+    const out: [Point, Point][] = [];
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) <= ARC_RANGE) out.push([a, b]);
+    }
+    return out;
+  }
+
+  // 줄에 닿은 적마다 한 번씩 전기 피해. life > 0이면 잠깐 보이는 번개로 남긴다.
+  private arcHit(links: [Point, Point][], amount: number, a: AttackSpec, source: string, life = 0): void {
+    if (links.length === 0) return;
+    const hit = new Set<number>();
+    for (const [p, q] of links) {
+      if (life > 0) this.zaps.push({ points: this.jagged(p, q), life, color: '#9fd4ff' });
+      for (const d of this.live()) {
+        if (hit.has(d.id) || distToPath(d.x, d.y, [p, q]) > d.r + 4) continue;
+        hit.add(d.id);
+        this.damage(d, amount * (1 + a.volt), '#9fd4ff', source);
+      }
+    }
+  }
+
+  private jagged(p: Point, q: Point): Point[] {
+    const n = Math.max(2, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 24));
+    const nx = -(q[1] - p[1]);
+    const ny = q[0] - p[0];
+    const len = Math.hypot(nx, ny) || 1;
+    const out: Point[] = [p];
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      const j = (Math.random() * 2 - 1) * 7;
+      out.push([p[0] + (q[0] - p[0]) * t + (nx / len) * j, p[1] + (q[1] - p[1]) * t + (ny / len) * j]);
+    }
+    out.push(q);
+    return out;
+  }
+
+  // 전류(투사체): 같은 묶음의 탄끼리 줄을 잇고, ARC_TICK초마다 줄에 닿은 적에게 피해.
+  private updateArcs(dt: number): void {
+    const groups = this.groupBy(this.projectiles.filter((p) => p.spec.arcCoef > 0), (p) => p.volley ?? 0);
+    this.arcs = groups.flatMap((g) => this.arcLinks(g));
+    if (this.arcs.length === 0) {
+      this.arcClock = 0;
+      return;
+    }
+    this.arcClock += dt;
+    if (this.arcClock < ARC_TICK) return;
+    this.arcClock -= ARC_TICK;
+    for (const g of groups) {
+      const p = g[0];
+      this.arcHit(this.arcLinks(g), p.damage * p.spec.arcCoef, p.spec, p.source);
+    }
+  }
+
   // 투사체 목록을 도는 중에도 새 투사체가 생기므로(분열) 대기열에 모았다가 프레임 끝에 합친다.
   private addProjectile(p: Projectile): void {
+    p.volley = this.volley;
     this.spawned.push(p);
   }
 
@@ -1841,6 +1945,10 @@ export class Game {
       g.lineWidth = 3;
       line(z.points);
     }
+    g.globalAlpha = 0.85;
+    g.strokeStyle = '#9fd4ff';
+    g.lineWidth = 2;
+    for (const [p, q] of this.arcs) line(this.jagged(p, q));
     g.globalAlpha = 1;
     g.lineCap = 'butt';
     g.lineJoin = 'miter';

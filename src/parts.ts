@@ -57,6 +57,12 @@ import {
   INFERNO_BURN_UP,
   ROT_PER,
   ROT_TIME,
+  STORM_CHAIN,
+  STORM_RANGE,
+  STORM_VOLT,
+  ARC_RANGE,
+  ARC_TICK,
+  ARC_STRIKE,
 } from './tuning';
 
 export type PartKind = 'input' | 'effect' | 'boost';
@@ -153,6 +159,7 @@ export interface EffectMod {
   closeShot?: number;
   crisis?: number;
   weaken?: number;
+  arcCoef?: number;
   minimal?: number;
 }
 
@@ -683,6 +690,14 @@ export const PARTS: PartDef[] = [
     mod: { weaken: 0.3 },
   },
   {
+    id: 'arc',
+    name: '전류',
+    kind: 'effect',
+    icon: '≈',
+    desc: '같은 공격으로 나간 탄(투사체·부메랑·궤도·낙뢰)끼리 전기가 흘러, 그 사이를 지나는 적에게 피해를 준다. 탄이 하나뿐이면 플레이어와 이어진다.',
+    mod: { arcCoef: 0.2 },
+  },
+  {
     id: 'minimal',
     name: '미니멀',
     kind: 'effect',
@@ -815,6 +830,7 @@ const ADD_KEYS = [
   'closeShot',
   'crisis',
   'weaken',
+  'arcCoef',
   'minimal',
 ] as const;
 
@@ -900,7 +916,7 @@ export const gradable = (p: PartDef) => p.coefScale === undefined;
 export const HIDDEN_PARTS = new Set(['swing']);
 
 // 시험 중인 파츠: 테스트 모드 파츠 목록에만 나오고, 게임 모드(상점·인벤토리)에는 나오지 않는다.
-export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'weaken', 'minimal']);
+export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'weaken', 'minimal', 'arc']);
 
 // 게임 모드 상점에 나오는 파츠인지.
 export const inShop = (p: PartDef) => !HIDDEN_PARTS.has(p.id) && !TEST_ONLY_PARTS.has(p.id);
@@ -957,6 +973,16 @@ export const SYNERGIES: Synergy[] = [
     parts: ['shock', 'burn', 'freeze', 'poison'],
     desc: `맞은 적은 ${ROT_TIME}초 동안 걸린 상태이상 1종마다 받는 피해 증가`,
     tiers: ROT_PER.map((v, i) => ({ count: i + 2, text: `+${pctOf(v)}` })),
+    testOnly: true,
+  },
+  {
+    id: 'storm',
+    name: '뇌전',
+    parts: ['arc', 'strike', 'shock'],
+    tiers: [
+      { count: 2, text: `전기 피해(전류·감전·낙뢰) +${pctOf(STORM_VOLT)}` },
+      { count: 3, text: `감전 거리 ×${STORM_RANGE}, 감전이 적에서 적으로 최대 ${STORM_CHAIN}번 튐`, more: '튈 적이 없으면 마지막으로 맞은 적이 다시 맞음' },
+    ],
     testOnly: true,
   },
 ];
@@ -1068,6 +1094,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 피해 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
   add(m.closeShot, (v) => `역탄: 가까우면 피해 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
   add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 피해 ${signedPct(v)}`);
+  add(m.arcCoef, (v) => `전류: ${ARC_RANGE}px 안의 탄끼리 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다 공격 피해 × ${num(v)} (낙뢰는 떨어질 때 한 번 × ${num(v * ARC_STRIKE)})`);
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);

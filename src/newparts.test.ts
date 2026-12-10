@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW } from './tuning';
+import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, STORM_CHAIN, STORM_VOLT } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -256,7 +256,7 @@ describe('synergy tiers and sharing', () => {
   };
 
   it('steps up at 2, 3 and 4 status parts', () => {
-    expect(runs(['shock']).rot.active).toBe(false);
+    expect(runs(['poison']).rot.active).toBe(false);
     expect(runs(['shock', 'poison']).rot.tier).toBe(0);
     expect(runs(['shock', 'freeze', 'poison']).rot.tier).toBe(1);
     expect(runs(['poison', 'burn', 'freeze', 'shock']).rot.tier).toBe(2);
@@ -306,5 +306,47 @@ describe('synergy: inferno tiers', () => {
     expect(two.game.foes[0].heat ?? 0).toBe(0);
     const three = setup(['flame', 'burn', 'ember'], [{ x: 300, y: 300, hp: BIG }]);
     expect(three.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
+  });
+});
+
+describe('arc and synergy: storm (arc + strike + shock)', () => {
+  // 낙뢰 한 번 뒤의 피해. synergy = false면 시너지를 끈다.
+  const strikeRun = (effects: string[], spots: { x: number; y: number; hp: number }[], synergy = true) => {
+    const s = setup(effects, spots);
+    s.board.testMode = synergy;
+    run(s.game, 1.6);
+    return s;
+  };
+  const one = [{ x: 300, y: 300, hp: BIG }];
+
+  it('arc links a lone strike to the player and zaps enemies on the line', () => {
+    const plain = lost(strikeRun(['strike'], one).game.foes[0]);
+    const arc = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);
+    expect(plain).toBeGreaterThan(0);
+    expect(arc / plain).toBeCloseTo(1 + 0.2 * ARC_STRIKE, 5);
+  });
+
+  it('2 parts: electric damage up', () => {
+    const off = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);
+    const on = strikeRun(['strike', 'arc'], one);
+    expect(on.board.synergiesOn(at(1, 0))[0].tier).toBe(0);
+    expect(lost(on.game.foes[0]) / off).toBeCloseTo(1 + STORM_VOLT, 5);
+  });
+
+  it('3 parts: shock chains farther from enemy to enemy, then the last one takes the rest', () => {
+    // 150px 간격: 평소 감전 거리(130) 밖, 뇌전 거리(195) 안.
+    const line = [
+      { x: 300, y: 300, hp: BIG },
+      { x: 450, y: 300, hp: BIG },
+      { x: 600, y: 300, hp: BIG },
+    ];
+    const off = strikeRun(['strike', 'arc', 'shock'], line, false);
+    expect(lost(off.game.foes[1])).toBe(0);
+    const on = strikeRun(['strike', 'arc', 'shock'], line);
+    expect(on.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
+    const [, b, c] = on.game.foes;
+    expect(lost(b)).toBeGreaterThan(0);
+    // 맞은 적 → 두 번째 → 세 번째, 남은 튐은 세 번째가 다시 맞는다.
+    expect(lost(c) / lost(b)).toBeCloseTo(STORM_CHAIN - 1, 5);
   });
 });

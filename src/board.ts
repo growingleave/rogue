@@ -1,5 +1,5 @@
 import { MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergiesOf, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
-import { INFERNO_BURN_UP, LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER } from './tuning';
+import { INFERNO_BURN_UP, LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER, STORM_VOLT } from './tuning';
 
 export interface Cell {
   r: number;
@@ -49,6 +49,11 @@ export interface AttackSpec {
   infernoBurn: number;
   // 시너지 붕괴: 맞은 적이 상태이상 1종마다 받는 피해 증가(단계별). 없으면 0.
   rot: number;
+  // 전류: 같은 공격의 탄끼리 잇는 전기 피해 계수.
+  arcCoef: number;
+  // 시너지 뇌전 2개 이상: 전기 피해 증가. 3개면 storm = 1(감전 연쇄).
+  volt: number;
+  storm: number;
 }
 
 // 더하는 계수: 와이어의 효과 파츠 값을 모두 더한다.
@@ -81,6 +86,7 @@ const ADD_SPEC = [
   'closeShot',
   'crisis',
   'weaken',
+  'arcCoef',
 ] as const;
 
 export interface Activation {
@@ -128,6 +134,9 @@ export const BASE_ATTACK: AttackSpec = {
   inferno: 0,
   infernoBurn: 0,
   rot: 0,
+  arcCoef: 0,
+  volt: 0,
+  storm: 0,
 };
 
 const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
@@ -588,6 +597,10 @@ export function activate(board: Board, input: Cell): Activation | null {
       if (run.tier >= 1) attack.inferno = 1;
     }
     if (run.active && run.syn.id === 'rot') attack.rot = ROT_PER[run.tier];
+    if (run.active && run.syn.id === 'storm') {
+      attack.volt = STORM_VOLT;
+      if (run.tier >= 1) attack.storm = 1;
+    }
   }
   return { cells: [input, ...board.wire(input)], attack };
 }
