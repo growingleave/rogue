@@ -344,7 +344,7 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     // 두 번째 낙뢰(1초 뒤)는 첫 낙뢰 자리와 이어져, 그 자리의 적이 줄 피해를 한 번 받는다.
     const twice = strikeRun(['strike', 'arc'], one, false);
     run(twice.game, 1);
-    expect(lost(twice.game.foes[0]) / plain).toBeCloseTo(2 + 0.2 * ARC_STRIKE, 5);
+    expect(lost(twice.game.foes[0]) / plain).toBeCloseTo(2 + PART_BY_ID.get('arc')!.mod!.arcCoef! * ARC_STRIKE, 5);
   });
 
   it('2 parts: electric damage up', () => {

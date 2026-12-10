@@ -695,7 +695,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '≈',
     desc: '이 입력에서 나간 탄(투사체·부메랑·궤도·낙뢰)끼리 전기가 흘러, 그 사이를 지나는 적에게 피해를 준다.',
-    mod: { arcCoef: 0.2 },
+    mod: { arcCoef: 0.3 },
   },
   {
     id: 'minimal',
