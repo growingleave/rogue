@@ -146,7 +146,9 @@ export const WEAK_TIME = 2;
 export const ARC_RANGE = 240;
 export const ARC_LINKS = 2;
 export const ARC_MEMORY = 1.5;
-export const ARC_TICK = 0.2;
+export const ARC_TICK = 0.4;
+// 같은 적은 전류 피해(줄·적중·낙뢰 줄)를 ARC_GAP초에 한 번만 받는다(처음엔 제한 없음, 0.2초 간격이었음).
+export const ARC_GAP = 0.6;
 // 줄 판정 두께: 적 반지름 + ARC_WIDTH px 안이면 줄에 닿은 것.
 export const ARC_WIDTH = 10;
 // 탄이 적을 맞히면 그 적도 줄 피해(공격 피해 × 전류 계수)를 한 번 받는다.

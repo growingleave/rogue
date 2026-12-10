@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_VOLT } from './tuning';
+import { ARC_GAP, ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_VOLT } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -354,6 +354,19 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     // 맞힐 때 한 번 + 날아오는 동안 줄 끝이 닿으면 한 번 더 있을 수 있다.
     expect(ratio).toBeGreaterThanOrEqual(1 + coef - 1e-9);
     expect(ratio).toBeLessThanOrEqual(1 + coef * 2 + 1e-9);
+  });
+
+  it('an enemy takes arc damage at most once per gap, however many lines or hits touch it', () => {
+    const { game } = setup([], [{ x: 300, y: 300, hp: BIG }]);
+    run(game, 0.1);
+    const f = game.foes[0];
+    const zap = (game as unknown as { arcDamage: (d: Foe, n: number, s: string) => void }).arcDamage.bind(game);
+    zap(f, 5, 'x');
+    zap(f, 5, 'x');
+    expect(lost(f)).toBe(5);
+    run(game, ARC_GAP + 0.05);
+    zap(f, 5, 'x');
+    expect(lost(f)).toBe(10);
   });
 
   it('a lone strike links to the spot of the strike just before it', () => {

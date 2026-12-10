@@ -40,6 +40,7 @@ import {
   INFERNO_TIME,
   ROT_TIME,
   ARC_RANGE,
+  ARC_GAP,
   ARC_WIDTH,
   ARC_LINKS,
   ARC_MEMORY,
@@ -159,6 +160,8 @@ export interface Foe {
   netUntil?: number;
   netDamage?: number;
   netSource?: string;
+  // 전류 피해를 마지막으로 받은 때. ARC_GAP초 안에는 다시 받지 않는다.
+  arcAt?: number;
 }
 
 interface EnemyBullet {
@@ -1492,6 +1495,13 @@ export class Game {
     ]);
   }
 
+  // 전류 피해: 같은 적은 ARC_GAP초에 한 번만 받는다(관통·부메랑으로 여러 번 겹쳐 들어가지 않게).
+  private arcDamage(d: Foe, amount: number, source: string): void {
+    if (d.dead || (d.arcAt !== undefined && this.time - d.arcAt < ARC_GAP)) return;
+    d.arcAt = this.time;
+    this.damage(d, amount, '#9fd4ff', source);
+  }
+
   // 줄에 닿은 적마다 한 번씩 전기 피해. life > 0이면 잠깐 보이는 번개로 남긴다.
   private arcHit(links: [Point, Point][], amount: number, a: AttackSpec, source: string, life = 0): void {
     if (links.length === 0) return;
@@ -1501,7 +1511,7 @@ export class Game {
       for (const d of this.live()) {
         if (hit.has(d.id) || distToPath(d.x, d.y, [p, q]) > d.r + ARC_WIDTH) continue;
         hit.add(d.id);
-        this.damage(d, amount * (1 + a.volt), '#9fd4ff', source);
+        this.arcDamage(d, amount * (1 + a.volt), source);
       }
     }
   }
@@ -1637,7 +1647,7 @@ export class Game {
         const damage = p.damage * boost;
         this.strikeFoe(hit, damage, p.spec, p.source);
         // 전류: 탄은 줄 끝에 있으므로 맞은 적도 줄 피해를 한 번 받는다.
-        if (p.spec.arcCoef > 0) this.damage(hit, p.damage * p.spec.arcCoef * (1 + p.spec.volt), '#9fd4ff', p.source);
+        if (p.spec.arcCoef > 0) this.arcDamage(hit, p.damage * p.spec.arcCoef * (1 + p.spec.volt), p.source);
         this.effects(
           {
             spec: p.spec,
