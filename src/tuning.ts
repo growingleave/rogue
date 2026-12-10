@@ -147,6 +147,9 @@ export const ARC_RANGE = 240;
 export const ARC_LINKS = 2;
 export const ARC_MEMORY = 1.5;
 export const ARC_TICK = 0.2;
+// 줄 판정 두께: 적 반지름 + ARC_WIDTH px 안이면 줄에 닿은 것.
+export const ARC_WIDTH = 10;
+// 탄이 적을 맞히면 그 적도 줄 피해(공격 피해 × 전류 계수)를 한 번 받는다.
 export const ARC_STRIKE = 2;
 // 시너지 뇌전(전류·낙뢰·감전). 2개: 전기 피해(전류·감전·낙뢰) +STORM_VOLT. 3개: 2개 효과 + 감전망(아래).
 export const STORM_VOLT = 0.3;
@@ -157,4 +160,4 @@ export const NET_TIME = 2;
 export const NET_RANGE = 170;
 export const NET_LINKS = 2;
 export const NET_TICK = 0.25;
-export const NET_COEF = 0.15;
+export const NET_COEF = 0.25;

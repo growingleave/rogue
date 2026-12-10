@@ -342,6 +342,20 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     expect(links.length).toBe(3);
   });
 
+  it('a shot that hits also deals one arc hit to that enemy', () => {
+    const coef = PART_BY_ID.get('arc')!.mod!.arcCoef!;
+    const ratio = (() => {
+      const plain = setup([], [{ x: 300, y: 300, hp: BIG }]);
+      const arc = setup(['arc'], [{ x: 300, y: 300, hp: BIG }]);
+      run(plain.game, 1.5);
+      run(arc.game, 1.5);
+      return lost(arc.game.foes[0]) / lost(plain.game.foes[0]);
+    })();
+    // 맞힐 때 한 번 + 날아오는 동안 줄 끝이 닿으면 한 번 더 있을 수 있다.
+    expect(ratio).toBeGreaterThanOrEqual(1 + coef - 1e-9);
+    expect(ratio).toBeLessThanOrEqual(1 + coef * 2 + 1e-9);
+  });
+
   it('a lone strike links to the spot of the strike just before it', () => {
     const plain = lost(strikeRun(['strike'], one).game.foes[0]);
     const first = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);

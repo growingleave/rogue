@@ -40,6 +40,7 @@ import {
   INFERNO_TIME,
   ROT_TIME,
   ARC_RANGE,
+  ARC_WIDTH,
   ARC_LINKS,
   ARC_MEMORY,
   ARC_STRIKE,
@@ -1498,7 +1499,7 @@ export class Game {
     for (const [p, q] of links) {
       if (life > 0) this.zaps.push({ points: this.jagged(p, q), life, color: '#9fd4ff' });
       for (const d of this.live()) {
-        if (hit.has(d.id) || distToPath(d.x, d.y, [p, q]) > d.r + 4) continue;
+        if (hit.has(d.id) || distToPath(d.x, d.y, [p, q]) > d.r + ARC_WIDTH) continue;
         hit.add(d.id);
         this.damage(d, amount * (1 + a.volt), '#9fd4ff', source);
       }
@@ -1635,6 +1636,8 @@ export class Game {
       if (hit) {
         const damage = p.damage * boost;
         this.strikeFoe(hit, damage, p.spec, p.source);
+        // 전류: 탄은 줄 끝에 있으므로 맞은 적도 줄 피해를 한 번 받는다.
+        if (p.spec.arcCoef > 0) this.damage(hit, p.damage * p.spec.arcCoef * (1 + p.spec.volt), '#9fd4ff', p.source);
         this.effects(
           {
             spec: p.spec,
