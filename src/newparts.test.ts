@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { ARC_GAP, ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_VOLT } from './tuning';
+import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_VOLT } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -356,19 +356,6 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     expect(ratio).toBeLessThanOrEqual(1 + coef * 2 + 1e-9);
   });
 
-  it('an enemy takes arc damage at most once per gap, however many lines or hits touch it', () => {
-    const { game } = setup([], [{ x: 300, y: 300, hp: BIG }]);
-    run(game, 0.1);
-    const f = game.foes[0];
-    const zap = (game as unknown as { arcDamage: (d: Foe, n: number, s: string) => void }).arcDamage.bind(game);
-    zap(f, 5, 'x');
-    zap(f, 5, 'x');
-    expect(lost(f)).toBe(5);
-    run(game, ARC_GAP + 0.05);
-    zap(f, 5, 'x');
-    expect(lost(f)).toBe(10);
-  });
-
   it('a lone strike links to the spot of the strike just before it', () => {
     const plain = lost(strikeRun(['strike'], one).game.foes[0]);
     const first = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);
@@ -416,5 +403,25 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     const loneBefore = lost(lone.game.foes[0]);
     run(lone.game, 0.5);
     expect(lost(lone.game.foes[0])).toBe(loneBefore);
+  });
+});
+
+describe('damage by part (test mode record)', () => {
+  it('splits damage by the part that dealt it and adds up to the total', () => {
+    const { game } = setup(['burn', 'shock'], [
+      { x: 300, y: 300, hp: BIG },
+      { x: 360, y: 300, hp: BIG },
+    ]);
+    run(game, 2.5);
+    const rows = game.damageByPart();
+    const tags = rows.map((r) => r.tag);
+    expect(tags).toContain('투사체');
+    expect(tags).toContain('화상');
+    expect(tags).toContain('감전');
+    const total = game.foes.reduce((s, f) => s + lost(f), 0);
+    expect(rows.reduce((s, r) => s + r.total, 0)).toBeCloseTo(total, 5);
+    expect(rows.reduce((s, r) => s + r.share, 0)).toBeCloseTo(1, 5);
+    game.resetTally();
+    expect(game.damageByPart()).toEqual([]);
   });
 });

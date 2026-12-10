@@ -548,6 +548,7 @@ export class WaveDirector implements Director {
     bar(g, 12, 30, 140, 10, game.hp / game.maxHp, '#4fe3ff');
     g.font = '12px system-ui, sans-serif';
     g.fillText(`체력 ${Math.ceil(game.hp)}/${game.maxHp}`, 158, 39);
+    if (this.test || this.crowd) game.drawTally(g, 12, 66);
     g.textAlign = 'right';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#ffd76a';

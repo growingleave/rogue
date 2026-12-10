@@ -58,6 +58,8 @@ function startTest(): void {
   running = () => true;
   watchSize();
 
+  $('tally-reset').addEventListener('click', () => g.resetTally());
+
   // 보스 시험: 고른 보스와 바로 싸운다. 체력이 0이 되면 다시 채워 계속 싸우고, 잡으면 허수아비로 돌아간다.
   const pick = $('boss-test') as HTMLSelectElement;
   pick.replaceChildren(new Option('보스·무리 시험', ''));

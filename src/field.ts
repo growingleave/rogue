@@ -62,5 +62,6 @@ export class DummyField implements Director {
     g.fillText(`DPS ${game.dps().toFixed(1)} (최근 ${DPS_WINDOW}초)`, 12, 22);
     g.fillStyle = '#8fb3c9';
     g.fillText(`투사체 ${game.projectileCount()}/${MAX_PROJECTILES}`, 12, 40);
+    game.drawTally(g, 12, 66);
   }
 }

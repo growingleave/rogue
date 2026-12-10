@@ -2,7 +2,7 @@ import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
 import { ACTION_SHEET, PLAYER_DRAW_HEIGHT, WALK_SHEET, loadPlayerSheets, sheetImage, type Sheet } from './sprites';
-import { MIN_MUL } from './parts';
+import { FORM_NAME, MIN_MUL } from './parts';
 import { Vfx } from './vfx';
 import {
   AURA_RADIUS,
@@ -40,7 +40,6 @@ import {
   INFERNO_TIME,
   ROT_TIME,
   ARC_RANGE,
-  ARC_GAP,
   ARC_WIDTH,
   ARC_LINKS,
   ARC_MEMORY,
@@ -160,8 +159,6 @@ export interface Foe {
   netUntil?: number;
   netDamage?: number;
   netSource?: string;
-  // 전류 피해를 마지막으로 받은 때. ARC_GAP초 안에는 다시 받지 않는다.
-  arcAt?: number;
 }
 
 interface EnemyBullet {
@@ -441,6 +438,10 @@ export class Game {
   private hurts = 0;
   private grazes = 0;
   private damageLog: { t: number; amount: number }[] = [];
+  // 피해 기록(테스트 모드): 파츠(이름표)마다 모은 피해와 최근 DPS_WINDOW초 기록.
+  private tally = new Map<string, number>();
+  private tallyLog: { t: number; tag: string; amount: number }[] = [];
+  private tallyFrom = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -456,6 +457,7 @@ export class Game {
   // 무엇이 나오는지 정하는 쪽을 바꾼다(테스트 모드의 보스 시험). 판의 적·탄을 비우고 맵 크기를 다시 정한다.
   setDirector(d: Director): void {
     this.director = d;
+    this.resetTally();
     this.clearField();
     this.calm = false;
     this.worldSet = false;
@@ -975,7 +977,7 @@ export class Game {
       this.zaps.push({ points: [[s.x, s.y - h], [s.x + 12, s.y - h * 0.58], [s.x - 10, s.y - h * 0.27], [s.x, s.y]], life: 0.2, color: '#cfe3ff' });
       for (const d of this.live()) {
         if (Math.hypot(d.x - s.x, d.y - s.y) > s.radius + d.r) continue;
-        this.strikeFoe(d, s.damage * (1 + s.attack.volt), s.attack, s.source);
+        this.strikeFoe(d, s.damage * (1 + s.attack.volt), s.attack, s.source, s.child ? '분열' : FORM_NAME.strike);
         // 낙뢰의 분열은 작은 낙뢰로 처리하므로 작은 탄은 만들지 않는다.
         this.effects({ ...this.hitFrom(s.attack, s.source, d, Math.atan2(d.y - s.y, d.x - s.x)), damage: s.damage, splitCount: 0, child: s.child }, d);
       }
@@ -1233,7 +1235,7 @@ export class Game {
   // 틱마다 피해를 주지만, 폭발·화상 같은 명중 효과는 레이저 한 번에 적마다 한 번만 터진다.
   private laserHit(b: Beam, d: Foe, mul: number): void {
     const a = b.attack;
-    this.strikeFoe(d, a.damage * LASER_TICK_DAMAGE * mul, a, b.source);
+    this.strikeFoe(d, a.damage * LASER_TICK_DAMAGE * mul, a, b.source, mul === 1 ? FORM_NAME.laser : '분열');
     if (b.effectsDone.has(d.id) || d.dead) return;
     b.effectsDone.add(d.id);
     const hit = this.hitFrom(a, b.source, d, Math.atan2(d.y - this.player.y, d.x - this.player.x));
@@ -1249,15 +1251,16 @@ export class Game {
   }
 
   // 직접 맞힘: 적중으로 세고, 치명타·표식을 적용해 피해를 주고, 흡혈한다.
-  private strikeFoe(d: Foe, amount: number, a: AttackSpec, source: string): void {
+  private strikeFoe(d: Foe, amount: number, a: AttackSpec, source: string, tag = FORM_NAME[a.form]): void {
     if (d.dead) return;
     amount *= this.closeMul(a, d);
     this.countHit(source);
     const crit = a.critChance > 0 && Math.random() < a.critChance;
-    const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source, crit ? '#ffe066' : hitColor(a), crit);
+    const dealt = this.damage(d, crit ? amount * 2 : amount, crit ? '#ffe066' : '#e8f4ff', source, tag, crit ? '#ffe066' : hitColor(a), crit);
     if (a.lifesteal > 0 && dealt > 0) this.hp = Math.min(this.maxHp, this.hp + dealt * a.lifesteal);
     if (a.executeAt > 0 && !d.dead && !d.boss && d.hp <= d.maxHp * a.executeAt) {
       this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
+      if (Number.isFinite(d.hp)) this.tallyAdd('처형', d.hp);
       this.hurtFoe(d, d.hp);
     }
   }
@@ -1314,7 +1317,7 @@ export class Game {
         const next = this.nearestFoe(d.x, d.y, skip, SHOCK_RANGE);
         if (!next) break;
         skip.push(next.id);
-        this.damage(next, amount, '#bfe0ff', h.source);
+        this.damage(next, amount, '#bfe0ff', h.source, '감전');
         if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
         next.shockedUntil = this.time + SHOCKED_TIME;
         net(next);
@@ -1419,15 +1422,14 @@ export class Game {
     this.floater(d.x, d.y - d.r - 18, '불바다!', '#ff8a3c');
     this.blasts.push({ x: d.x, y: d.y, radius: INFERNO_BLAST_RADIUS, life: 0.4, color: 'rgb(255, 110, 40)' });
     for (const o of this.live()) {
-      if (Math.hypot(o.x - d.x, o.y - d.y) <= INFERNO_BLAST_RADIUS + o.r) this.damage(o, damage * INFERNO_BLAST, '#ff7a3c', source, '#ff7a3c', true);
+      if (Math.hypot(o.x - d.x, o.y - d.y) <= INFERNO_BLAST_RADIUS + o.r) this.damage(o, damage * INFERNO_BLAST, '#ff7a3c', source, '불바다', '#ff7a3c', true);
     }
   }
 
   // 점화 중 화염 피해를 받을 때마다 들어가는 고정 피해(표식 같은 배수 없이 그대로).
   private fixedHit(d: Foe, source: string): void {
     if (d.dead) return;
-    this.damageLog.push({ t: this.time, amount: INFERNO_FIXED });
-    this.events.push({ source, hits: 0, damage: INFERNO_FIXED });
+    this.record('불바다', INFERNO_FIXED, source);
     if (this.showDamage) {
       this.floaters.push({ x: d.x + (Math.random() - 0.5) * 30, y: d.y - d.r - 14, text: `${INFERNO_FIXED}`, color: '#ffd08a', life: 0.6 });
     }
@@ -1447,7 +1449,7 @@ export class Game {
     if (radius <= 0) return;
     this.blasts.push({ x, y, radius, life: 0.25 });
     for (const o of this.live()) {
-      if (Math.hypot(o.x - x, o.y - y) <= radius + o.r) this.damage(o, damage, '#ffb35c', source);
+      if (Math.hypot(o.x - x, o.y - y) <= radius + o.r) this.damage(o, damage, '#ffb35c', source, '폭발');
     }
   }
 
@@ -1495,11 +1497,8 @@ export class Game {
     ]);
   }
 
-  // 전류 피해: 같은 적은 ARC_GAP초에 한 번만 받는다(관통·부메랑으로 여러 번 겹쳐 들어가지 않게).
   private arcDamage(d: Foe, amount: number, source: string): void {
-    if (d.dead || (d.arcAt !== undefined && this.time - d.arcAt < ARC_GAP)) return;
-    d.arcAt = this.time;
-    this.damage(d, amount, '#9fd4ff', source);
+    this.damage(d, amount, '#9fd4ff', source, '전류');
   }
 
   // 줄에 닿은 적마다 한 번씩 전기 피해. life > 0이면 잠깐 보이는 번개로 남긴다.
@@ -1551,7 +1550,7 @@ export class Game {
       for (const d of this.live()) {
         if (hit.has(d.id) || distToPath(d.x, d.y, [[p.x, p.y], [q.x, q.y]]) > d.r + 4) continue;
         hit.add(d.id);
-        this.damage(d, amount, '#c8b4ff', source);
+        this.damage(d, amount, '#c8b4ff', source, '감전망');
       }
     }
   }
@@ -1645,7 +1644,7 @@ export class Game {
       );
       if (hit) {
         const damage = p.damage * boost;
-        this.strikeFoe(hit, damage, p.spec, p.source);
+        this.strikeFoe(hit, damage, p.spec, p.source, p.child ? '분열' : FORM_NAME[p.spec.form]);
         // 전류: 탄은 줄 끝에 있으므로 맞은 적도 줄 피해를 한 번 받는다.
         if (p.spec.arcCoef > 0) this.arcDamage(hit, p.damage * p.spec.arcCoef * (1 + p.spec.volt), p.source);
         this.effects(
@@ -1722,12 +1721,12 @@ export class Game {
   }
 
   // 피해를 주고, 실제로 깎은 체력을 돌려준다(흡혈용). 표식이 있으면 더 아프다.
-  private damage(d: Foe, amount: number, color: string, source: string, spark = color, big = false): number {
+  // tag: 피해 기록(테스트 모드)에 어떤 파츠의 피해로 셀지.
+  private damage(d: Foe, amount: number, color: string, source: string, tag: string, spark = color, big = false): number {
     if (d.dead) return 0;
     if (d.markUntil > this.time) amount *= 1 + d.mark;
     amount *= this.rotMul(d);
-    this.damageLog.push({ t: this.time, amount });
-    this.events.push({ source, hits: 0, damage: amount });
+    this.record(tag, amount, source);
     d.flash = 0.1;
     if (big || this.time - d.sparkAt >= SPARK_GAP) {
       d.sparkAt = this.time;
@@ -1762,6 +1761,7 @@ export class Game {
     for (const d of this.live()) {
       // 화염(화상·잔불)과 독을 따로 모은다. 화염은 불바다 점화 중 더 아프다.
       let fire = 0;
+      let burnPart = 0;
       let poison = 0;
       let source = '';
       let heated = false;
@@ -1769,6 +1769,7 @@ export class Game {
       let heatSource = '';
       if (d.burnUntil > this.time) {
         fire += d.burnDps;
+        burnPart = d.burnDps;
         source = d.burnSource;
         if (d.burnInferno) {
           heated = true;
@@ -1806,8 +1807,12 @@ export class Game {
       const dps = (fire * this.fireMul(d) + poison) * this.rotMul(d);
       if (dps <= 0 || d.dead) continue;
       const amount = dps * dt;
-      this.damageLog.push({ t: this.time, amount });
-      this.events.push({ source, hits: 0, damage: amount });
+      // 피해 기록은 화상·잔불·독으로 나눠 센다.
+      const k = this.rotMul(d) * dt;
+      const fm = this.fireMul(d);
+      if (burnPart > 0) this.record('화상', burnPart * fm * k, source);
+      if (fire - burnPart > 0) this.record('잔불', (fire - burnPart) * fm * k, source);
+      if (poison > 0) this.record('독', poison * k, source);
       this.hurtFoe(d, amount);
       d.burnShown += amount;
       if (d.burnShown >= 3 && this.showDamage) {
@@ -1837,6 +1842,68 @@ export class Game {
     });
     const cutoff = this.time - DPS_WINDOW;
     while (this.damageLog.length > 0 && this.damageLog[0].t < cutoff) this.damageLog.shift();
+  }
+
+  // 피해 하나를 DPS·입력 발동(피해 누적)·피해 기록에 넣는다.
+  private record(tag: string, amount: number, source: string): void {
+    this.damageLog.push({ t: this.time, amount });
+    this.events.push({ source, hits: 0, damage: amount });
+    this.tallyAdd(tag, amount);
+  }
+
+  private tallyAdd(tag: string, amount: number): void {
+    this.tally.set(tag, (this.tally.get(tag) ?? 0) + amount);
+    this.tallyLog.push({ t: this.time, tag, amount });
+  }
+
+  resetTally(): void {
+    this.tally.clear();
+    this.tallyLog = [];
+    this.tallyFrom = this.time;
+  }
+
+  // 파츠별 피해: 총 피해, 비율, 최근 DPS_WINDOW초 초당 피해. 큰 순.
+  damageByPart(): { tag: string; total: number; share: number; dps: number }[] {
+    const cutoff = this.time - DPS_WINDOW;
+    while (this.tallyLog.length > 0 && this.tallyLog[0].t < cutoff) this.tallyLog.shift();
+    const recent = new Map<string, number>();
+    for (const e of this.tallyLog) recent.set(e.tag, (recent.get(e.tag) ?? 0) + e.amount);
+    const all = [...this.tally.values()].reduce((a, b) => a + b, 0);
+    const window = Math.max(1e-9, Math.min(DPS_WINDOW, this.time - this.tallyFrom));
+    return [...this.tally.entries()]
+      .map(([tag, total]) => ({ tag, total, share: all > 0 ? total / all : 0, dps: (recent.get(tag) ?? 0) / window }))
+      .sort((a, b) => b.total - a.total);
+  }
+
+  // 테스트 모드 화면 왼쪽 위에 피해 기록 표를 그린다.
+  drawTally(g: CanvasRenderingContext2D, x: number, y: number): void {
+    const rows = this.damageByPart();
+    if (rows.length === 0) return;
+    const fmt = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('ko-KR') : v >= 10 ? Math.round(v).toString() : v.toFixed(1));
+    g.save();
+    g.font = '12px system-ui, sans-serif';
+    const lineH = 16;
+    const w = 236;
+    g.fillStyle = 'rgba(6, 14, 24, 0.72)';
+    g.fillRect(x - 6, y - 13, w, lineH * (rows.length + 1) + 8);
+    g.textAlign = 'left';
+    g.fillStyle = '#8fb3c9';
+    g.fillText('피해 기록', x, y);
+    g.textAlign = 'right';
+    g.fillText('총 피해', x + 120, y);
+    g.fillText('비율', x + 164, y);
+    g.fillText('초당', x + 220, y);
+    rows.forEach((r, i) => {
+      const ry = y + lineH * (i + 1);
+      g.fillStyle = '#e8f4ff';
+      g.textAlign = 'left';
+      g.fillText(r.tag, x, ry);
+      g.textAlign = 'right';
+      g.fillText(fmt(r.total), x + 120, ry);
+      g.fillText(`${Math.round(r.share * 100)}%`, x + 164, ry);
+      g.fillText(fmt(r.dps), x + 220, ry);
+    });
+    g.restore();
   }
 
   dps(): number {
