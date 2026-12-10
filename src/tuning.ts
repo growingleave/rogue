@@ -139,10 +139,12 @@ export const ROT_TIME = 4;
 export const SHOCKED_TIME = 2;
 // 약화: 맞은 적이 주는 피해 감소 시간(초). 보스는 효과가 절반.
 export const WEAK_TIME = 2;
-// 전류: 같은 공격으로 나간 투사체·낙뢰끼리 전기로 이어진다(하나뿐이면 플레이어와). 모두 임시값.
-// 줄 길이가 ARC_RANGE를 넘으면 끊긴다. 투사체 줄은 ARC_TICK초마다 닿은 적에게 공격 피해 × 전류 계수,
-// 낙뢰 줄은 떨어질 때 한 번 공격 피해 × 전류 계수 × ARC_STRIKE.
+// 전류: 같은 입력에서 나간 투사체끼리 전기로 이어진다. 탄마다 ARC_RANGE 안의 가까운 탄 ARC_LINKS개와 잇는다. 모두 임시값.
+// 투사체 줄은 ARC_TICK초마다 닿은 적에게 공격 피해 × 전류 계수.
+// 낙뢰는 함께 떨어진 낙뢰끼리, 하나뿐이면 같은 입력이 ARC_MEMORY초 안에 떨어뜨린 바로 전 자리와 떨어질 때 한 번 잇는다(공격 피해 × 전류 계수 × ARC_STRIKE).
 export const ARC_RANGE = 240;
+export const ARC_LINKS = 2;
+export const ARC_MEMORY = 1.5;
 export const ARC_TICK = 0.2;
 export const ARC_STRIKE = 2;
 // 시너지 뇌전(전류·낙뢰·감전). 2개: 전기 피해(전류·감전·낙뢰) +STORM_VOLT. 3개: 2개 효과 + 감전망(아래).

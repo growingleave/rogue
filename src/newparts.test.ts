@@ -319,11 +319,32 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
   };
   const one = [{ x: 300, y: 300, hp: BIG }];
 
-  it('arc links a lone strike to the player and zaps enemies on the line', () => {
+  it('arc links shots from the same input to each other, never to the player', () => {
+    // 속사로 0.56초마다 한 발: 날아가는 앞뒤 탄이 240px 안이라 이어진다.
+    const { game } = setup(['rapid', 'arc'], [{ x: 790, y: 300, hp: BIG }]);
+    run(game, 1.3);
+    const arcs = (game as unknown as { arcs: [number, number][][] }).arcs;
+    expect(arcs.length).toBeGreaterThan(0);
+    for (const link of arcs) for (const [x, y] of link) expect(Math.hypot(x - game.player.x, y - game.player.y)).toBeGreaterThan(20);
+    // 가까운 탄 2개까지만, 240px 넘으면 끊긴다.
+    const links = (game as unknown as { arcLinks: (g: { x: number; y: number }[]) => unknown[] }).arcLinks.call(game, [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 200, y: 0 },
+      { x: 600, y: 0 },
+    ]);
+    expect(links.length).toBe(3);
+  });
+
+  it('a lone strike links to the spot of the strike just before it', () => {
     const plain = lost(strikeRun(['strike'], one).game.foes[0]);
-    const arc = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);
+    const first = lost(strikeRun(['strike', 'arc'], one, false).game.foes[0]);
     expect(plain).toBeGreaterThan(0);
-    expect(arc / plain).toBeCloseTo(1 + 0.2 * ARC_STRIKE, 5);
+    expect(first).toBeCloseTo(plain, 5);
+    // 두 번째 낙뢰(1초 뒤)는 첫 낙뢰 자리와 이어져, 그 자리의 적이 줄 피해를 한 번 받는다.
+    const twice = strikeRun(['strike', 'arc'], one, false);
+    run(twice.game, 1);
+    expect(lost(twice.game.foes[0]) / plain).toBeCloseTo(2 + 0.2 * ARC_STRIKE, 5);
   });
 
   it('2 parts: electric damage up', () => {

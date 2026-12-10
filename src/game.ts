@@ -40,6 +40,8 @@ import {
   INFERNO_TIME,
   ROT_TIME,
   ARC_RANGE,
+  ARC_LINKS,
+  ARC_MEMORY,
   ARC_STRIKE,
   ARC_TICK,
   NET_COEF,
@@ -419,6 +421,8 @@ export class Game {
   private volley = 0;
   private arcs: [Point, Point][] = [];
   private arcClock = 0;
+  // 전류(낙뢰): 입력마다 마지막으로 떨어진 낙뢰 자리와 때.
+  private lastStrike = new Map<string, { x: number; y: number; t: number }>();
   // 감전망: 그물에 걸린 적끼리 잇는 줄(그리기용)과 피해 주기.
   private nets: [Point, Point][] = [];
   private netClock = 0;
@@ -952,10 +956,14 @@ export class Game {
   private updateStrikes(dt: number): void {
     const due = this.strikes.filter((s) => (s.t -= dt) <= 0);
     this.strikes = this.strikes.filter((s) => s.t > 0);
-    // 전류: 함께 떨어진 낙뢰끼리(하나뿐이면 플레이어와) 한 번 잇는다.
+    // 전류: 함께 떨어진 낙뢰끼리 한 번 잇는다. 하나뿐이면 같은 입력이 바로 전에(ARC_MEMORY초 안) 떨어뜨린 자리와 잇는다.
     for (const group of this.groupBy(due.filter((s) => s.attack.arcCoef > 0), (s) => s.volley)) {
       const s = group[0];
-      this.arcHit(this.arcLinks(group), s.damage * s.attack.arcCoef * ARC_STRIKE, s.attack, s.source, 0.25);
+      const nodes: { x: number; y: number }[] = [...group];
+      const last = this.lastStrike.get(s.source);
+      if (group.length === 1 && last && this.time - last.t <= ARC_MEMORY) nodes.push(last);
+      this.lastStrike.set(s.source, { x: s.x, y: s.y, t: this.time });
+      this.arcHit(this.arcLinks(nodes), s.damage * s.attack.arcCoef * ARC_STRIKE, s.attack, s.source, 0.25);
     }
     for (const s of due) {
       const h = s.child ? 130 : 260;
@@ -1444,8 +1452,8 @@ export class Game {
     this.events.push({ source, hits: 1, damage: 0 });
   }
 
-  private groupBy<T>(items: T[], key: (t: T) => number): T[][] {
-    const m = new Map<number, T[]>();
+  private groupBy<T, K>(items: T[], key: (t: T) => K): T[][] {
+    const m = new Map<K, T[]>();
     for (const t of items) {
       const k = key(t);
       const g = m.get(k);
@@ -1455,16 +1463,32 @@ export class Game {
     return [...m.values()];
   }
 
-  // 전류 줄: 묶음 안에서 나간 순서대로 이웃끼리 잇는다. 하나뿐이면 플레이어와. ARC_RANGE보다 멀면 끊긴다.
+  // 가까운 것끼리 잇기: 각자 range 안에서 가장 가까운 k개와 줄로 잇는다(같은 줄은 한 번).
+  private nearLinks<T extends { x: number; y: number }>(items: T[], range: number, k: number): [T, T][] {
+    const links: [T, T][] = [];
+    const seen = new Set<string>();
+    items.forEach((f, i) => {
+      const near = items
+        .map((o, j) => ({ o, j, d: Math.hypot(o.x - f.x, o.y - f.y) }))
+        .filter((e) => e.j !== i && e.d <= range)
+        .sort((p, q) => p.d - q.d)
+        .slice(0, k);
+      for (const { o, j } of near) {
+        const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push([f, o]);
+      }
+    });
+    return links;
+  }
+
+  // 전류 줄: 같은 입력의 탄마다 ARC_RANGE 안의 가까운 탄 ARC_LINKS개와 잇는다. 탄이 하나뿐이면 줄이 없다.
   private arcLinks(group: { x: number; y: number }[]): [Point, Point][] {
-    const pts: Point[] = group.map((p) => [p.x, p.y]);
-    if (pts.length === 1) pts.unshift([this.player.x, this.player.y]);
-    const out: [Point, Point][] = [];
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]];
-      if (Math.hypot(a[0] - b[0], a[1] - b[1]) <= ARC_RANGE) out.push([a, b]);
-    }
-    return out;
+    return this.nearLinks(group, ARC_RANGE, ARC_LINKS).map(([p, q]) => [
+      [p.x, p.y],
+      [q.x, q.y],
+    ]);
   }
 
   // 줄에 닿은 적마다 한 번씩 전기 피해. life > 0이면 잠깐 보이는 번개로 남긴다.
@@ -1500,20 +1524,7 @@ export class Game {
   // NET_TICK초마다 줄에 닿은 적(이어진 적 포함)에게 한 번씩 피해. 혼자면 줄이 없다.
   private updateNets(dt: number): void {
     const caught = this.foes.filter((f) => !f.dead && (f.netUntil ?? 0) > this.time);
-    const links: [Foe, Foe][] = [];
-    const seen = new Set<string>();
-    for (const f of caught) {
-      const near = caught
-        .filter((o) => o !== f && Math.hypot(o.x - f.x, o.y - f.y) <= NET_RANGE)
-        .sort((p, q) => Math.hypot(p.x - f.x, p.y - f.y) - Math.hypot(q.x - f.x, q.y - f.y))
-        .slice(0, NET_LINKS);
-      for (const o of near) {
-        const key = f.id < o.id ? `${f.id}:${o.id}` : `${o.id}:${f.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        links.push([f, o]);
-      }
-    }
+    const links = this.nearLinks(caught, NET_RANGE, NET_LINKS);
     this.nets = links.map(([p, q]) => [[p.x, p.y], [q.x, q.y]]);
     if (links.length === 0) {
       this.netClock = 0;
@@ -1534,9 +1545,9 @@ export class Game {
     }
   }
 
-  // 전류(투사체): 같은 묶음의 탄끼리 줄을 잇고, ARC_TICK초마다 줄에 닿은 적에게 피해.
+  // 전류(투사체): 같은 입력에서 나간 탄끼리(몇 번째 발사인지와 상관없이) 줄을 잇고, ARC_TICK초마다 줄에 닿은 적에게 피해.
   private updateArcs(dt: number): void {
-    const groups = this.groupBy(this.projectiles.filter((p) => p.spec.arcCoef > 0), (p) => p.volley ?? 0);
+    const groups = this.groupBy(this.projectiles.filter((p) => p.spec.arcCoef > 0), (p) => p.source);
     this.arcs = groups.flatMap((g) => this.arcLinks(g));
     if (this.arcs.length === 0) {
       this.arcClock = 0;
@@ -1546,7 +1557,7 @@ export class Game {
     if (this.arcClock < ARC_TICK) return;
     this.arcClock -= ARC_TICK;
     for (const g of groups) {
-      const p = g[0];
+      const p = g.reduce((a, b) => (b.damage > a.damage ? b : a));
       this.arcHit(this.arcLinks(g), p.damage * p.spec.arcCoef, p.spec, p.source);
     }
   }
