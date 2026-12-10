@@ -55,6 +55,11 @@ export const hpScale = (n: number) => 1 + 0.58 * Math.max(0, n - 1) ** 0.8;
 // 보스 체력 추가 배수(임시): 앞 보스는 조금, 뒤 보스일수록 많이. 분열 모체의 분열체도 같은 배수를 따른다.
 export const BOSS_HP_BUFF: Record<number, number> = { 5: 1.15, 10: 1.4, 15: 1.8, 20: 2.3 };
 export const bossHpBuff = (n: number) => BOSS_HP_BUFF[n] ?? 1;
+// 무리 시험(테스트 모드, 임시): 몰려오는 적만 계속 나온다. 단계마다 체력·피해는 이 웨이브 기준.
+export const CROWD_LEVELS: { wave: number }[] = [{ wave: 3 }, { wave: 10 }, { wave: 18 }];
+// 화면에 늘 이만큼 있도록 채운다. 다가오는 적만 섞는다.
+export const CROWD_SIZE = 30;
+const CROWD_KINDS: EnemyKind[] = ['grunt', 'grunt', 'runner', 'swarm', 'brute'];
 export const damageScale = (n: number) => 1 + 0.06 * (n - 1);
 // 예산 1 = 졸개 한 마리. 이전보다 적을 2.5배 많이 내보낸다.
 export const waveBudget = (n: number) => Math.round(2.5 * (8 + 4 * n));
@@ -137,6 +142,8 @@ export class WaveDirector implements Director {
   readonly bosses: BossFight;
   // 보스 시험(테스트 모드): 이 보스만 나오고, 잡으면 onClear만 부른다(상점 없음).
   test: BossKind | null = null;
+  // 무리 시험 단계(1·2·3). 0이면 아님.
+  crowd = 0;
   private decor: Decor[] = [];
 
   constructor(private rng: () => number = Math.random) {
@@ -185,6 +192,7 @@ export class WaveDirector implements Director {
       return;
     }
     this.elapsed += dt;
+    if (this.crowd) this.refillCrowd(game);
     while (this.plan.length > 0 && this.plan[0].t <= this.elapsed) {
       const s = this.plan.shift()!;
       const [x, y] = isBossKind(s.kind) ? this.bossPoint(game) : this.spawnPoint(game);
@@ -204,7 +212,7 @@ export class WaveDirector implements Director {
     for (const f of game.foes) if (!f.dead && !this.bosses.isBoss(f)) this.think(f, dt, game);
     this.bosses.update(dt, game, (kind, x, y) => this.spawn(kind as EnemyKind, x, y, game));
     this.separate(game);
-    if (!isBossWave(this.wave) && this.elapsed >= waveDuration(this.wave)) this.finish(game);
+    if (!this.crowd && !isBossWave(this.wave) && this.elapsed >= waveDuration(this.wave)) this.finish(game);
   }
 
   // 상점에 닿는 순간 한 번만 연다. 상점에서 나온 뒤에는 한 번 떨어졌다 다시 와야 다시 열린다.
@@ -251,6 +259,27 @@ export class WaveDirector implements Director {
     this.resize(game);
     game.resetPlayer();
     game.player.y = Math.min(game.worldH - 40, game.player.y + Math.min(250, game.h * 0.35));
+  }
+
+  // 무리 시험: 다가오는 적만 끝없이 나온다. 시간 제한·상점·골드 없음.
+  startCrowdTest(level: number, game: Game): void {
+    this.crowd = level;
+    this.start(CROWD_LEVELS[level - 1].wave, game);
+    this.plan = [];
+    this.resize(game);
+    game.resetPlayer();
+  }
+
+  // 살아 있는 적과 나올 예정인 적이 CROWD_SIZE보다 적으면 화면 밖에서 더 부른다.
+  private refillCrowd(game: Game): void {
+    const coming = this.markers.reduce((n, m) => n + (isBossKind(m.kind) ? 1 : ENEMIES[m.kind].group ?? 1), 0);
+    let count = game.foes.filter((f) => !f.dead).length + coming;
+    while (count < CROWD_SIZE) {
+      const kind = CROWD_KINDS[Math.floor(this.rng() * CROWD_KINDS.length)];
+      const [x, y] = this.spawnPoint(game);
+      this.markers.push({ kind, x, y, t: MARKER_TIME });
+      count += ENEMIES[kind].group ?? 1;
+    }
   }
 
   // 보스는 맵 가운데에 나온다. 플레이어가 가운데에 서 있으면 겹치지 않을 만큼만 비켜 나온다.
@@ -416,7 +445,7 @@ export class WaveDirector implements Director {
     this.kills++;
     const g = ENEMIES[st.kind].gold;
     const gold = Math.floor(g) + (this.rng() < g - Math.floor(g) ? 1 : 0);
-    if (gold > 0) {
+    if (gold > 0 && !this.crowd) {
       this.onGold(gold);
       game.floater(f.x, f.y - f.r - 4, `+${gold}`, '#ffd76a');
     }
@@ -506,7 +535,9 @@ export class WaveDirector implements Director {
     g.textAlign = 'left';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#e8f4ff';
-    if (this.test) {
+    if (this.crowd) {
+      g.fillText(`무리 시험 ${this.crowd}단계 (웨이브 ${this.wave} 기준 체력) · 처치 ${this.kills} · ${this.elapsed.toFixed(0)}초 · DPS ${game.dps().toFixed(1)}`, 12, 22);
+    } else if (this.test) {
       g.fillText(`보스 시험: ${BOSSES[this.test].name} (웨이브 ${this.wave} 기준) · ${this.elapsed.toFixed(1)}초 · DPS ${game.dps().toFixed(1)}`, 12, 22);
     } else if (this.active) {
       const right = isBossWave(this.wave) ? '보스 웨이브' : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
@@ -520,7 +551,7 @@ export class WaveDirector implements Director {
     g.textAlign = 'right';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#ffd76a';
-    if (!this.test) g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
+    if (!this.test && !this.crowd) g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
     this.minimap(g, game);
     this.bosses.hud(g, game);
   }

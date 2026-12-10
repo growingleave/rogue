@@ -150,3 +150,11 @@ export const ARC_STRIKE = 2;
 export const STORM_VOLT = 0.3;
 export const STORM_RANGE = 1.5;
 export const STORM_CHAIN = 5;
+// 뇌전 3개의 감전망(임시): 감전 공격에 맞거나 튄 적은 NET_TIME초 동안 그물에 걸린다.
+// 그물 적마다 NET_RANGE 안의 가까운 그물 적 NET_LINKS명과 줄로 이어지고,
+// NET_TICK초마다 줄에 닿은 적(이어진 적 포함)이 공격 피해 × NET_COEF(전기 피해 증가 적용)를 받는다.
+export const NET_TIME = 2;
+export const NET_RANGE = 170;
+export const NET_LINKS = 2;
+export const NET_TICK = 0.25;
+export const NET_COEF = 0.15;

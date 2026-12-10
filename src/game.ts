@@ -44,6 +44,11 @@ import {
   ARC_TICK,
   STORM_CHAIN,
   STORM_RANGE,
+  NET_COEF,
+  NET_LINKS,
+  NET_RANGE,
+  NET_TICK,
+  NET_TIME,
   SHOCKED_TIME,
   BRANCH_DAMAGE,
   BRANCH_LENGTH,
@@ -149,6 +154,10 @@ export interface Foe {
   rot?: number;
   rotUntil?: number;
   shockedUntil?: number;
+  // 감전망(뇌전 3개): 이때까지 그물에 걸려 있다. 줄 피해(틱마다)와 그 출처.
+  netUntil?: number;
+  netDamage?: number;
+  netSource?: string;
 }
 
 interface EnemyBullet {
@@ -412,6 +421,9 @@ export class Game {
   private volley = 0;
   private arcs: [Point, Point][] = [];
   private arcClock = 0;
+  // 감전망: 그물에 걸린 적끼리 잇는 줄(그리기용)과 피해 주기.
+  private nets: [Point, Point][] = [];
+  private netClock = 0;
   // 3박자: 입력(칸 키)마다 몇 번째 발동인지.
   private beats = new Map<string, number>();
   private floaters: Floater[] = [];
@@ -588,6 +600,7 @@ export class Game {
     this.updateTurrets(dt);
     this.moveProjectiles(dt);
     this.updateArcs(dt);
+    this.updateNets(dt);
     this.tickDots(dt);
     this.director.update?.(dt, this);
     this.moveEnemyBullets(dt);
@@ -1282,6 +1295,14 @@ export class Game {
       const range = SHOCK_RANGE * (a.storm > 0 ? STORM_RANGE : 1);
       const skip = [d.id];
       let from = d;
+      const net = (f: Foe) => {
+        if (a.storm <= 0) return;
+        const prev = (f.netUntil ?? 0) > this.time ? f.netDamage ?? 0 : 0;
+        f.netUntil = this.time + NET_TIME;
+        f.netDamage = Math.max(prev, base * NET_COEF * (1 + a.volt));
+        f.netSource = h.source;
+      };
+      net(d);
       const jumps = a.storm > 0 ? STORM_CHAIN : Math.max(1, a.shockCount);
       for (let i = 0; i < jumps; i++) {
         const next = this.nearestFoe(from.x, from.y, skip, range);
@@ -1295,6 +1316,7 @@ export class Game {
         this.damage(next, amount, '#bfe0ff', h.source);
         if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
         next.shockedUntil = this.time + SHOCKED_TIME;
+        net(next);
         this.zaps.push({ points: [[from.x, from.y], [(from.x + next.x) / 2 + 8, (from.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
         if (a.storm > 0) from = next;
       }
@@ -1484,6 +1506,44 @@ export class Game {
     }
     out.push(q);
     return out;
+  }
+
+  // 감전망: 그물에 걸린 적마다 가까운 다른 그물 적(NET_LINKS명, NET_RANGE 안)과 줄로 잇는다.
+  // NET_TICK초마다 줄에 닿은 적(이어진 적 포함)에게 한 번씩 피해. 혼자면 줄이 없다.
+  private updateNets(dt: number): void {
+    const caught = this.foes.filter((f) => !f.dead && (f.netUntil ?? 0) > this.time);
+    const links: [Foe, Foe][] = [];
+    const seen = new Set<string>();
+    for (const f of caught) {
+      const near = caught
+        .filter((o) => o !== f && Math.hypot(o.x - f.x, o.y - f.y) <= NET_RANGE)
+        .sort((p, q) => Math.hypot(p.x - f.x, p.y - f.y) - Math.hypot(q.x - f.x, q.y - f.y))
+        .slice(0, NET_LINKS);
+      for (const o of near) {
+        const key = f.id < o.id ? `${f.id}:${o.id}` : `${o.id}:${f.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push([f, o]);
+      }
+    }
+    this.nets = links.map(([p, q]) => [[p.x, p.y], [q.x, q.y]]);
+    if (links.length === 0) {
+      this.netClock = 0;
+      return;
+    }
+    this.netClock += dt;
+    if (this.netClock < NET_TICK) return;
+    this.netClock -= NET_TICK;
+    const hit = new Set<number>();
+    for (const [p, q] of links) {
+      const amount = Math.max(p.netDamage ?? 0, q.netDamage ?? 0);
+      const source = p.netSource ?? q.netSource ?? '';
+      for (const d of this.live()) {
+        if (hit.has(d.id) || distToPath(d.x, d.y, [[p.x, p.y], [q.x, q.y]]) > d.r + 4) continue;
+        hit.add(d.id);
+        this.damage(d, amount, '#c8b4ff', source);
+      }
+    }
   }
 
   // 전류(투사체): 같은 묶음의 탄끼리 줄을 잇고, ARC_TICK초마다 줄에 닿은 적에게 피해.
@@ -1949,6 +2009,8 @@ export class Game {
     g.strokeStyle = '#9fd4ff';
     g.lineWidth = 2;
     for (const [p, q] of this.arcs) line(this.jagged(p, q));
+    g.strokeStyle = '#c8b4ff';
+    for (const [p, q] of this.nets) line(this.jagged(p, q));
     g.globalAlpha = 1;
     g.lineCap = 'butt';
     g.lineJoin = 'miter';

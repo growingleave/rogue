@@ -58,6 +58,8 @@ import {
   ROT_PER,
   ROT_TIME,
   STORM_CHAIN,
+  NET_COEF,
+  NET_TICK,
   STORM_RANGE,
   STORM_VOLT,
   ARC_RANGE,
@@ -981,7 +983,11 @@ export const SYNERGIES: Synergy[] = [
     parts: ['arc', 'strike', 'shock'],
     tiers: [
       { count: 2, text: `전기 피해(전류·감전·낙뢰) +${pctOf(STORM_VOLT)}` },
-      { count: 3, text: `감전 거리 ×${STORM_RANGE}, 감전이 적에서 적으로 최대 ${STORM_CHAIN}번 튐`, more: '튈 적이 없으면 마지막으로 맞은 적이 다시 맞음' },
+      {
+        count: 3,
+        text: `감전 거리 ×${STORM_RANGE}, 감전이 적에서 적으로 최대 ${STORM_CHAIN}번 튐 (튈 적이 없으면 마지막 적이 다시 맞음)`,
+        more: `감전망: 감전된 적끼리 전기 줄로 이어져, 줄에 닿은 적에게 ${NET_TICK}초마다 공격 피해 × ${NET_COEF}`,
+      },
     ],
     testOnly: true,
   },

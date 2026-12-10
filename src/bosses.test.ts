@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { BOSSES, BOSS_OF_WAVE, beamDist, isBossKind, type BossKind } from './bosses';
 import { Game } from './game';
-import { BOSS_HP_BUFF, WaveDirector, hpScale } from './waves';
+import { BOSS_HP_BUFF, CROWD_LEVELS, CROWD_SIZE, ENEMIES, WaveDirector, hpScale } from './waves';
 
 (globalThis as unknown as { window: object }).window ??= { devicePixelRatio: 1 };
 
@@ -320,5 +320,32 @@ describe('boss health buff', () => {
     step(1.5);
     const b = boss();
     expect(b.maxHp).toBeCloseTo(BOSSES.fortress.hp * hpScale(15) * BOSS_HP_BUFF[15]);
+  });
+});
+
+describe('crowd test', () => {
+  it('keeps a crowd of approaching enemies coming, with health by level, and never ends', () => {
+    const board = new Board(3, 3);
+    const canvas = {
+      width: 0,
+      height: 0,
+      getBoundingClientRect: () => ({ width: 1000, height: 600 }),
+      getContext: () => ({ setTransform() {} }),
+    } as unknown as HTMLCanvasElement;
+    const d = new WaveDirector(rng);
+    const game = new Game(canvas, { move: () => ({ x: 0, y: 0 }), joy: null, joyRadius: 50 } as never, board, d);
+    game.showDamage = false;
+    game.onDeath = () => (game.hp = game.maxHp);
+    let cleared = false;
+    d.onClear = () => (cleared = true);
+    d.startCrowdTest(3, game);
+    for (let i = 0; i < 90 * 60; i++) game.update(1 / 60);
+    expect(cleared).toBe(false);
+    expect(d.active).toBe(true);
+    const alive = game.foes.filter((f) => !f.dead);
+    expect(alive.length).toBeGreaterThanOrEqual(CROWD_SIZE - 6);
+    expect(alive.every((f) => ['grunt', 'runner', 'swarm', 'brute'].includes(f.kind))).toBe(true);
+    const grunt = alive.find((f) => f.kind === 'grunt')!;
+    expect(grunt.maxHp).toBeCloseTo(ENEMIES.grunt.hp * hpScale(CROWD_LEVELS[2].wave));
   });
 });

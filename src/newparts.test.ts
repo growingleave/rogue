@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, STORM_CHAIN, STORM_VOLT } from './tuning';
+import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_CHAIN, STORM_VOLT } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -346,7 +346,30 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     expect(on.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
     const [, b, c] = on.game.foes;
     expect(lost(b)).toBeGreaterThan(0);
-    // 맞은 적 → 두 번째 → 세 번째, 남은 튐은 세 번째가 다시 맞는다.
-    expect(lost(c) / lost(b)).toBeCloseTo(STORM_CHAIN - 1, 5);
+    // 맞은 적 → 두 번째 → 세 번째, 남은 튐은 세 번째가 다시 맞는다(감전망 피해도 조금 섞인다).
+    expect(lost(c) / lost(b)).toBeGreaterThan(STORM_CHAIN - 3);
+  });
+
+  it('3 parts: shocked enemies are netted together, and the line hurts them over time; a lone enemy gets no net', () => {
+    const pair = [
+      { x: 300, y: 300, hp: BIG },
+      { x: 450, y: 300, hp: BIG },
+    ];
+    const on = strikeRun(['strike', 'arc', 'shock'], pair);
+    const before = lost(on.game.foes[0]);
+    run(on.game, 0.5);
+    const ticks = (lost(on.game.foes[0]) - before) / (10 * NET_COEF * (1 + STORM_VOLT));
+    // 0.5초 동안 줄 피해가 2~3번(주기가 언제 시작했는지에 따라).
+    expect(Math.abs(ticks - Math.round(ticks))).toBeLessThan(1e-4);
+    expect(ticks).toBeGreaterThanOrEqual(Math.floor(0.5 / NET_TICK));
+    expect(ticks).toBeLessThanOrEqual(Math.floor(0.5 / NET_TICK) + 1);
+    const off = strikeRun(['strike', 'arc', 'shock'], pair, false);
+    const offBefore = lost(off.game.foes[0]);
+    run(off.game, 0.5);
+    expect(lost(off.game.foes[0])).toBe(offBefore);
+    const lone = strikeRun(['strike', 'arc', 'shock'], one);
+    const loneBefore = lost(lone.game.foes[0]);
+    run(lone.game, 0.5);
+    expect(lost(lone.game.foes[0])).toBe(loneBefore);
   });
 });
