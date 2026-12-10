@@ -5,7 +5,7 @@ import { Game, type Director, type Foe } from './game';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { ALL_PARTS, PART_BY_ID, TEST_ONLY_PARTS } from './parts';
 import { rollOffer } from './shop';
-import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_CHAIN, STORM_VOLT } from './tuning';
+import { ARC_STRIKE, BOUNCE_FALLOFF, FLAME_TICKS, FLAME_TICK_DAMAGE, INFERNO_BLAST, INFERNO_BURN_UP, INFERNO_TIME, ROT_PER, MINE_THROW, NET_COEF, NET_TICK, STORM_VOLT } from './tuning';
 
 beforeAll(() => {
   (globalThis as unknown as { window: object }).window = { devicePixelRatio: 1 };
@@ -333,27 +333,18 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
     expect(lost(on.game.foes[0]) / off).toBeCloseTo(1 + STORM_VOLT, 5);
   });
 
-  it('3 parts: shock chains farther from enemy to enemy, then the last one takes the rest', () => {
-    // 150px 간격: 평소 감전 거리(130) 밖, 뇌전 거리(195) 안.
-    const line = [
-      { x: 300, y: 300, hp: BIG },
-      { x: 450, y: 300, hp: BIG },
-      { x: 600, y: 300, hp: BIG },
-    ];
-    const off = strikeRun(['strike', 'arc', 'shock'], line, false);
-    expect(lost(off.game.foes[1])).toBe(0);
-    const on = strikeRun(['strike', 'arc', 'shock'], line);
-    expect(on.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
-    const [, b, c] = on.game.foes;
-    expect(lost(b)).toBeGreaterThan(0);
-    // 맞은 적 → 두 번째 → 세 번째, 남은 튐은 세 번째가 다시 맞는다(감전망 피해도 조금 섞인다).
-    expect(lost(c) / lost(b)).toBeGreaterThan(STORM_CHAIN - 3);
+  it('3 parts: no extra shock jumps, so a lone enemy takes the same as with 2 parts', () => {
+    const two = lost(strikeRun(['strike', 'arc'], one).game.foes[0]);
+    const three = strikeRun(['strike', 'arc', 'shock'], one);
+    expect(three.board.synergiesOn(at(1, 0))[0].tier).toBe(1);
+    expect(lost(three.game.foes[0])).toBeCloseTo(two, 5);
   });
 
   it('3 parts: shocked enemies are netted together, and the line hurts them over time; a lone enemy gets no net', () => {
+    // 100px 간격: 감전이 튀는 거리(130)와 감전망 거리(170) 안.
     const pair = [
       { x: 300, y: 300, hp: BIG },
-      { x: 450, y: 300, hp: BIG },
+      { x: 400, y: 300, hp: BIG },
     ];
     const on = strikeRun(['strike', 'arc', 'shock'], pair);
     const before = lost(on.game.foes[0]);

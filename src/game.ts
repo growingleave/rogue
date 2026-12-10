@@ -42,8 +42,6 @@ import {
   ARC_RANGE,
   ARC_STRIKE,
   ARC_TICK,
-  STORM_CHAIN,
-  STORM_RANGE,
   NET_COEF,
   NET_LINKS,
   NET_RANGE,
@@ -1288,13 +1286,9 @@ export class Game {
     }
     if (a.shockCoef > 0) {
       // 맞은 적 근처의 다른 적 여럿(shockCount명)에게 튀고, 튄 적은 잠깐 기절한다(보스 제외).
-      // 맞은 적과 튄 적은 잠깐 감전 상태(붕괴가 세는 상태이상).
-      // 뇌전 3개: 거리가 늘고, 적에서 적으로 STORM_CHAIN번까지 이어 튄다. 튈 적이 없으면 마지막 적이 다시 맞는다.
+      // 맞은 적과 튄 적은 잠깐 감전 상태(붕괴가 세는 상태이상). 뇌전 3개면 감전망에도 걸린다.
       d.shockedUntil = this.time + SHOCKED_TIME;
       const amount = base * a.shockCoef * (1 + a.volt);
-      const range = SHOCK_RANGE * (a.storm > 0 ? STORM_RANGE : 1);
-      const skip = [d.id];
-      let from = d;
       const net = (f: Foe) => {
         if (a.storm <= 0) return;
         const prev = (f.netUntil ?? 0) > this.time ? f.netDamage ?? 0 : 0;
@@ -1303,22 +1297,16 @@ export class Game {
         f.netSource = h.source;
       };
       net(d);
-      const jumps = a.storm > 0 ? STORM_CHAIN : Math.max(1, a.shockCount);
-      for (let i = 0; i < jumps; i++) {
-        const next = this.nearestFoe(from.x, from.y, skip, range);
-        if (!next) {
-          if (a.storm <= 0 || from.dead) break;
-          this.damage(from, amount, '#bfe0ff', h.source);
-          this.zaps.push({ points: [[from.x - 10, from.y - from.r - 8], [from.x + 6, from.y - 4], [from.x - 4, from.y + from.r]], life: 0.15, color: '#bfe0ff' });
-          continue;
-        }
+      const skip = [d.id];
+      for (let i = 0; i < Math.max(1, a.shockCount); i++) {
+        const next = this.nearestFoe(d.x, d.y, skip, SHOCK_RANGE);
+        if (!next) break;
         skip.push(next.id);
         this.damage(next, amount, '#bfe0ff', h.source);
         if (!next.boss) next.stunUntil = Math.max(next.stunUntil, this.time + SHOCK_STUN);
         next.shockedUntil = this.time + SHOCKED_TIME;
         net(next);
-        this.zaps.push({ points: [[from.x, from.y], [(from.x + next.x) / 2 + 8, (from.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
-        if (a.storm > 0) from = next;
+        this.zaps.push({ points: [[d.x, d.y], [(d.x + next.x) / 2 + 8, (d.y + next.y) / 2 - 8], [next.x, next.y]], life: 0.15, color: '#bfe0ff' });
       }
     }
     if (a.emberCoef > 0) {

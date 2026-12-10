@@ -145,11 +145,8 @@ export const WEAK_TIME = 2;
 export const ARC_RANGE = 240;
 export const ARC_TICK = 0.2;
 export const ARC_STRIKE = 2;
-// 시너지 뇌전(전류·낙뢰·감전). 2개: 전기 피해(전류·감전·낙뢰) +STORM_VOLT.
-// 3개: 감전 거리 ×STORM_RANGE, 감전이 STORM_CHAIN번까지 적에서 적으로 이어 튀고, 튈 적이 없으면 마지막 적이 다시 맞는다.
+// 시너지 뇌전(전류·낙뢰·감전). 2개: 전기 피해(전류·감전·낙뢰) +STORM_VOLT. 3개: 2개 효과 + 감전망(아래).
 export const STORM_VOLT = 0.3;
-export const STORM_RANGE = 1.5;
-export const STORM_CHAIN = 5;
 // 뇌전 3개의 감전망(임시): 감전 공격에 맞거나 튄 적은 NET_TIME초 동안 그물에 걸린다.
 // 그물 적마다 NET_RANGE 안의 가까운 그물 적 NET_LINKS명과 줄로 이어지고,
 // NET_TICK초마다 줄에 닿은 적(이어진 적 포함)이 공격 피해 × NET_COEF(전기 피해 증가 적용)를 받는다.
