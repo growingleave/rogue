@@ -214,7 +214,7 @@ describe('move', () => {
 describe('statLines', () => {
   it('shows base damage and cooldown for inputs, and the move distance', () => {
     const lines = texts('in-move');
-    expect(lines).toContain('기본 피해 7');
+    expect(lines).toContain('기본 피해 7 (공격력 계수 ×0.7: 공격력 +1마다 피해 +0.7)');
     expect(lines).toContain('쿨타임 0.5초');
     expect(lines.join(' ')).toContain(`${0.5 * PLAYER_SPEED}px`);
   });
@@ -227,21 +227,24 @@ describe('statLines', () => {
 
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
     expect(statLines(PART_BY_ID.get('sniper')!)).toEqual([
-      { text: '피해 +120%', tone: 'good' },
-      { text: '공격 속도 -50%', tone: 'bad' },
+      { text: '공격력 배율 ×2.2', tone: 'good' },
+      { text: '공격 속도 배율 ×0.67', tone: 'bad' },
       { text: '탄속 +60%', tone: 'good' },
       { text: '사거리 +30%', tone: 'good' },
     ]);
     expect(statLines(PART_BY_ID.get('rapid')!)).toEqual([
-      { text: '피해 -20%', tone: 'bad' },
-      { text: '공격 속도 +80%', tone: 'good' },
+      { text: '공격력 배율 ×0.8', tone: 'bad' },
+      { text: '공격 속도 +0.8', tone: 'good' },
     ]);
+    expect(statLines(PART_BY_ID.get('power')!)).toEqual([{ text: '공격력 +3', tone: 'good' }]);
+    expect(statLines(PART_BY_ID.get('accel')!)).toContainEqual({ text: '범위 안 입력 파츠 공격 속도 배율 ×1.33', tone: 'good' });
+    expect(statLines(PART_BY_ID.get('cooler')!).length).toBeGreaterThan(0);
     expect(statLines(PART_BY_ID.get('laser')!).find((l) => l.text.startsWith('무게'))?.tone).toBe('bad');
   });
 
   it('doubles every shown number under a doubling scaler', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
-    expect(lines).toEqual(['피해 +160%', '공격 속도 -60%']);
+    expect(lines).toEqual(['공격력 배율 ×2.6', '공격 속도 배율 ×0.63']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
     expect(flipped).toContainEqual({ text: '폭발 피해 = 공격 피해 × -0.5', tone: 'bad' });
   });
@@ -336,6 +339,18 @@ describe('intervalOf', () => {
     expect(intervalOf(b, at(0, 0))).toBeCloseTo(1 / 1.8 / 1.33);
   });
 
+  it('adds flat attack speed and multiplies multipliers and decreases', () => {
+    const b = new Board(2, 4);
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'rapid');
+    b.set(0, 2, 'rapid');
+    b.set(0, 3, 'sniper');
+    b.set(1, 0, 'accel');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)]);
+    // 속사 +0.8 두 개 = 2.6배, 가속 ×1.33, 저격 ×1/1.5.
+    expect(1 / intervalOf(b, at(0, 0))).toBeCloseTo(2.6 * 1.33 / 1.5);
+  });
+
   it('gives move inputs a cooldown in seconds like timers', () => {
     const b = new Board();
     b.set(0, 0, 'in-move');
@@ -377,14 +392,15 @@ describe('new boosts', () => {
 
 describe('damage multipliers', () => {
   const dmg = (ids: string[]) => combine(ids.map((id) => PART_BY_ID.get(id)!)).damage;
-  it('adds damage increases, multiplies decreases, and multiplies form damage on its own', () => {
-    // 공격력 +30% 두 개 = +60%.
-    expect(dmg(['power', 'power'])).toBeCloseTo(10 * 1.6);
-    // 저격 +120% + 산탄 ×0.6.
+  it('adds flat attack before the input coefficient and multiplies the rest', () => {
+    // 공격력 +3 두 개: 10 + 6.
+    expect(dmg(['power', 'power'])).toBeCloseTo(16);
+    // 입력 계수: 이동(7) 9.1, 처치(40) 52.
+    expect(combine([PART_BY_ID.get('power')!], 0, 7).damage).toBeCloseTo(9.1);
+    expect(combine([PART_BY_ID.get('power')!], 0, 40).damage).toBeCloseTo(52);
+    // 배율 아이템과 감소는 모두 곱한다.
     expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(10 * 2.2 * 0.6);
-    // 감소끼리는 곱한다.
-    expect(dmg(['shotgun', 'mini'])).toBeCloseTo(10 * 0.6 * 0.75);
-    // 낙뢰 공격력 배율 ×1.5는 따로 곱한다.
-    expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(10 * 1.5 * (1 + 1.2 + 0.3));
+    expect(dmg(['sniper', 'overdrive'])).toBeCloseTo(10 * 2.2 * 1.8);
+    expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(13 * 1.5 * 2.2);
   });
 });

@@ -119,6 +119,8 @@ export const RANGE_NAME: Record<RangeShape, string> = {
 // 효과 파츠의 계수. 피해 계수는 모두 "공격 피해 × 계수"로 계산한다.
 export interface EffectMod {
   damageMul?: number;
+  // 고정 공격력 증가: 기본 공격력 10에 더한 뒤 입력 계수를 곱한다(아이작식, 사용자 결정).
+  damageAdd?: number;
   speedMul?: number;
   // 사거리 배수.
   rangeMul?: number;
@@ -332,7 +334,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '거',
     desc: '탄이 커지고 강해지지만 느려진다.',
-    mod: { sizeMul: 1.8, damageMul: 1.3, speedMul: 0.85 },
+    mod: { sizeMul: 1.8, damageAdd: 3, speedMul: 0.85 },
   },
   {
     id: 'power',
@@ -340,7 +342,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '공',
     desc: '와이어에 이으면 그 공격이 강해진다.',
-    mod: { damageMul: 1.3 },
+    mod: { damageAdd: 3 },
   },
   {
     id: 'overdrive',
@@ -356,7 +358,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '장',
     desc: '탄이 더 멀리, 레이저가 더 길게 나간다.',
-    mod: { rangeMul: 1.6, damageMul: 1.1 },
+    mod: { rangeMul: 1.6, damageAdd: 1 },
   },
   {
     id: 'mini',
@@ -800,6 +802,7 @@ export const MIN_MUL = 0.1;
 const MUL_KEYS = ['damageMul', 'speedMul', 'rangeMul', 'sizeMul'] as const;
 const ADD_KEYS = [
   'rate',
+  'damageAdd',
   'extraCount',
   'explodeRadius',
   'explodeCoef',
@@ -1016,7 +1019,7 @@ export function statLines(p: PartDef): StatLine[] {
   const plain = (text: string) => out.push({ text, tone: 'plain' });
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
-    plain(`기본 피해 ${num(p.damage ?? 0)}`);
+    plain(`기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)}: 공격력 +1마다 피해 +${num((p.damage ?? 0) / 10)})`);
     plain(`쿨타임 ${num(cd)}초`);
     if (p.trigger === 'move') {
       plain(`쿨타임 ${num(cd)}초 × 이동속도 ${PLAYER_SPEED} = ${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`);
@@ -1054,10 +1057,13 @@ export function statLines(p: PartDef): StatLine[] {
   const add = (v: number | undefined, text: (v: number) => string) => {
     if (v !== undefined) out.push({ text: text(v), tone: toneOf(v, true) });
   };
-  // 형태 파츠의 피해 보정은 공격력 배율(따로 곱함), 나머지는 피해 증감(증가끼리는 더하고 감소는 곱함).
-  if (p.form && m.damageMul !== undefined) out.push({ text: `공격력 배율 ×${num(m.damageMul)}`, tone: toneOf(m.damageMul - 1, true) });
-  else mul(m.damageMul, '피해');
-  add(m.rate, (v) => `공격 속도 ${change(1 + v)}`);
+  // 아이작식(사용자 결정): 고정 증가는 기본 공격력·공격 속도에 더하고, 배율은 따로 곱한다.
+  add(m.damageAdd, (v) => `공격력 ${v >= 0 ? '+' : ''}${num(v)}`);
+  if (m.damageMul !== undefined) out.push({ text: `공격력 배율 ×${num(m.damageMul)}`, tone: toneOf(m.damageMul - 1, true) });
+  if (m.rate !== undefined) {
+    if (m.rate >= 0) add(m.rate, (v) => `공격 속도 +${num(v)}`);
+    else out.push({ text: `공격 속도 배율 ×${num(1 / cooldownMulOf(m.rate))}`, tone: 'bad' });
+  }
   mul(m.speedMul, '탄속');
   mul(m.rangeMul, '사거리');
   mul(m.sizeMul, '탄 크기');
@@ -1099,7 +1105,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 ${change(1 + v)}`);
+  add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 배율 ×${num(1 / cooldownMulOf(v))}`);
   add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(p.wireBonus, (v) => `범위 안 입력 파츠 적정 파츠 개수 ${signed(Math.round(v))}개`);
   if (p.catalyst) {

@@ -553,24 +553,22 @@ export function combine(
   form: Form = 'projectile',
 ): AttackSpec {
   const a = { ...BASE_ATTACK, damage: baseDamage, form };
-  // 피해 배수(사용자 결정): 형태 파츠의 보정은 공격력 배율로 따로 곱하고,
-  // 나머지 파츠의 증가는 서로 더하고(공격력 2개 = +60%), 감소는 곱한다(산탄은 어떤 조합에서도 전체의 40%를 깎는다).
-  let up = 0;
-  let down = 1;
-  let formMul = 1;
+  // 아이작식 피해(사용자 결정): (기본 공격력 10 + 고정 증가 합) × 입력 계수(입력 피해 / 10) × 배율(형태·배율 아이템·감소, 모두 곱).
+  // 예: 공격력 +3이면 타이머 13, 이동 9.1, 처치 52.
+  let add = 0;
+  let mul = 1;
   for (const e of effects) {
     const m = e.mod ?? {};
-    const dm = m.damageMul ?? 1;
-    if (e.form) formMul *= dm;
-    else if (dm >= 1) up += dm - 1;
-    else down *= dm;
+    add += m.damageAdd ?? 0;
+    mul *= m.damageMul ?? 1;
     a.speed *= m.speedMul ?? 1;
     a.range *= m.rangeMul ?? 1;
     a.size *= m.sizeMul ?? 1;
     a.count += m.extraCount ?? 0;
     for (const key of ADD_SPEC) a[key] += m[key] ?? 0;
   }
-  a.damage *= (1 + up) * down * formMul;
+  const base = BASE_ATTACK.damage;
+  a.damage = Math.max(base * MIN_MUL, base + add) * (baseDamage / base) * mul;
   a.damage *= Math.max(MIN_MUL, 1 + boostBonus);
   // 미니멀: 와이어의 효과 파츠가 이것 하나뿐일 때만.
   if (effects.length === 1) a.damage *= Math.max(MIN_MUL, 1 + (effects[0].mod?.minimal ?? 0));
@@ -618,8 +616,16 @@ export function activate(board: Board, input: Cell): Activation | null {
 export function intervalOf(board: Board, input: Cell): number {
   const part = board.get(input.r, input.c);
   if (part?.kind !== 'input') return Infinity;
+  // 아이작식 공격 속도(사용자 결정): 초당 발동 = (1 + 고정 증가 합) × 입력 계수(1 / 쿨타임) × 배율(가속·냉각기, 감소) × 부하.
+  // 고정 증가(속사 +0.8)끼리는 더하고, 배율 아이템과 감소는 곱한다. 아래는 쿨타임으로 계산한다.
+  let up = 0;
   let mul = board.accelFor(input);
-  for (const { part: e } of board.effectsOn(input)) mul *= cooldownMulOf(e.mod?.rate ?? 0);
+  for (const { part: e } of board.effectsOn(input)) {
+    const rate = e.mod?.rate ?? 0;
+    if (rate >= 0) up += rate;
+    else mul *= cooldownMulOf(rate);
+  }
+  mul /= 1 + up;
   // 와이어 부하를 공격 속도에 걸면 공격 횟수에 그대로 곱한다: +20%면 1.2배 자주, −20%면 0.8배(쿨타임 ×1.25),
   // −80%면 0.2배(쿨타임 ×5). 공격력에 걸 때와 초당 피해가 같게 변한다.
   const load = board.loadOf(input);
