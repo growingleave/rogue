@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BASE_ATTACK, Board, activate, intervalOf } from './board';
+import { BASE_ATTACK, Board, activate, combine, intervalOf } from './board';
 import { PART_BY_ID, cooldownMulOf, scalePart, statLines } from './parts';
 import { PLAYER_SPEED } from './tuning';
 
@@ -372,5 +372,19 @@ describe('new boosts', () => {
     expect(PART_BY_ID.get('wild+')!.mod!.scatter).toBeLessThan(PART_BY_ID.get('wild')!.mod!.scatter!);
     expect(PART_BY_ID.get('wild-')!.mod!.scatter).toBeGreaterThan(PART_BY_ID.get('wild')!.mod!.scatter!);
     expect(statLines(PART_BY_ID.get('wild')!).find((l) => l.text.startsWith('방향'))?.tone).toBe('bad');
+  });
+});
+
+describe('damage multipliers', () => {
+  const dmg = (ids: string[]) => combine(ids.map((id) => PART_BY_ID.get(id)!)).damage;
+  it('adds damage increases, multiplies decreases, and multiplies form damage on its own', () => {
+    // 공격력 +30% 두 개 = +60%.
+    expect(dmg(['power', 'power'])).toBeCloseTo(10 * 1.6);
+    // 저격 +120% + 산탄 ×0.6.
+    expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(10 * 2.2 * 0.6);
+    // 감소끼리는 곱한다.
+    expect(dmg(['shotgun', 'mini'])).toBeCloseTo(10 * 0.6 * 0.75);
+    // 낙뢰 공격력 배율 ×1.5는 따로 곱한다.
+    expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(10 * 1.5 * (1 + 1.2 + 0.3));
   });
 });

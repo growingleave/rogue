@@ -1054,7 +1054,9 @@ export function statLines(p: PartDef): StatLine[] {
   const add = (v: number | undefined, text: (v: number) => string) => {
     if (v !== undefined) out.push({ text: text(v), tone: toneOf(v, true) });
   };
-  mul(m.damageMul, '피해');
+  // 형태 파츠의 피해 보정은 공격력 배율(따로 곱함), 나머지는 피해 증감(증가끼리는 더하고 감소는 곱함).
+  if (p.form && m.damageMul !== undefined) out.push({ text: `공격력 배율 ×${num(m.damageMul)}`, tone: toneOf(m.damageMul - 1, true) });
+  else mul(m.damageMul, '피해');
   add(m.rate, (v) => `공격 속도 ${change(1 + v)}`);
   mul(m.speedMul, '탄속');
   mul(m.rangeMul, '사거리');

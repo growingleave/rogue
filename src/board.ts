@@ -553,15 +553,24 @@ export function combine(
   form: Form = 'projectile',
 ): AttackSpec {
   const a = { ...BASE_ATTACK, damage: baseDamage, form };
+  // 피해 배수(사용자 결정): 형태 파츠의 보정은 공격력 배율로 따로 곱하고,
+  // 나머지 파츠의 증가는 서로 더하고(공격력 2개 = +60%), 감소는 곱한다(산탄은 어떤 조합에서도 전체의 40%를 깎는다).
+  let up = 0;
+  let down = 1;
+  let formMul = 1;
   for (const e of effects) {
     const m = e.mod ?? {};
-    a.damage *= m.damageMul ?? 1;
+    const dm = m.damageMul ?? 1;
+    if (e.form) formMul *= dm;
+    else if (dm >= 1) up += dm - 1;
+    else down *= dm;
     a.speed *= m.speedMul ?? 1;
     a.range *= m.rangeMul ?? 1;
     a.size *= m.sizeMul ?? 1;
     a.count += m.extraCount ?? 0;
     for (const key of ADD_SPEC) a[key] += m[key] ?? 0;
   }
+  a.damage *= (1 + up) * down * formMul;
   a.damage *= Math.max(MIN_MUL, 1 + boostBonus);
   // 미니멀: 와이어의 효과 파츠가 이것 하나뿐일 때만.
   if (effects.length === 1) a.damage *= Math.max(MIN_MUL, 1 + (effects[0].mod?.minimal ?? 0));
