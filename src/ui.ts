@@ -9,14 +9,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOAD_STAT_NAME: Record<LoadStat, string> = { damage: '공격력', rate: '공격 속도' };
 const loadPct = (mul: number) => Math.round((mul - 1) * 100);
 const signedPct = (pct: number) => (pct > 0 ? `+${pct}%` : pct < 0 ? `−${-pct}%` : '±0%');
-// 부하 값을 보여주는 말. 공격 속도에 건 디버프는 파츠의 "공격 속도 −%"(쿨타임 ×(1+v))와 계산이 달라
-// 헷갈리지 않게 쿨타임 배수로 적는다: −20%면 쿨타임 ×1.25.
-const cooldownText = (mul: number) => `×${Number((1 / mul).toFixed(2))}`;
 function loadText(mul: number, stat: LoadStat, form: 'short' | 'value' | 'long'): string {
   const pct = loadPct(mul);
-  if (stat === 'rate' && pct < 0) {
-    return form === 'short' ? `쿨 ${cooldownText(mul)}` : form === 'value' ? cooldownText(mul) : `쿨타임 ${cooldownText(mul)}`;
-  }
   return form === 'short' ? `${stat === 'damage' ? '공' : '속'} ${signedPct(pct)}` : form === 'value' ? signedPct(pct) : `${LOAD_STAT_NAME[stat]} ${signedPct(pct)}`;
 }
 const UNIT = 100;
@@ -667,31 +661,32 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     );
   }
 
-  function inputSummary(cell: Cell): string[] {
+  function inputSummary(cell: Cell): (string | StatLine)[] {
     const part = board.get(cell.r, cell.c)!;
     const a = activate(board, cell)!.attack;
     const cd = intervalOf(board, cell);
-    const per = part.per ?? 1;
-    const every =
+    const n = `${Number((cd * (part.per ?? 1)).toFixed(1))}`;
+    const sec = `${Number(cd.toFixed(2))}초`;
+    const [mark, every]: [string, string] =
       part.trigger === 'move'
-        ? `${Math.round(cd * PLAYER_SPEED)}px 움직일 때마다`
+        ? [`${Math.round(cd * PLAYER_SPEED)}px`, `${Math.round(cd * PLAYER_SPEED)}px 움직일 때마다`]
         : part.trigger === 'still'
-          ? `멈춰 있으면 ${cd.toFixed(2)}초마다`
+          ? [sec, `멈춰 있으면 ${sec}마다`]
           : part.trigger === 'hits'
-            ? `적중 ${Number((cd * per).toFixed(1))}번마다`
+            ? [`${n}번`, `적중 ${n}번마다`]
             : part.trigger === 'damage'
-              ? `피해 ${Number((cd * per).toFixed(1))}마다`
+              ? [n, `피해 ${n}마다`]
               : part.trigger === 'kill'
-                ? `처치 ${Number((cd * per).toFixed(1))}번마다`
+                ? [`${n}번`, `처치 ${n}번마다`]
                 : part.trigger === 'hurt'
-                  ? '맞을 때마다'
+                  ? [`${n}번`, `피격 ${n}번마다`]
                   : part.trigger === 'graze'
-                    ? `스침 ${Number((cd * per).toFixed(1))}번마다`
-                    : `${cd.toFixed(2)}초마다`;
+                    ? [`${n}번`, `스침 ${n}번마다`]
+                    : [sec, `${sec}마다`];
     const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', flame: '줄기', mine: '개' };
     const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
     return [
-      `지금 이 입력의 공격 (${every}): ${chain}`,
+      { text: `지금 이 입력의 공격 (${every}): ${chain}`, tone: 'plain', speed: [mark] },
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
       loadLine(cell),
     ];
@@ -822,19 +817,19 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.
-  function showPart(part: PartDef, extra: string[], hint: string, off = false, syns: (SynergyRun | null)[] = []): void {
+  function showPart(part: PartDef, extra: (string | StatLine)[], hint: string, off = false, syns: (SynergyRun | null)[] = []): void {
     const title = document.createElement('div');
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
     const list = document.createElement('ul');
-    const notes: StatLine[] = extra.map((text) => ({ text, tone: 'plain' }));
+    const notes: StatLine[] = extra.map((x) => (typeof x === 'string' ? { text: x, tone: 'plain' } : x));
     const stats = off ? statLines(part).map((l): StatLine => ({ ...l, tone: 'plain' })) : statLines(part);
     const lead: StatLine[] = off
       ? [{ text: '효과 없음: 이 와이어에는 앞에 이미 형태 파츠가 있다. 형태는 와이어에서 첫 번째만 작동한다.', tone: 'bad' }]
       : [];
     for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');
-      li.textContent = line.text;
+      fillMarked(li, line.text, line.speed ?? []);
       if (line.tone !== 'plain') li.className = `stat-${line.tone}`;
       list.appendChild(li);
     }
@@ -843,6 +838,19 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     desc.textContent = `${part.desc} ${hint}`.trim();
     roots.info.classList.remove('with-load');
     roots.info.replaceChildren(title, list, ...(desc.textContent ? [desc] : []));
+  }
+
+  // 공격 속도에 따라 바뀌는 부분을 공격 속도 색으로 칠한다(앞에서부터 차례로 찾는다).
+  function fillMarked(el: HTMLElement, text: string, marks: string[]): void {
+    let rest = text;
+    for (const m of marks) {
+      const i = rest.indexOf(m);
+      if (i < 0) continue;
+      if (i > 0) el.append(rest.slice(0, i));
+      el.append(span('speed-val', m));
+      rest = rest.slice(i + m.length);
+    }
+    if (rest) el.append(rest);
   }
 
   function showText(text: string): void {

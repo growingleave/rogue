@@ -8,6 +8,8 @@
   --danger: #ff6b6b;
   --good: #6fb1ff;
   --bad: #ff6b6b;
+  /* 공격 속도에 따라 바뀌는 값(입력 파츠 설명) */
+  --speed: #b6ff5c;
   --input: rgba(79, 227, 255, 0.2);
   --effect: rgba(120, 255, 190, 0.14);
   --boost: rgba(255, 120, 200, 0.16);
@@ -1146,4 +1148,9 @@ select {
 .info li.syn-block ul li ul li {
   list-style: none;
   font-weight: 400;
+}
+
+.speed-val {
+  color: var(--speed);
+  font-weight: 600;
 }

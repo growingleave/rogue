@@ -214,12 +214,13 @@ describe('move', () => {
 describe('statLines', () => {
   it('shows base damage, the trigger condition and the fit count for inputs', () => {
     const lines = texts('in-move');
-    expect(lines).toEqual(['기본 피해 7 (공격력 계수 ×0.7)', `${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
+    expect(lines).toEqual(['기본 피해 7 (공격력 계수 ×0.7)', `공격 속도: ${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
   });
 
   it('expresses count-based inputs as a plain condition', () => {
-    expect(texts('in-hits')).toContain('다른 와이어 적중 5번마다 발동');
-    expect(texts('in-damage')).toContain('다른 와이어 피해 50마다 발동');
+    expect(texts('in-hits')).toContain('공격 속도: 다른 와이어 적중 5번마다 발동');
+    expect(statLines(PART_BY_ID.get('in-hits')!)[1].speed).toEqual(['공격 속도', '5번']);
+    expect(texts('in-damage')).toContain('공격 속도: 다른 와이어 피해 50마다 발동');
     expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 

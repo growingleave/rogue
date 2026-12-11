@@ -999,6 +999,8 @@ export type Tone = 'good' | 'bad' | 'plain';
 export interface StatLine {
   text: string;
   tone: Tone;
+  // 공격 속도 색으로 칠할 부분(입력 파츠: 공격 속도에 따라 바뀌는 값).
+  speed?: string[];
 }
 
 const num = (v: number) => Number(v.toFixed(2)).toString();
@@ -1020,17 +1022,20 @@ export function statLines(p: PartDef): StatLine[] {
     const cd = p.cooldown ?? 0;
     const n = num(cd * (p.per ?? 1));
     plain(`기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`);
-    const when: Record<string, string> = {
-      timer: `${num(cd)}초마다 발동`,
-      move: `${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`,
-      still: `멈춰 있는 동안 ${num(cd)}초마다 발동`,
-      hits: `다른 와이어 적중 ${n}번마다 발동`,
-      damage: `다른 와이어 피해 ${n}마다 발동`,
-      kill: n === '1' ? '적을 처치할 때마다 발동' : `적 처치 ${n}번마다 발동`,
-      hurt: '맞을 때마다 발동',
-      graze: n === '1' ? '적 탄이 스칠 때마다 발동' : `적 탄이 스칠 때 ${n}번마다 발동`,
+    // 공격 속도에 따라 바뀌는 값(초·거리·횟수)은 공격 속도 색으로 칠한다.
+    const sec = `${num(cd)}초`;
+    const when: Record<string, [string, string]> = {
+      timer: [sec, `${sec}마다 발동`],
+      move: [`${num(cd * PLAYER_SPEED)}px`, `${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`],
+      still: [sec, `멈춰 있는 동안 ${sec}마다 발동`],
+      hits: [`${n}번`, `다른 와이어 적중 ${n}번마다 발동`],
+      damage: [n, `다른 와이어 피해 ${n}마다 발동`],
+      kill: [`${n}번`, `적 처치 ${n}번마다 발동`],
+      hurt: [`${n}번`, `피격 ${n}번마다 발동`],
+      graze: [`${n}번`, `적 탄 스침 ${n}번마다 발동`],
     };
-    if (p.trigger && when[p.trigger]) plain(when[p.trigger]);
+    const w = p.trigger ? when[p.trigger] : undefined;
+    if (w) out.push({ text: `공격 속도: ${w[1]}`, tone: 'plain', speed: ['공격 속도', w[0]] });
     if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개`);
   }
   if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 부하를 파츠 ${p.weight}개만큼 차지`, tone: 'bad' });
