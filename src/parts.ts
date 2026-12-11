@@ -98,25 +98,25 @@ export const FORM_NAME: Record<Form, string> = {
 const deg = (rad: number) => Math.round((rad * 180) / Math.PI);
 const FORM_RULE: Record<Form, string[]> = {
   projectile: [],
-  laser: [`${LASER_TIME}초 동안 ${LASER_TICKS}번, 1번에 공격 피해 × ${LASER_TICK_DAMAGE}`],
-  shockwave: [`반경 ${SHOCK_RADIUS}px × 사거리`, `가까우면 공격 피해 × ${SHOCK_NEAR_DAMAGE}, 끝에서 × ${SHOCK_FAR_DAMAGE}`],
+  laser: [`${LASER_TIME}초 동안 ${LASER_TICKS}번, 1번에 공격력 × ${LASER_TICK_DAMAGE}`],
+  shockwave: [`반경 ${SHOCK_RADIUS}px × 사거리`, `가까우면 공격력 × ${SHOCK_NEAR_DAMAGE}, 끝에서 × ${SHOCK_FAR_DAMAGE}`],
   swing: [`120° 부채꼴, 반경 ${SWING_RADIUS}px`, '탄 수 +1마다 각도 +40°'],
-  aura: [`반경 ${AURA_RADIUS}px × 사거리`, `${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번에 공격 피해 × ${AURA_TICK_DAMAGE}`, '탄 수 +1마다 반경 +30%'],
+  aura: [`반경 ${AURA_RADIUS}px × 사거리`, `${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번에 공격력 × ${AURA_TICK_DAMAGE}`, '탄 수 +1마다 반경 +30%'],
   strike: [`${STRIKE_DELAY}초 뒤 반경 ${STRIKE_RADIUS}px`, '탄 수만큼 여러 적에게'],
   boomerang: ['갈 때와 올 때 모두 맞힘'],
-  orbit: [`반경 ${ORBIT_RADIUS}px, ${ORBIT_TIME}초 × 사거리 동안 돎`, `관통이 없으면 한 번 맞히고 사라짐, 공격 피해 × ${ORBIT_SOLO_DAMAGE}`, '탄 수 +1마다 구체 +1'],
+  orbit: [`반경 ${ORBIT_RADIUS}px, ${ORBIT_TIME}초 × 사거리 동안 돎`, `관통이 없으면 한 번 맞히고 사라짐, 공격력 × ${ORBIT_SOLO_DAMAGE}`, '탄 수 +1마다 구체 +1'],
   turret: [`${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 발사`, `최대 ${MAX_TURRETS}개`],
   flame: [
     `${deg(FLAME_ANGLE * 2)}° 부채꼴, 길이 ${FLAME_LENGTH}px × 사거리`,
-    `${FLAME_TIME}초 동안 ${FLAME_TICKS}번, 1번에 공격 피해 × ${FLAME_TICK_DAMAGE}`,
+    `${FLAME_TIME}초 동안 ${FLAME_TICKS}번, 1번에 공격력 × ${FLAME_TICK_DAMAGE}`,
     `탄 수 +1마다 각도 +${deg(FLAME_EXTRA)}°`,
   ],
   mine: [`${MINE_THROW}px × 사거리까지 던짐`, `적이 ${MINE_TRIGGER}px 안에 오거나 ${MINE_LIFE}초 뒤 반경 ${MINE_RADIUS}px 폭발`, `최대 ${MAX_MINES}개`],
 };
 
-// 설명 줄 안의 능력치 이름(사거리·탄 수·공격 피해)을 능력치 색으로.
+// 설명 줄 안의 능력치 이름(사거리·탄 수·공격력)을 능력치 색으로.
 const WORD_KEY: [string, StatKey][] = [
-  ['공격 피해', 'power'],
+  ['공격력', 'power'],
   ['사거리', 'range'],
   ['탄 수', 'count'],
 ];
@@ -137,7 +137,7 @@ export const RANGE_NAME: Record<RangeShape, string> = {
   right: '오른쪽 1칸',
 };
 
-// 효과 파츠의 계수. 피해 계수는 모두 "공격 피해 × 계수"로 계산한다.
+// 효과 파츠의 계수. 피해 계수는 모두 "공격력 × 계수"로 계산한다.
 export interface EffectMod {
   damageMul?: number;
   // 고정 공격력 증가: 기본 공격력 10에 더한 뒤 입력 계수를 곱한다(아이작식, 사용자 결정).
@@ -215,7 +215,7 @@ export interface PartDef {
   boostDamage?: number;
   // 범위 안 입력 파츠의 공격 속도 증감. rate와 같은 규칙.
   accelRate?: number;
-  // 범위 안 입력 파츠의 공격 피해 증감(과충전·냉각기).
+  // 범위 안 입력 파츠의 공격력 증감(과충전·냉각기).
   inputBoost?: number;
   // 범위 안 입력 파츠의 적정 파츠 개수 증가(확장).
   wireBonus?: number;
@@ -516,7 +516,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '튕',
     hit: true,
-    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 튕길수록 피해가 줄어든다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
+    desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 튕길수록 공격력이 줄어든다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
     mod: { bounce: 2 },
   },
   {
@@ -534,7 +534,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '치',
     hit: true,
-    desc: '가끔 피해가 2배가 된다.',
+    desc: '가끔 공격력이 2배가 된다.',
     mod: { critChance: 0.15 },
   },
   {
@@ -614,7 +614,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '◎',
     form: 'aura',
-    desc: '플레이어 둘레에 피해 영역을 만든다.',
+    desc: '플레이어 둘레에 공격 영역을 만든다.',
   },
   {
     id: 'strike',
@@ -985,7 +985,7 @@ export const SYNERGIES: Synergy[] = [
       {
         count: 3,
         text: `이 와이어로 불 피해를 주면 적의 게이지가 오름`,
-        more: `가득 차면 폭발(공격 피해 ×${INFERNO_BLAST}), ${INFERNO_TIME}초 동안 받는 불 피해 +${pctOf(INFERNO_TAKEN)}, 불 피해마다 고정 피해 ${INFERNO_FIXED}`,
+        more: `가득 차면 폭발(공격력 ×${INFERNO_BLAST}), ${INFERNO_TIME}초 동안 받는 불 피해 +${pctOf(INFERNO_TAKEN)}, 불 피해마다 고정 피해 ${INFERNO_FIXED}`,
       },
     ],
     testOnly: true,
@@ -1004,7 +1004,7 @@ export const SYNERGIES: Synergy[] = [
     parts: ['arc', 'strike', 'shock'],
     tiers: [
       { count: 2, text: `전기 피해(전류·감전·낙뢰) +${pctOf(STORM_VOLT)}` },
-      { count: 3, text: `감전된 적끼리 전기 줄로 이어져, 줄에 닿은 적에게 ${NET_TICK}초마다 공격 피해 × ${NET_COEF}` },
+      { count: 3, text: `감전된 적끼리 전기 줄로 이어져, 줄에 닿은 적에게 ${NET_TICK}초마다 공격력 × ${NET_COEF}` },
     ],
     testOnly: true,
   },
@@ -1057,7 +1057,7 @@ export function statLines(p: PartDef): StatLine[] {
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
     const n = num(cd * (p.per ?? 1));
-    out.push({ text: `공격력 ${num(p.damage ?? 0)} (계수 ×${num((p.damage ?? 0) / 10)})`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }] });
+    out.push({ text: `공격력 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }] });
     // 공격 속도에 따라 바뀌는 값(초·거리·횟수)은 공격 속도 색으로 칠한다.
     const sec = `${num(cd)}초`;
     const when: Record<string, [string, string]> = {
@@ -1095,46 +1095,46 @@ export function statLines(p: PartDef): StatLine[] {
   mulLine(m.sizeMul, '탄 크기', 'size');
   if (m.extraCount !== undefined) out.push(statLine('탄 수', signed(m.extraCount), toneOf(m.extraCount, true), 'count'));
   add(m.explodeRadius, (v) => `폭발 반경 ${num(v)}px`);
-  add(m.explodeCoef, (v) => `폭발 피해 = 공격 피해 × ${num(v)}`);
+  add(m.explodeCoef, (v) => `폭발 피해 = 공격력 × ${num(v)}`);
   add(m.splitCount, (v) => `분열: 작은 탄 ${num(v)}개 / 레이저는 ${num(v)}갈래(360° ÷ ${num(v)}) / 낙뢰는 작은 낙뢰 ${num(v)}개`);
   add(
     m.splitCoef,
     (v) =>
-      `조각 피해 = 공격 피해 × ${num(v)} / 갈래 피해 = 공격 피해 × ${num(BRANCH_DAMAGE)}, 갈래 길이 ${pct(BRANCH_LENGTH)}`,
+      `조각 피해 = 공격력 × ${num(v)} / 갈래 피해 = 공격력 × ${num(BRANCH_DAMAGE)}, 갈래 길이 ${pct(BRANCH_LENGTH)}`,
   );
-  add(m.burnCoef, (v) => `화상: 초당 공격 피해 × ${num(v)}, ${BURN_TIME}초`);
+  add(m.burnCoef, (v) => `화상: 초당 공격력 × ${num(v)}, ${BURN_TIME}초`);
   add(m.pierce, (v) => `관통 ${signed(v)}명`);
   add(m.homing, (v) => `유도 세기 ${num(v)} (초당 회전 각도, 라디안)`);
-  add(m.repeatCoef, (v) => `연발: ${REPEAT_DELAY}초 뒤 한 번 더, 피해 = 공격 피해 × ${num(v)}`);
-  add(m.backCoef, (v) => `후방 사격: 반대쪽으로도, 피해 = 공격 피해 × ${num(v)}`);
+  add(m.repeatCoef, (v) => `연발: ${REPEAT_DELAY}초 뒤 한 번 더, 공격력 × ${num(v)}`);
+  add(m.backCoef, (v) => `후방 사격: 반대쪽으로도, 공격력 × ${num(v)}`);
   add(m.omni, (v) => `전방위: ${Math.round(v)}방향으로 쏨 (조준 무시)`);
   if (m.scatter !== undefined) {
     out.push({ text: `방향이 무작위로 ±${Math.round((m.scatter * 180) / Math.PI)}° 흔들림`, tone: toneOf(m.scatter, false) });
   }
-  add(m.accelShot, (v) => `가속탄: 날아갈수록 빨라지고 피해 최대 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  add(m.poisonCoef, (v) => `독: 초당 공격 피해 × ${num(v)}, ${POISON_TIME}초, 최대 ${POISON_STACKS}번 겹침`);
-  add(m.shockCoef, (v) => `감전: 근처 적에게 공격 피해 × ${num(v)}, 튄 적은 ${SHOCK_STUN}초 기절 (보스 제외)`);
+  add(m.accelShot, (v) => `가속탄: 날아갈수록 빨라지고 공격력 최대 ${v >= 0 ? '+' : ''}${pct(v)}`);
+  add(m.poisonCoef, (v) => `독: 초당 공격력 × ${num(v)}, ${POISON_TIME}초, 최대 ${POISON_STACKS}번 겹침`);
+  add(m.shockCoef, (v) => `감전: 근처 적에게 공격력 × ${num(v)}, 튄 적은 ${SHOCK_STUN}초 기절 (보스 제외)`);
   add(m.shockCount, (v) => `감전이 튀는 적 ${Math.round(v)}명`);
-  add(m.bounce, (v) => `튕김: 다음 적에게 ${signed(v)}번 더, 튕길 때마다 피해 ×${num(BOUNCE_FALLOFF)}`);
+  add(m.bounce, (v) => `튕김: 다음 적에게 ${signed(v)}번 더, 튕길 때마다 공격력 ×${num(BOUNCE_FALLOFF)}`);
   add(m.markCoef, (v) => `표식: ${MARK_TIME}초 동안 받는 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  add(m.critChance, (v) => `치명타: ${pct(v)} 확률로 피해 2배`);
-  add(m.emberCoef, (v) => `잔불: 맞은 자리에 ${EMBER_TIME}초 불바닥, 초당 공격 피해 × ${num(v)}`);
+  add(m.critChance, (v) => `치명타: ${pct(v)} 확률로 공격력 2배`);
+  add(m.emberCoef, (v) => `잔불: 맞은 자리에 ${EMBER_TIME}초 불바닥, 초당 공격력 × ${num(v)}`);
   add(m.slow, (v) => `빙결: 이동속도 -${pct(v)}, ${SLOW_TIME}초`);
   add(m.knockback, (v) => `넉백: ${num(v)}px 밀어냄`);
   add(m.executeAt, (v) => `처형: 체력 ${pct(v)} 이하인 적을 바로 처치 (보스 제외)`);
   add(m.lifesteal, (v) => `흡혈: 준 피해의 ${pct(v)}만큼 회복`);
   add(m.echoChance, (v) => `메아리: ${pct(v)} 확률로 ${ECHO_DELAY}초 뒤 신호가 메아리를 빼고 와이어를 한 번 더 돎`);
-  add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 피해 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
-  add(m.closeShot, (v) => `역탄: 가까우면 피해 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
-  add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 피해 ${signedPct(v)}`);
-  add(m.arcCoef, (v) => `전류: 쏜 순서대로 탄끼리, 가장 최근 탄은 플레이어와 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다, 탄에 맞은 적에게 한 번 공격 피해 × ${num(v)} (낙뢰 줄은 떨어질 때 × ${num(v * ARC_STRIKE)})`);
+  add(m.rhythm, (v) => `3박자: 이 입력의 발동마다 공격력 ${RHYTHM_BEATS.map((b) => `×${num(Math.max(MIN_MUL, 1 + (b - 1) * v))}`).join(' → ')} 반복`);
+  add(m.closeShot, (v) => `역탄: 가까우면 공격력 ${signedPct(CLOSE_NEAR * v)}, 조준 거리 끝에서 ${signedPct(-CLOSE_FAR * v)}`);
+  add(m.crisis, (v) => `위기: 체력 ${pct(CRISIS_AT)} 이하일 때 공격력 ${signedPct(v)}`);
+  add(m.arcCoef, (v) => `전류: 쏜 순서대로 탄끼리, 가장 최근 탄은 플레이어와 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다, 탄에 맞은 적에게 한 번 공격력 × ${num(v)} (낙뢰 줄은 떨어질 때 × ${num(v * ARC_STRIKE)})`);
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
-  add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
-  if (p.boostDamage !== undefined) out.push(statLine('범위 안 파츠의 공격 피해', `${p.boostDamage >= 0 ? '+' : ''}${pct(p.boostDamage)}`, toneOf(p.boostDamage, true), 'power', '공격 피해'));
+  add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 공격력 ${signedPct(v)}`);
+  if (p.boostDamage !== undefined) out.push(statLine('범위 안 파츠의 공격력', `${p.boostDamage >= 0 ? '+' : ''}${pct(p.boostDamage)}`, toneOf(p.boostDamage, true), 'power', '공격력'));
   if (p.accelRate !== undefined) {
     out.push(statLine('범위 안 입력 파츠 공격 속도 배율', `×${num(1 / cooldownMulOf(p.accelRate))}`, toneOf(p.accelRate, true), 'speed', '공격 속도'));
   }
-  if (p.inputBoost !== undefined) out.push(statLine('범위 안 입력 파츠의 공격 피해', `${p.inputBoost >= 0 ? '+' : ''}${pct(p.inputBoost)}`, toneOf(p.inputBoost, true), 'power', '공격 피해'));
+  if (p.inputBoost !== undefined) out.push(statLine('범위 안 입력 파츠의 공격력', `${p.inputBoost >= 0 ? '+' : ''}${pct(p.inputBoost)}`, toneOf(p.inputBoost, true), 'power', '공격력'));
   add(p.wireBonus, (v) => `범위 안 입력 파츠 적정 파츠 개수 ${signed(Math.round(v))}개`);
   if (p.catalyst) {
     const c = p.catalyst;

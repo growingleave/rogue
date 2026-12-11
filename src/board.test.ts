@@ -214,7 +214,7 @@ describe('move', () => {
 describe('statLines', () => {
   it('shows attack, the trigger condition and the fit count for inputs', () => {
     const lines = texts('in-move');
-    expect(lines).toEqual(['공격력 7 (계수 ×0.7)', `공격 속도: ${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
+    expect(lines).toEqual(['공격력 7 (공격력 계수 ×0.7)', `공격 속도: ${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
   });
 
   it('expresses count-based inputs as a plain condition', () => {
@@ -257,7 +257,7 @@ describe('statLines', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
     expect(lines).toEqual(['공격력 배율 ×2.6', '공격 속도 배율 ×0.63']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
-    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격 피해 × -0.5', tone: 'bad' });
+    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.5', tone: 'bad' });
   });
 });
 
