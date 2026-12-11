@@ -287,7 +287,8 @@ export const PARTS: PartDef[] = [
     kind: 'input',
     icon: '∑',
     trigger: 'damage',
-    damage: 30,
+    // 임시: 60 → 30 → 20(사용자 요청 너프).
+    damage: 20,
     cooldown: 1,
     per: 50,
     fit: 6,
