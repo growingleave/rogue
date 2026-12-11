@@ -606,7 +606,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   function showInfo(): void {
-    if (previewId) return showPart(PART_BY_ID.get(previewId)!, [], '상점 파츠. 사면 보유 파츠 목록에 들어간다.');
+    if (previewId) return showPart(PART_BY_ID.get(previewId)!, [], '');
     if (wiring) {
       if (!wireFrom) {
         return showText('배선 중: 와이어를 그릴 입력 파츠를 누른다. 입력 파츠에서 끌어서 그려도 된다. 끝나면 배선 완료를 누른다.');
@@ -623,11 +623,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
         extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
       }
-      const hint = locked
-        ? '웨이브 중에는 판을 바꿀 수 없다.'
-        : part.kind === 'input'
-          ? '끌거나 빈 칸을 눌러 옮긴다(와이어는 새로 그린다). ✕로 지운다. 와이어는 위의 배선 버튼으로 그린다.'
-          : '끌거나 빈 칸을 눌러 옮긴다. ✕로 지운다.';
+      const hint = locked ? '웨이브 중에는 판을 바꿀 수 없다.' : '';
       const pickedSyn = part.kind === 'input' ? board.synergiesOn(picked) : [board.synergyAt(picked)];
       showPart(part, extra, hint, board.isOff(picked), pickedSyn);
       if (part.kind === 'input') {
@@ -639,7 +635,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (selected) {
       const selPart = PART_BY_ID.get(selected)!;
       const selSyn = synergiesOf(selPart).map((syn) => board.bestSynergy(syn));
-      showPart(selPart, [], '판의 칸을 눌러 놓는다. 놓으면 빈손으로 돌아간다.', false, selSyn);
+      showPart(selPart, [], '', false, selSyn);
       if (run) {
         const id = selected;
         const sell = document.createElement('button');
@@ -658,7 +654,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       return showPart(
         board.effective(placedAt.r, placedAt.c)!,
         [],
-        '놓았다. 더 놓으려면 파츠를 다시 고른다.',
+        '',
         board.isOff(placedAt),
         [board.synergyAt(placedAt)],
       );
@@ -844,9 +840,9 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     }
     for (const r of syns) if (r && synergyShown(r.syn)) list.appendChild(synergyBlock(r));
     const desc = document.createElement('p');
-    desc.textContent = `${part.desc} ${hint}`;
+    desc.textContent = `${part.desc} ${hint}`.trim();
     roots.info.classList.remove('with-load');
-    roots.info.replaceChildren(title, list, desc);
+    roots.info.replaceChildren(title, list, ...(desc.textContent ? [desc] : []));
   }
 
   function showText(text: string): void {

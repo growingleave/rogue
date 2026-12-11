@@ -212,16 +212,14 @@ describe('move', () => {
 });
 
 describe('statLines', () => {
-  it('shows base damage and cooldown for inputs, and the move distance', () => {
+  it('shows base damage, the trigger condition and the fit count for inputs', () => {
     const lines = texts('in-move');
-    expect(lines).toContain('기본 피해 7 (공격력 계수 ×0.7: 공격력 +1마다 피해 +0.7)');
-    expect(lines).toContain('쿨타임 0.5초');
-    expect(lines.join(' ')).toContain(`${0.5 * PLAYER_SPEED}px`);
+    expect(lines).toEqual(['기본 피해 7 (공격력 계수 ×0.7)', `${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
   });
 
-  it('expresses count-based inputs as cooldown times a factor', () => {
-    expect(texts('in-hits')).toContain('쿨타임 1초 × 5 = 적중 5번마다 발동');
-    expect(texts('in-damage')).toContain('쿨타임 1초 × 50 = 피해 50마다 발동');
+  it('expresses count-based inputs as a plain condition', () => {
+    expect(texts('in-hits')).toContain('다른 와이어 적중 5번마다 발동');
+    expect(texts('in-damage')).toContain('다른 와이어 피해 50마다 발동 (지속 피해 포함)');
     expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 

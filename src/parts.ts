@@ -31,7 +31,6 @@ import {
   SWING_RADIUS,
   TURRET_TICK,
   TURRET_TIME,
-  LOAD_BONUS,
   BOUNCE_FALLOFF,
   CLOSE_FAR,
   CLOSE_NEAR,
@@ -220,7 +219,7 @@ export const PARTS: PartDef[] = [
     damage: 10,
     cooldown: 1,
     fit: 4,
-    desc: '쿨타임마다 와이어를 따라 신호를 보내 가장 가까운 적을 공격한다.',
+    desc: '',
   },
   {
     id: 'in-move',
@@ -231,7 +230,7 @@ export const PARTS: PartDef[] = [
     damage: 7,
     cooldown: 0.5,
     fit: 4,
-    desc: '움직인 거리가 쌓이면 와이어를 따라 신호를 보내 공격한다. 멈춰 있으면 발동하지 않는다.',
+    desc: '',
   },
   {
     id: 'in-still',
@@ -242,7 +241,7 @@ export const PARTS: PartDef[] = [
     damage: 14,
     cooldown: 0.8,
     fit: 5,
-    desc: '멈춰 있는 동안 쿨타임마다 공격한다. 움직이는 동안은 쌓이지 않는다.',
+    desc: '',
   },
   {
     id: 'in-hits',
@@ -254,7 +253,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 5,
     fit: 5,
-    desc: '다른 와이어의 공격이 적에게 맞은 횟수가 쌓이면 공격한다. 자기 와이어의 적중은 세지 않는다.',
+    desc: '',
   },
   {
     id: 'in-damage',
@@ -266,7 +265,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 50,
     fit: 6,
-    desc: '다른 와이어가 준 피해가 쌓이면 공격한다. 화상 같은 지속 피해도 센다. 자기 와이어의 피해는 세지 않는다.',
+    desc: '',
   },
   {
     id: 'in-kill',
@@ -278,7 +277,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 1,
     fit: 5,
-    desc: '적이 쓰러질 때마다 쌓인다(어느 공격이든). 허수아비는 쓰러지지 않아 테스트 모드에서는 발동하지 않는다.',
+    desc: '허수아비에는 발동하지 않는다.',
   },
   {
     id: 'in-hurt',
@@ -290,7 +289,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 1,
     fit: 6,
-    desc: '플레이어가 맞을 때 반격한다. 게임 모드에서만 발동한다.',
+    desc: '게임 모드에서만 발동한다.',
   },
   {
     id: 'in-graze',
@@ -302,7 +301,7 @@ export const PARTS: PartDef[] = [
     cooldown: 0.5,
     per: 2,
     fit: 6,
-    desc: '적 탄이 맞지 않고 아슬아슬하게 스쳐 갈 때 쌓인다. 게임 모드에서만 발동한다.',
+    desc: '게임 모드에서만 발동한다.',
   },
   {
     id: 'sniper',
@@ -886,7 +885,7 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
   const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
   if (p.kind === 'input') {
     out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
-    out.desc = `${rule.label}: 기본 피해 ×${rule.input}. ${p.desc}`;
+    out.desc = `${rule.label}: 기본 피해 ×${rule.input}. ${p.desc}`.trim();
   }
   if (p.mod) {
     const mod: EffectMod = { ...p.mod };
@@ -1019,24 +1018,20 @@ export function statLines(p: PartDef): StatLine[] {
   const plain = (text: string) => out.push({ text, tone: 'plain' });
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
-    plain(`기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)}: 공격력 +1마다 피해 +${num((p.damage ?? 0) / 10)})`);
-    plain(`쿨타임 ${num(cd)}초`);
-    if (p.trigger === 'move') {
-      plain(`쿨타임 ${num(cd)}초 × 이동속도 ${PLAYER_SPEED} = ${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`);
-    } else if (p.trigger === 'still') {
-      plain(`멈춰 있는 동안 ${num(cd)}초마다 발동`);
-    } else if (p.trigger === 'hits') {
-      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 적중 ${num(cd * (p.per ?? 0))}번마다 발동`);
-    } else if (p.trigger === 'damage') {
-      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 피해 ${num(cd * (p.per ?? 0))}마다 발동`);
-    } else if (p.trigger === 'kill') {
-      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 처치 ${num(cd * (p.per ?? 0))}번마다 발동`);
-    } else if (p.trigger === 'hurt') {
-      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 맞을 때마다 발동 (맞은 뒤 무적 시간 동안은 다시 맞지 않음)`);
-    } else if (p.trigger === 'graze') {
-      plain(`쿨타임 ${num(cd)}초 × ${p.per} = 스침 ${num(cd * (p.per ?? 0))}번마다 발동`);
-    }
-    if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개: 적으면 1개마다 피해 +${Math.round(LOAD_BONUS * 100)}%, 넘으면 피해가 점점 크게 줄어든다`);
+    const n = num(cd * (p.per ?? 1));
+    plain(`기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`);
+    const when: Record<string, string> = {
+      timer: `${num(cd)}초마다 발동`,
+      move: `${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`,
+      still: `멈춰 있는 동안 ${num(cd)}초마다 발동`,
+      hits: `다른 와이어 적중 ${n}번마다 발동`,
+      damage: `다른 와이어 피해 ${n}마다 발동 (지속 피해 포함)`,
+      kill: n === '1' ? '적을 처치할 때마다 발동' : `적 처치 ${n}번마다 발동`,
+      hurt: '맞을 때마다 발동',
+      graze: n === '1' ? '적 탄이 스칠 때마다 발동' : `적 탄이 스칠 때 ${n}번마다 발동`,
+    };
+    if (p.trigger && when[p.trigger]) plain(when[p.trigger]);
+    if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개`);
   }
   if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 부하를 파츠 ${p.weight}개만큼 차지`, tone: 'bad' });
   if (p.range) plain(`범위: ${RANGE_NAME[p.range]}`);
