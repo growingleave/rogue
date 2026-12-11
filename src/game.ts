@@ -690,6 +690,13 @@ export class Game {
     this.kills = 0;
     this.hurts = 0;
     this.grazes = 0;
+    // 피해 누적 입력이 낸 피해는 다른 피해 누적 입력을 채우지 않는다(사용자 결정: 서로 발동시키는 고리 방지).
+    const damageInputs = new Set(
+      this.board
+        .inputs()
+        .filter((c) => this.board.get(c.r, c.c)!.trigger === 'damage')
+        .map(cellKey),
+    );
     for (const cell of this.board.inputs()) {
       const part = this.board.get(cell.r, cell.c)!;
       const me = cellKey(cell);
@@ -706,7 +713,7 @@ export class Game {
       } else if (part.trigger === 'hits' || part.trigger === 'damage') {
         need = cd * (part.per ?? 1);
         gain = events
-          .filter((e) => e.source !== me)
+          .filter((e) => e.source !== me && !(part.trigger === 'damage' && damageInputs.has(e.source)))
           .reduce((s, e) => s + (part.trigger === 'hits' ? e.hits : e.damage), 0);
       } else if (part.trigger === 'kill' || part.trigger === 'hurt' || part.trigger === 'graze') {
         need = cd * (part.per ?? 1);

@@ -346,3 +346,28 @@ describe('orbit entry', () => {
     for (const r of d) expect(r).toBeCloseTo(SPLIT_ORBIT_RADIUS, 0);
   });
 });
+
+describe('damage stack input', () => {
+  it('does not fill from another damage stack input, only from other wires', () => {
+    const { game } = setup(
+      [
+        [0, 0, 'in-timer'],
+        [1, 0, 'in-damage'],
+        [3, 0, 'in-damage'],
+      ],
+      [],
+      [],
+    );
+    const g = game as unknown as { events: { source: string; hits: number; damage: number }[]; runInputs(dt: number, moved: number): void };
+    const fire = vi.spyOn(game as never, 'fire' as never).mockReturnValue(true as never);
+    const fired = () => fire.mock.calls.map((c) => `${(c[0] as { r: number }).r}`);
+    g.events = [{ source: '1,0', hits: 0, damage: 1000 }];
+    g.runInputs(0, 0);
+    expect(fired()).not.toContain('3');
+    fire.mockClear();
+    g.events = [{ source: '0,0', hits: 0, damage: 1000 }];
+    g.runInputs(0, 0);
+    expect(fired()).toContain('1');
+    expect(fired()).toContain('3');
+  });
+});
