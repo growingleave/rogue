@@ -1,15 +1,20 @@
 // 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
 import type { Board } from './board';
-import { PARTS, PART_BY_ID, gradable, inShop, type Grade } from './parts';
+import { PARTS, PART_BY_ID, baseId, gradable, inShop, type Grade } from './parts';
 import { PART_VALUE } from './values';
 
 // 가격은 피해 측정값(src/values.ts)에서 나온다.
 // 효과·독립 파츠: 4 + 8 × DPS 증가율. 예: +30% → 6골드, +140% → 15골드.
 // 입력 파츠: 6 + 8 × (혼자 쓸 때 DPS / 타이머 DPS). 새 와이어를 하나 더 만드는 값이다.
 // 계수 배율 파츠: 범위 안 여러 파츠에 걸리므로 가장 좋은 경우의 증가율을 2배로 본다.
+// 아직 가치를 재지 않은 파츠의 임시 가격(측정은 사용자가 말할 때만). 강화형 ×1.2, 저하형 ×0.75.
+export const PRICE_OVERRIDE: Record<string, number> = { flame: 14, arc: 10 };
+
 export function partPrice(id: string): number {
   const p = PART_BY_ID.get(id);
   if (!p) return 0;
+  const fixed = PRICE_OVERRIDE[baseId(p)];
+  if (fixed !== undefined && PART_VALUE[id] === undefined) return Math.round(fixed * (p.grade === 1 ? 1.2 : p.grade === -1 ? 0.75 : 1));
   const v = PART_VALUE[id] ?? 0;
   let price: number;
   if (p.kind === 'input') price = 6 + 8 * v;
@@ -42,9 +47,23 @@ export const SHOP_LEVELS: { offers: number; price: number }[] = [
 export const rerollPrice = (rerolls: number) => 2 + rerolls;
 
 // 등급 확률: 웨이브가 지날수록 강화형이 늘고 저하형이 준다.
+// 상점에서 파츠를 강화할 수 있게 되어 강화형 확률을 줄였다(사용자 요청, 임시: 2% → 최대 15%).
 export function gradeOdds(wave: number): { up: number; down: number } {
-  return { up: Math.min(0.35, 0.05 + 0.015 * wave), down: Math.max(0.1, 0.3 - 0.01 * wave) };
+  return { up: Math.min(0.15, 0.02 + 0.006 * wave), down: Math.max(0.1, 0.3 - 0.01 * wave) };
 }
+
+// 파츠 강화: 한 등급 위로(저하형 → 보통 → 강화형). 강화형이거나 등급이 없는 파츠는 null.
+export function upgradeOf(id: string): string | null {
+  const p = PART_BY_ID.get(id);
+  if (!p || !gradable(p) || p.grade === 1) return null;
+  return p.grade === -1 ? baseId(p) : `${p.id}+`;
+}
+
+// 강화 가격(임시): 원래 파츠 가격의 절반, 최소 3골드.
+export const upgradePrice = (id: string) => {
+  const p = PART_BY_ID.get(id);
+  return p ? Math.max(3, Math.round(partPrice(baseId(p)) / 2)) : 0;
+};
 
 export interface Offer {
   id: string;
@@ -154,6 +173,23 @@ export class Run {
     this.gold -= next.price;
     this.step++;
     board.resize(next.rows, next.cols);
+    return true;
+  }
+
+  // 파츠 강화: 보유 파츠(where = 'inv') 또는 판의 칸(where = 칸)에 놓인 파츠를 한 등급 올린다.
+  // 판의 파츠는 와이어를 그대로 둔 채 바꾼다.
+  upgrade(id: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    const up = upgradeOf(id);
+    const price = upgradePrice(id);
+    if (!up || this.gold < price) return false;
+    if (where === 'inv') {
+      if (!this.take(id)) return false;
+      this.put(up);
+    } else {
+      if (board.get(where.r, where.c)?.id !== id) return false;
+      board.replace(where.r, where.c, up);
+    }
+    this.gold -= price;
     return true;
   }
 

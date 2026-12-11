@@ -226,7 +226,7 @@ function startGame(): void {
   }
 
   function drawShop(): void {
-    renderShop(shop, run, {
+    renderShop(shop, run, board, {
       buy: (i) => {
         if (run.buy(i)) refreshAll();
       },
@@ -239,6 +239,9 @@ function startGame(): void {
       },
       levelUp: () => {
         if (run.levelUpShop()) refreshAll();
+      },
+      upgrade: (id, where) => {
+        if (run.upgrade(id, board, where)) refreshAll();
       },
       expand: () => {
         if (run.expand(board)) {

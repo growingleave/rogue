@@ -1,7 +1,8 @@
 // 웨이브 사이 상점 화면. 전투 화면 위에 겹쳐 보인다.
 import { PART_BY_ID, partGroup, statLines } from './parts';
 import { TABS, fillStat } from './ui';
-import { rerollPrice, type Run } from './shop';
+import { rerollPrice, upgradeOf, upgradePrice, type Run } from './shop';
+import type { Board } from './board';
 
 export interface ShopHandlers {
   buy(i: number): void;
@@ -9,12 +10,13 @@ export interface ShopHandlers {
   expand(): void;
   lock(): void;
   levelUp(): void;
+  upgrade(id: string, where: 'inv' | { r: number; c: number }): void;
   close(): void;
   preview(id: string): void;
 }
 
 
-export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
+export function renderShop(root: HTMLElement, run: Run, board: Board, h: ShopHandlers): void {
   const head = el('div', 'shop-head');
   head.append(
     el('strong', '', run.wave === 0 ? '출발 준비' : '상점'),
@@ -64,8 +66,30 @@ export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
   close.addEventListener('click', h.close);
   actions.append(reroll, lock, level, expand, close);
 
+  // 파츠 강화: 판과 보유 목록의 파츠를 한 등급 올린다(저하형 → 보통 → 강화형).
+  const ups = el('div', 'upgrades');
+  const items: { id: string; where: 'inv' | { r: number; c: number }; place: string }[] = [];
+  for (let r = 0; r < board.rows; r++) {
+    for (let c = 0; c < board.cols; c++) {
+      const id = board.get(r, c)?.id;
+      if (id && upgradeOf(id)) items.push({ id, where: { r, c }, place: '판' });
+    }
+  }
+  for (const id of run.inventory.keys()) if (upgradeOf(id)) items.push({ id, where: 'inv', place: '보유' });
+  ups.append(el('strong', 'upgrades-title', items.length ? '파츠 강화' : '파츠 강화: 강화할 파츠 없음'));
+  for (const it of items) {
+    const price = upgradePrice(it.id);
+    const from = PART_BY_ID.get(it.id)!;
+    const to = PART_BY_ID.get(upgradeOf(it.id)!)!;
+    const b = el('button', 'tool upgrade', `${it.place} ${from.name} → ${to.name} ${price}골드`) as HTMLButtonElement;
+    b.disabled = run.gold < price;
+    b.addEventListener('click', () => h.upgrade(it.id, it.where));
+    b.addEventListener('mouseenter', () => h.preview(to.id));
+    ups.append(b);
+  }
+
   const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나가면 지도로 돌아간다.');
-  root.replaceChildren(head, actions, cards, tip);
+  root.replaceChildren(head, actions, cards, ups, tip);
 }
 
 function el(tag: string, cls: string, text?: string): HTMLElement {

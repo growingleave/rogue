@@ -885,9 +885,10 @@ export function scalePart(p: PartDef, k: number): PartDef {
   return out;
 }
 
-// 강화형: 장점 ×1.5, 단점 ×0.6. 저하형: 장점 ×0.7, 단점 ×1.3. 입력 파츠는 기본 피해 ×1.3 / ×0.75. (모두 임시값)
+// 강화형: 단점은 그대로 두고 장점만 ×1.2(사용자 결정: 장점만 조금씩, 수치는 임시). 입력 파츠는 공격력 ×1.2.
+// 저하형: 장점 ×0.7, 단점 ×1.3, 입력 파츠는 공격력 ×0.75. (임시값)
 export const GRADE_RULE = {
-  1: { good: 1.5, bad: 0.6, input: 1.3, suffix: '+', label: '강화형' },
+  1: { good: 1.2, bad: 1, input: 1.2, suffix: '+', label: '강화형' },
   [-1]: { good: 0.7, bad: 1.3, input: 0.75, suffix: '-', label: '저하형' },
 } as const;
 
@@ -902,7 +903,7 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
     name: `${p.name}${rule.suffix}`,
     grade: g,
     base: p.id,
-    desc: `${rule.label}: 장점 ×${rule.good}, 단점 ×${rule.bad}. ${p.desc}`,
+    desc: `${rule.label}: ${rule.bad === 1 ? `장점 ×${rule.good}` : `장점 ×${rule.good}, 단점 ×${rule.bad}`}. ${p.desc}`,
   };
   const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
   if (p.kind === 'input') {
@@ -939,7 +940,8 @@ export const gradable = (p: PartDef) => p.coefScale === undefined;
 export const HIDDEN_PARTS = new Set(['swing']);
 
 // 시험 중인 파츠: 테스트 모드 파츠 목록에만 나오고, 게임 모드(상점·인벤토리)에는 나오지 않는다.
-export const TEST_ONLY_PARTS = new Set(['flame', 'mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'weaken', 'minimal', 'arc']);
+// 화염방사·전류는 시너지(불바다·뇌전)에 필요해 게임 모드에도 넣었다(사용자 요청).
+export const TEST_ONLY_PARTS = new Set(['mine', 'echo', 'rhythm', 'closeshot', 'crisis', 'weaken', 'minimal']);
 
 // 게임 모드 상점에 나오는 파츠인지.
 export const inShop = (p: PartDef) => !HIDDEN_PARTS.has(p.id) && !TEST_ONLY_PARTS.has(p.id);
@@ -988,7 +990,6 @@ export const SYNERGIES: Synergy[] = [
         more: `가득 차면 폭발(공격력 ×${INFERNO_BLAST}), ${INFERNO_TIME}초 동안 받는 불 피해 +${pctOf(INFERNO_TAKEN)}, 불 피해마다 고정 피해 ${INFERNO_FIXED}`,
       },
     ],
-    testOnly: true,
   },
   {
     id: 'rot',
@@ -996,7 +997,6 @@ export const SYNERGIES: Synergy[] = [
     parts: ['shock', 'burn', 'freeze', 'poison'],
     desc: `맞은 적은 ${ROT_TIME}초 동안 걸린 상태이상 1종마다 받는 피해 증가`,
     tiers: ROT_PER.map((v, i) => ({ count: i + 2, text: `+${pctOf(v)}` })),
-    testOnly: true,
   },
   {
     id: 'storm',
@@ -1006,7 +1006,6 @@ export const SYNERGIES: Synergy[] = [
       { count: 2, text: `전기 피해(전류·감전·낙뢰) +${pctOf(STORM_VOLT)}` },
       { count: 3, text: `감전된 적끼리 전기 줄로 이어져, 줄에 닿은 적에게 ${NET_TICK}초마다 공격력 × ${NET_COEF}` },
     ],
-    testOnly: true,
   },
 ];
 

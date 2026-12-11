@@ -395,7 +395,9 @@ describe('new boosts', () => {
   });
 
   it('treats wider scatter as a downside when grading', () => {
-    expect(PART_BY_ID.get('wild+')!.mod!.scatter).toBeLessThan(PART_BY_ID.get('wild')!.mod!.scatter!);
+    // 강화형은 단점(흔들림)을 그대로 두고 장점(공격력)만 올린다.
+    expect(PART_BY_ID.get('wild+')!.mod!.scatter).toBe(PART_BY_ID.get('wild')!.mod!.scatter!);
+    expect(PART_BY_ID.get('wild+')!.mod!.damageMul!).toBeGreaterThan(PART_BY_ID.get('wild')!.mod!.damageMul!);
     expect(PART_BY_ID.get('wild-')!.mod!.scatter).toBeGreaterThan(PART_BY_ID.get('wild')!.mod!.scatter!);
     expect(statLines(PART_BY_ID.get('wild')!).find((l) => l.text.startsWith('방향'))?.tone).toBe('bad');
   });

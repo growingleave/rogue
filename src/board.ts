@@ -176,6 +176,8 @@ export class Board {
   private loadStats = new Map<string, LoadStat>();
   // 테스트 모드 판: 시험 중 시너지도 발동한다.
   testMode = false;
+  // 시너지를 끈다(시너지 없는 기준값을 잴 때).
+  noSynergy = false;
 
   constructor(
     public rows = 4,
@@ -218,6 +220,12 @@ export class Board {
       this.cutWiresAt(here);
       this.wires.set(cellKey(here), []);
     }
+  }
+
+  // 같은 종류의 파츠로 바꾼다(파츠 강화). 와이어와 부하 설정은 그대로 둔다.
+  replace(r: number, c: number, id: string): void {
+    if (!this.inBounds(r, c) || PART_BY_ID.get(id)?.kind !== this.get(r, c)?.kind) return;
+    this.cells[r * this.cols + c] = id;
   }
 
   clear(): void {
@@ -366,10 +374,12 @@ export class Board {
     });
   }
 
-  // 이 판에서 쓸 수 있는 시너지(게임 모드에서는 시험 중 시너지를 뺀다).
+  // 이 판에서 쓸 수 있는 시너지(게임 모드에서는 시험 중 시너지를 뺀다). noSynergy면 하나도 없다(시험·측정용).
   synergies(): Synergy[] {
+    if (this.noSynergy) return [];
     return SYNERGIES.filter((syn) => this.testMode || !syn.testOnly);
   }
+
 
   // 시너지 줄: 같은 시너지의 서로 다른 파츠가 와이어에 사이 칸 없이 연달아 붙은 구간들 [from, to).
   // 다른 시너지가 이미 가져간 칸(claimed)은 끊긴 칸으로 본다.

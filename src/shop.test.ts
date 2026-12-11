@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
-import { BOARD_STEPS, Run, SHOP_LEVELS, partPrice, rerollPrice, sellPrice } from './shop';
+import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, upgradeOf, upgradePrice } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -10,11 +10,11 @@ const seq = (...xs: number[]) => {
 };
 
 describe('graded parts', () => {
-  it('grows upsides and shrinks downsides for the upgraded grade', () => {
+  it('grows only upsides for the upgraded grade, leaving downsides alone', () => {
     const od = gradePart(PART_BY_ID.get('overdrive')!, 1);
     expect(od.id).toBe('overdrive+');
-    expect(od.mod!.damageMul).toBeCloseTo(2.2);
-    expect(od.mod!.rate).toBeCloseTo(-0.18);
+    expect(od.mod!.damageMul).toBeCloseTo(1 + 0.8 * 1.2);
+    expect(od.mod!.rate).toBeCloseTo(-0.3);
   });
 
   it('shrinks upsides and grows downsides for the degraded grade', () => {
@@ -24,9 +24,9 @@ describe('graded parts', () => {
   });
 
   it('keeps counts whole and gives inputs more or less base damage', () => {
-    expect(gradePart(PART_BY_ID.get('shotgun')!, 1).mod!.extraCount).toBe(3);
+    expect(gradePart(PART_BY_ID.get('shotgun')!, 1).mod!.extraCount).toBe(2);
     expect(gradePart(PART_BY_ID.get('shotgun')!, -1).mod!.extraCount).toBe(1);
-    expect(gradePart(PART_BY_ID.get('in-timer')!, 1).damage).toBe(13);
+    expect(gradePart(PART_BY_ID.get('in-timer')!, 1).damage).toBe(12);
     expect(gradePart(PART_BY_ID.get('in-timer')!, -1).damage).toBe(7.5);
   });
 
@@ -41,9 +41,9 @@ describe('graded parts', () => {
 });
 
 describe('prices', () => {
-  it('prices every part from its measured value', () => {
+  it('prices every part from its measured value, or a temporary price until measured', () => {
     for (const p of ALL_PARTS) {
-      expect(PART_VALUE[p.id], p.id).toBeTypeOf('number');
+      if (PRICE_OVERRIDE[p.base ?? p.id] === undefined) expect(PART_VALUE[p.id], p.id).toBeTypeOf('number');
       expect(partPrice(p.id), p.id).toBeGreaterThanOrEqual(2);
     }
   });
@@ -157,5 +157,39 @@ describe('shop lock and level', () => {
     run.openShop();
     expect(run.levelUpShop()).toBe(false);
     expect(run.shopLevel).toBe(0);
+  });
+});
+
+describe('part upgrade in the shop', () => {
+  it('raises a part one grade: degraded -> normal -> upgraded, and not past that', () => {
+    expect(upgradeOf('rapid-')).toBe('rapid');
+    expect(upgradeOf('rapid')).toBe('rapid+');
+    expect(upgradeOf('rapid+')).toBeNull();
+    expect(upgradeOf('scale-up')).toBeNull();
+  });
+
+  it('upgrades owned parts and board parts, keeping the wire, for gold', () => {
+    const run = new Run(() => 0.5);
+    run.gold = 100;
+    run.put('explode');
+    expect(run.upgrade('explode', new Board(3, 3), 'inv')).toBe(true);
+    expect(run.count('explode')).toBe(0);
+    expect(run.count('explode+')).toBe(1);
+    expect(run.gold).toBe(100 - upgradePrice('explode'));
+    const board = new Board(3, 3);
+    board.set(1, 0, 'in-timer');
+    board.set(1, 1, 'rapid');
+    board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
+    expect(run.upgrade('in-timer', board, { r: 1, c: 0 })).toBe(true);
+    expect(board.get(1, 0)!.id).toBe('in-timer+');
+    expect(board.wire({ r: 1, c: 0 })).toEqual([{ r: 1, c: 1 }]);
+    run.gold = 0;
+    expect(run.upgrade('rapid', board, { r: 1, c: 1 })).toBe(false);
+    expect(board.get(1, 1)!.id).toBe('rapid');
+  });
+
+  it('makes upgraded parts rarer in the shop', () => {
+    expect(gradeOdds(1).up).toBeLessThan(0.05);
+    expect(gradeOdds(20).up).toBeLessThanOrEqual(0.15);
   });
 });

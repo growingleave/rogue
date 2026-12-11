@@ -271,10 +271,10 @@ describe('synergy tiers and sharing', () => {
     expect(q.rot.count).toBe(2);
   });
 
-  it('is off in game mode while it is being tested', () => {
+  it('works in game mode too', () => {
     const { board } = setup(['shock', 'freeze', 'poison'], []);
     board.testMode = false;
-    expect(board.synergiesOn(at(1, 0))).toEqual([]);
+    expect(board.synergiesOn(at(1, 0)).some((r) => r.active)).toBe(true);
   });
 });
 
@@ -313,7 +313,7 @@ describe('arc and synergy: storm (arc + strike + shock)', () => {
   // 낙뢰 한 번 뒤의 피해. synergy = false면 시너지를 끈다.
   const strikeRun = (effects: string[], spots: { x: number; y: number; hp: number }[], synergy = true) => {
     const s = setup(effects, spots);
-    s.board.testMode = synergy;
+    s.board.noSynergy = !synergy;
     run(s.game, 1.6);
     return s;
   };
