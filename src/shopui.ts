@@ -1,7 +1,7 @@
 // 전투가 끝날 때마다 열리는 상점 화면과 정비 칸 화면. 전투 화면 위에 겹쳐 보인다.
-import { PART_BY_ID, partGroup, statLines } from './parts';
+import { ENCHANTS, PART_BY_ID, partGroup, statLines } from './parts';
 import { TABS, fillStat } from './ui';
-import { REPAIR, convertPrice, repairPrice, rerollPrice, sellPrice, upgradeOf, upgradePrice, type Run } from './shop';
+import { ENCHANT_PRICE, REPAIR, convertPrice, repairPrice, rerollPrice, sellPrice, upgradeOf, upgradePrice, type Run } from './shop';
 import type { Board } from './board';
 
 export interface ShopHandlers {
@@ -22,6 +22,9 @@ export interface MaintHandlers {
   cancel(): void;
   convert(id: string, where: Where): void;
   sell(id: string, where: Where): void;
+  // 인챈트 고르기(다시 누르면 취소)와 고른 인챈트 붙이기.
+  chooseEnchant(i: number): void;
+  enchant(id: string, where: Where): void;
   close(): void;
   preview(id: string): void;
 }
@@ -87,7 +90,7 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
 }
 
 // 정비 칸: 판과 보유 목록의 파츠를 골드로 강화한다.
-export function renderMaint(root: HTMLElement, run: Run, board: Board, ask: Owned | null, h: MaintHandlers): void {
+export function renderMaint(root: HTMLElement, run: Run, board: Board, ask: Owned | null, chosen: number | null, h: MaintHandlers): void {
   const head = el('div', 'shop-head');
   head.append(el('strong', '', '정비'), el('span', 'gold', `골드 ${run.gold}`));
   const close = el('button', 'tool go', '정비 마치기');
@@ -101,6 +104,20 @@ export function renderMaint(root: HTMLElement, run: Run, board: Board, ask: Owne
     const price = upgradePrice(ask.id);
     top.push(compareBox(ask.id, upgradeOf(ask.id)!, `확인 (${price}골드)`, run.gold >= price, h.confirm, h.cancel));
   }
+
+  // 인챈트 판매: 고른 뒤 파츠 카드의 붙이기 버튼으로 붙인다.
+  const offer = chosen === null ? null : run.enchantOffers[chosen] ?? null;
+  const enchRow = el('div', 'pick-grid');
+  run.enchantOffers.forEach((o, i) => {
+    const d = ENCHANTS[o.id];
+    const b = el('button', `tool enchant-pick${chosen === i ? ' on' : ''}${o.sold ? ' sold' : ''}`) as HTMLButtonElement;
+    b.append(el('b', '', `${d.icon} ${d.name}`), el('span', '', d.desc), el('span', 'enchant-price', o.sold ? '판매됨' : `${ENCHANT_PRICE}골드`));
+    b.disabled = o.sold || run.gold < ENCHANT_PRICE;
+    b.addEventListener('click', () => h.chooseEnchant(i));
+    enchRow.append(b);
+  });
+  const enchBox = el('div', 'maint-enchants');
+  enchBox.append(el('strong', 'upgrades-title', offer ? `${ENCHANTS[offer.id].icon} ${ENCHANTS[offer.id].name}: 붙일 파츠를 고른다` : '인챈트'), enchRow);
 
   // 파츠마다 카드 하나: 강화(저하형 → 보통 → + → ++), 변환(같은 종류 랜덤 파츠), 판매.
   const cprice = convertPrice(run.converts);
@@ -132,11 +149,21 @@ export function renderMaint(root: HTMLElement, run: Run, board: Board, ask: Owne
       h.sell(it.id, it.where);
     });
     btns.append(up, conv, sell);
+    if (offer) {
+      const has = !!part2(it.id).enchant;
+      const put = el('button', 'buy enchant-put', has ? '인챈트 있음' : `✧ 붙이기 ${ENCHANT_PRICE}골드`) as HTMLButtonElement;
+      put.disabled = has || run.gold < ENCHANT_PRICE;
+      put.addEventListener('click', (e) => {
+        e.stopPropagation();
+        h.enchant(it.id, it.where);
+      });
+      btns.prepend(put);
+    }
     card.append(btns);
     cards.append(card);
   }
 
-  root.replaceChildren(head, ...top, tip, cards, actions);
+  root.replaceChildren(head, ...top, enchBox, tip, cards, actions);
   if (top.length) root.scrollTop = 0;
 }
 

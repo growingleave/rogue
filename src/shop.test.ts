@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
-import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice, convertOf, convertPrice } from './shop';
+import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice, convertOf, convertPrice, ENCHANT_PRICE, MAINT_ENCHANTS } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -250,6 +250,30 @@ describe('maintenance: convert and sell', () => {
     expect(run.gold).toBe(100 - 3 - 3 - 5);
     run.enterMaint();
     expect(convertPrice(run.converts)).toBe(3);
+  });
+
+  it('offers 3 different enchants per visit, each sold once', () => {
+    const run = new Run(seq(0.1, 0.5, 0.9, 0.3));
+    run.enterMaint();
+    const ids = run.enchantOffers.map((o) => o.id);
+    expect(ids).toHaveLength(MAINT_ENCHANTS);
+    expect(new Set(ids).size).toBe(MAINT_ENCHANTS);
+    run.gold = ENCHANT_PRICE * 2;
+    const board = new Board(3, 3);
+    board.set(1, 1, 'rapid');
+    expect(run.buyEnchant(0, 'rapid', board, { r: 1, c: 1 })).toBe(true);
+    expect(board.get(1, 1)!.id).toBe(`rapid*${ids[0]}`);
+    expect(run.gold).toBe(ENCHANT_PRICE);
+    // 이미 판 인챈트, 이미 인챈트가 붙은 파츠에는 안 된다.
+    run.put('explode');
+    expect(run.buyEnchant(0, 'explode', board, 'inv')).toBe(false);
+    expect(run.buyEnchant(1, `rapid*${ids[0]}`, board, { r: 1, c: 1 })).toBe(false);
+    expect(run.gold).toBe(ENCHANT_PRICE);
+    expect(run.buyEnchant(1, 'explode', board, 'inv')).toBe(true);
+    expect(run.buyEnchant(2, `explode*${ids[1]}`, board, 'inv')).toBe(false);
+    expect(run.gold).toBe(0);
+    run.enterMaint();
+    expect(run.enchantOffers.every((o) => !o.sold)).toBe(true);
   });
 
   it('sells parts from the board too', () => {

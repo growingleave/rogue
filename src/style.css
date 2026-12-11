@@ -1514,6 +1514,26 @@ select {
   color: #c39bff;
 }
 
+.enchant-pick.sold {
+  opacity: 0.45;
+}
+
+.enchant-price {
+  color: #ffd76a;
+}
+
+.maint-enchants {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.buy.enchant-put {
+  border-color: #c39bff;
+  color: #c39bff;
+}
+
 /* 인챈트가 붙은 파츠: 보라색 점선 테두리 */
 .enchanted {
   outline: 1px dashed #c39bff;

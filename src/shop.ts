@@ -1,6 +1,6 @@
 // 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
 import type { Board } from './board';
-import { PARTS, PART_BY_ID, baseId, gradable, inShop, keepEnchant, splitEnchant, withEnchant, type EnchantId, type Grade } from './parts';
+import { ENCHANT_IDS, PARTS, PART_BY_ID, baseId, gradable, inShop, keepEnchant, splitEnchant, withEnchant, type EnchantId, type Grade } from './parts';
 import { PART_VALUE } from './values';
 
 // 가격은 피해 측정값(src/values.ts)에서 나온다.
@@ -137,6 +137,10 @@ export function rollOffer(wave: number, rng: () => number): Offer {
 export const START_GOLD = 10;
 
 // 한 판의 상태. 판(Board)에 놓인 파츠는 판이 들고, 놓지 않은 파츠는 inventory가 든다.
+// 정비 칸 인챈트: 들어갈 때마다 3개, 하나에 15골드(임시).
+export const MAINT_ENCHANTS = 3;
+export const ENCHANT_PRICE = 15;
+
 export class Run {
   gold = START_GOLD;
   wave = 0;
@@ -148,6 +152,8 @@ export class Run {
   converts = 0;
   // 보상으로 받은 무료 새로고침(상점을 넘어 남는다).
   freeRerolls = 0;
+  // 이번 정비 칸에서 파는 인챈트(들어올 때마다 새로 뽑는다).
+  enchantOffers: { id: EnchantId; sold: boolean }[] = [];
   // 상점 레벨(0부터). SHOP_LEVELS의 몇 번째 줄인지.
   shopLevel = 0;
   // 상점 고정: 켜 두면 다음 상점에서 팔리지 않은 파츠를 그대로 둔다(산 자리만 새로 채운다).
@@ -291,9 +297,25 @@ export class Run {
     return this.swap(id, withEnchant(id, enchant), board, where);
   }
 
-  // 정비 칸에 들어올 때: 변환 가격을 처음으로 돌린다.
+  // 정비 칸에 들어올 때: 변환 가격을 처음으로 돌리고, 팔 인챈트를 새로 뽑는다.
   enterMaint(): void {
     this.converts = 0;
+    const pool = [...ENCHANT_IDS];
+    this.enchantOffers = [];
+    for (let i = 0; i < MAINT_ENCHANTS && pool.length; i++) {
+      const [id] = pool.splice(Math.floor(this.rng() * pool.length), 1);
+      this.enchantOffers.push({ id, sold: false });
+    }
+  }
+
+  // 정비 칸 인챈트 구매: i번째 인챈트를 파츠에 바로 붙인다. 하나는 한 번만 살 수 있다.
+  buyEnchant(i: number, id: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    const offer = this.enchantOffers[i];
+    if (!offer || offer.sold || this.gold < ENCHANT_PRICE) return false;
+    if (!this.enchant(id, offer.id, board, where)) return false;
+    this.gold -= ENCHANT_PRICE;
+    offer.sold = true;
+    return true;
   }
 
   // 파츠 변환. 판의 파츠는 와이어를 그대로 둔 채 바꾼다(같은 종류라 와이어 규칙이 그대로 맞는다). 바뀐 파츠 id를 돌려준다.

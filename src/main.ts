@@ -151,6 +151,8 @@ function startGame(): void {
   let reward: { reward: Reward; parts: string[]; picked: string | null; enchants: EnchantId[]; chosen: EnchantId | null; ask: Owned | null } | null = null;
   // 정비 칸에서 강화 비교 화면을 띄운 파츠.
   let maintAsk: Owned | null = null;
+  // 정비 칸에서 고른 인챈트(run.enchantOffers의 번호).
+  let maintEnchant: number | null = null;
 
   const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
@@ -318,6 +320,7 @@ function startGame(): void {
       message = '';
       run.enterMaint();
       maintAsk = null;
+      maintEnchant = null;
       mapRoot.hidden = true;
       setPhase('maint');
       shop.hidden = false;
@@ -357,7 +360,7 @@ function startGame(): void {
       const still = w === 'inv' ? run.count(maintAsk.id) > 0 : board.get(w.r, w.c)?.id === maintAsk.id;
       if (!still) maintAsk = null;
     }
-    renderMaint(shop, run, board, maintAsk, {
+    renderMaint(shop, run, board, maintAsk, maintEnchant, {
       ask: (id, where) => {
         maintAsk = { id, where };
         ui.preview(id);
@@ -387,6 +390,21 @@ function startGame(): void {
         maintAsk = null;
         if (run.sellAt(id, board, where)) {
           ui.refresh();
+          drawMaint();
+        }
+      },
+      chooseEnchant: (i) => {
+        maintAsk = null;
+        maintEnchant = maintEnchant === i ? null : i;
+        drawMaint();
+      },
+      enchant: (id, where) => {
+        if (maintEnchant === null) return;
+        const to = withEnchant(id, run.enchantOffers[maintEnchant].id);
+        if (run.buyEnchant(maintEnchant, id, board, where)) {
+          maintEnchant = null;
+          ui.refresh();
+          ui.preview(to);
           drawMaint();
         }
       },
