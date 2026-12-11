@@ -2,6 +2,7 @@
 import { BOSSES, BossFight, bossOfWave, isBossKind, type BossKind } from './bosses';
 import { PLAYER_RADIUS, type Director, type Foe, type Game } from './game';
 import { ELITE } from './map';
+import { NO_MODS, type FieldMods } from './mutations';
 
 export type EnemyKind =
   | 'grunt'
@@ -189,13 +190,16 @@ export class WaveDirector implements Director {
   }
 
   // 구역 지도의 전투 칸. 체력은 채우지 않는다(사용자 결정: 체력 유지 + 휴식 칸).
-  startFight(level: number, game: Game, opts: { boss?: BossKind | null; elite?: boolean; title: string }): void {
+  // mods: 전투 칸 변이(src/mutations.ts). 적 체력·수는 여기서, 나머지는 game.setField로 건다.
+  startFight(level: number, game: Game, opts: { boss?: BossKind | null; elite?: boolean; title: string; mods?: FieldMods }): void {
     const elite = opts.elite ?? false;
+    const mods = opts.mods ?? NO_MODS;
     this.boss = opts.boss ?? null;
-    this.hpMul = elite ? ELITE.hp : 1;
+    this.hpMul = (elite ? ELITE.hp : 1) * mods.hp;
     this.goldMul = elite ? ELITE.gold : 1;
     this.title = opts.title;
-    this.begin(level, planWave(level, this.rng, this.boss, elite ? ELITE.budget : 1), game);
+    this.begin(level, planWave(level, this.rng, this.boss, (elite ? ELITE.budget : 1) * mods.budget), game);
+    game.setField(mods);
   }
 
   private begin(n: number, plan: Spawn[], game: Game): void {

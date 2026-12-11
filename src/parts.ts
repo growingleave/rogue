@@ -227,6 +227,10 @@ export interface PartDef {
   // 등급: 2 = 2단 강화형(++), 1 = 강화형(+), -1 = 저하형(-). base는 원래 파츠 id.
   grade?: Grade;
   base?: string;
+  // 인챈트(파츠에 하나만 붙는다). plain은 인챈트를 뗀 파츠 id, growth는 성장 인챈트가 쌓인 횟수.
+  enchant?: EnchantId;
+  plain?: string;
+  growth?: number;
 }
 
 export type Grade = 2 | 1 | -1;
@@ -900,21 +904,26 @@ const COUNT_KEYS = new Set(['extraCount', 'splitCount', 'pierce', 'omni', 'bounc
 export function gradePart(p: PartDef, g: Grade): PartDef {
   const rule = GRADE_RULE[g];
   const out: PartDef = {
-    ...p,
+    ...tweakPart(p, rule.good, rule.bad, rule.input, g > 0 ? g : 0),
     id: `${p.id}${rule.suffix}`,
     name: `${p.name}${rule.suffix}`,
     grade: g,
     base: p.id,
     desc: `${rule.label}: ${rule.bad === 1 ? `장점 ×${rule.good}` : `장점 ×${rule.good}, 단점 ×${rule.bad}`}. ${p.desc}`,
   };
-  const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
-  // 정수 능력(탄 수·전방위 방향 등): 강화할 때마다 늘어나는 양을 반올림하되 최소 1(사용자 결정, ++는 최소 2). 그 밖에는 반올림, 최소 1.
+  if (p.kind === 'input') out.desc = `${rule.label}: 공격력 ×${rule.input}. ${p.desc}`.trim();
+  return out;
+}
+
+// 장점 ×good, 단점 ×bad, 입력 파츠 공격력 ×input. 등급과 인챈트(성장·이웃·도박)가 쓴다.
+// step: 정수 능력(탄 수·전방위 방향 등)이 적어도 늘어나는 양. 강화할 때마다 늘어나는 양을 반올림하되
+// 최소 1(사용자 결정, ++는 최소 2). 0이면 그냥 반올림(최소 1).
+export function tweakPart(p: PartDef, good: number, bad: number, input: number, step = 0): PartDef {
+  const out: PartDef = { ...p };
+  const adjust = (dev: number) => dev * (dev > 0 ? good : bad);
   const countOf = (before: number, after: number) =>
-    g > 0 && before > 0 ? before + Math.max(g, Math.round(after - before)) : Math.max(1, Math.round(after));
-  if (p.kind === 'input') {
-    out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
-    out.desc = `${rule.label}: 공격력 ×${rule.input}. ${p.desc}`.trim();
-  }
+    step > 0 && before > 0 ? before + Math.max(step, Math.round(after - before)) : Math.max(1, Math.round(after));
+  if (p.kind === 'input') out.damage = Math.round((p.damage ?? 0) * input * 10) / 10;
   if (p.mod) {
     const mod: EffectMod = { ...p.mod };
     for (const key of MUL_KEYS) if (mod[key] !== undefined) mod[key] = 1 + adjust(mod[key]! - 1);
@@ -956,8 +965,114 @@ const withGrades = (p: PartDef) => (gradable(p) ? [p, gradePart(p, 1), gradePart
 // 강화형·저하형까지 게임 모드 파츠(숨긴 파츠·시험 중 파츠 제외). 상점과 게임 모드 파츠 목록이 쓴다.
 export const ALL_PARTS: PartDef[] = PARTS.filter(inShop).flatMap(withGrades);
 
-// 숨긴 파츠까지 모든 파츠를 id로 찾는다.
-export const PART_BY_ID = new Map(PARTS.flatMap(withGrades).map((p) => [p.id, p]));
+// 인챈트(사용자 결정: 태그 대신 인챈트를 뽑아 파츠에 붙인다, 와이어 순서와 상관없이 작동). 종류는 문서 후보 그대로, 수치는 모두 임시값.
+// 인챈트가 붙은 파츠의 id는 "원래 id*인챈트"(성장은 "*growth.쌓인 횟수")이고, PART_BY_ID가 처음 찾을 때 만든다.
+export type EnchantId =
+  | 'sharp'
+  | 'light'
+  | 'haste'
+  | 'leech'
+  | 'golden'
+  | 'resonance'
+  | 'neighbor'
+  | 'growth'
+  | 'burn'
+  | 'gamble'
+  | 'sturdy'
+  | 'twin';
+
+export interface EnchantDef {
+  id: EnchantId;
+  name: string;
+  icon: string;
+  desc: string;
+}
+
+export const ENCHANT = {
+  sharp: 2,
+  haste: 0.2,
+  leech: 1,
+  golden: 1,
+  neighbor: 0.1,
+  growth: 0.02,
+  growthMax: 15,
+  burn: 0.3,
+  gambleMin: 0.6,
+  gambleMax: 1.6,
+  sturdy: 0.05,
+  sturdyMin: 0.5,
+};
+
+export const ENCHANTS: Record<EnchantId, EnchantDef> = {
+  sharp: { id: 'sharp', name: '날카로움', icon: '†', desc: `이 파츠가 있는 와이어 공격력 +${ENCHANT.sharp}` },
+  light: { id: 'light', name: '경량', icon: '○', desc: '이 파츠는 부하에 세지 않는다' },
+  haste: { id: 'haste', name: '가속', icon: '≫', desc: `이 파츠가 있는 와이어 공격 속도 +${ENCHANT.haste}` },
+  leech: { id: 'leech', name: '흡혈', icon: '♡', desc: `이 와이어로 적을 처치하면 체력 +${ENCHANT.leech}` },
+  golden: { id: 'golden', name: '황금', icon: '¤', desc: `이 와이어로 적을 처치하면 골드 +${ENCHANT.golden}` },
+  resonance: { id: 'resonance', name: '공명', icon: '♪', desc: '판의 공명 수만큼 이 와이어 공격력 +1' },
+  neighbor: { id: 'neighbor', name: '이웃', icon: '✣', desc: `판에서 상하좌우로 붙은 파츠의 장점 +${ENCHANT.neighbor * 100}%` },
+  growth: { id: 'growth', name: '성장', icon: '↑', desc: `전투에서 이길 때마다 이 파츠의 장점 +${ENCHANT.growth * 100}% (최대 ${ENCHANT.growthMax}번)` },
+  burn: { id: 'burn', name: '화상', icon: '♨', desc: `이 와이어의 공격이 화상을 입힌다(초당 공격력 × ${ENCHANT.burn})` },
+  gamble: { id: 'gamble', name: '도박', icon: '⚄', desc: `전투마다 이 파츠의 장점 ×${ENCHANT.gambleMin}~×${ENCHANT.gambleMax}` },
+  sturdy: { id: 'sturdy', name: '견고', icon: '▣', desc: `받는 피해 −${ENCHANT.sturdy * 100}% (판 전체에서 겹침, 최대 −${(1 - ENCHANT.sturdyMin) * 100}%)` },
+  twin: { id: 'twin', name: '쌍둥이', icon: '∥', desc: '정비 칸에서 강화할 때 같은 파츠 하나를 함께 강화' },
+};
+
+export const ENCHANT_IDS = Object.keys(ENCHANTS) as EnchantId[];
+
+// 인챈트를 붙인 id. 이미 붙어 있으면 바꾼다.
+export function withEnchant(id: string, enchant: EnchantId, growth = 0): string {
+  const plain = id.split('*')[0];
+  return enchant === 'growth' ? `${plain}*growth.${growth}` : `${plain}*${enchant}`;
+}
+
+// 인챈트를 뗀 id와 인챈트.
+export function splitEnchant(id: string): { plain: string; enchant: EnchantId | null; growth: number } {
+  const [plain, rest] = id.split('*');
+  if (!rest) return { plain, enchant: null, growth: 0 };
+  const [e, n] = rest.split('.');
+  return { plain, enchant: e as EnchantId, growth: Number(n ?? 0) || 0 };
+}
+
+// 같은 인챈트를 새 파츠에 옮긴다(강화·변환할 때).
+export function keepEnchant(from: string, to: string): string {
+  const { enchant, growth } = splitEnchant(from);
+  return enchant ? withEnchant(to, enchant, growth) : to;
+}
+
+function makeEnchanted(id: string, plainDef: PartDef | undefined): PartDef | undefined {
+  const { plain, enchant, growth } = splitEnchant(id);
+  if (!plainDef || !enchant || !ENCHANTS[enchant]) return undefined;
+  const e = ENCHANTS[enchant];
+  const k = enchant === 'growth' ? 1 + ENCHANT.growth * growth : 1;
+  const out: PartDef = {
+    ...(k === 1 ? plainDef : tweakPart(plainDef, k, 1, k)),
+    id,
+    name: `${plainDef.name}${e.icon}${enchant === 'growth' && growth ? growth : ''}`,
+    base: plainDef.base ?? plainDef.id,
+    enchant,
+    plain,
+    growth: enchant === 'growth' ? growth : undefined,
+  };
+  return out;
+}
+
+// 숨긴 파츠까지 모든 파츠를 id로 찾는다. 인챈트가 붙은 id는 처음 찾을 때 만든다.
+class PartMap extends Map<string, PartDef> {
+  override get(id: string): PartDef | undefined {
+    const hit = super.get(id);
+    if (hit || !id.includes('*')) return hit;
+    const made = makeEnchanted(id, super.get(id.split('*')[0]));
+    if (made) super.set(id, made);
+    return made;
+  }
+
+  override has(id: string): boolean {
+    return this.get(id) !== undefined;
+  }
+}
+
+export const PART_BY_ID: Map<string, PartDef> = new PartMap(PARTS.flatMap(withGrades).map((p) => [p.id, p]));
 
 // 시너지: 정해진 파츠들을 한 와이어에 연달아(사이에 다른 칸 없이) 이으면 추가 효과가 생긴다. 순서는 상관없다.
 // 모은 개수에 따라 단계(tiers)가 있다. 한 파츠는 시너지 하나에만 센다. 수치는 임시.
@@ -1058,6 +1173,10 @@ function statLine(label: string, value: string, tone: Tone, key: StatKey, word =
 export function statLines(p: PartDef): StatLine[] {
   const out: StatLine[] = [];
   const plain = (text: string) => out.push({ text, tone: 'plain' });
+  if (p.enchant) {
+    const e = ENCHANTS[p.enchant];
+    out.push({ text: `${e.icon} ${e.name}: ${e.desc}`, tone: 'good' });
+  }
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
     const n = num(cd * (p.per ?? 1));

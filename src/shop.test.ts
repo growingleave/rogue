@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
-import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice } from './shop';
+import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice, convertOf, convertPrice } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -217,3 +217,49 @@ describe('part upgrade at the maintenance node', () => {
     expect(gradeOdds(20).up).toBeLessThanOrEqual(0.15);
   });
 });
+
+describe('maintenance: convert and sell', () => {
+  it('converts into a different part of the same kind, keeping the grade', () => {
+    for (let i = 0; i < 40; i++) {
+      const rng = () => (i + 0.5) / 40;
+      const a = PART_BY_ID.get(convertOf('rapid+', rng)!)!;
+      expect(a.kind).toBe('effect');
+      expect(a.base ?? a.id).not.toBe('rapid');
+      if (a.base) expect(a.grade).toBe(1);
+      const b = PART_BY_ID.get(convertOf('in-timer', rng)!)!;
+      expect(b.kind).toBe('input');
+      expect(b.id).not.toBe('in-timer');
+      expect(PART_BY_ID.get(convertOf('shotgun++', rng)!)!.grade ?? 2).toBe(2);
+    }
+  });
+
+  it('raises the convert price after the first two, and resets it on entering maintenance', () => {
+    expect([0, 1, 2, 3].map(convertPrice)).toEqual([3, 3, 5, 7]);
+    const run = new Run(() => 0.3);
+    run.gold = 100;
+    const board = new Board(3, 3);
+    board.set(1, 0, 'in-timer');
+    board.set(1, 1, 'rapid');
+    board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
+    const to = run.convert('rapid', board, { r: 1, c: 1 })!;
+    expect(board.get(1, 1)!.id).toBe(to);
+    expect(board.wire({ r: 1, c: 0 })).toEqual([{ r: 1, c: 1 }]);
+    run.put('explode');
+    run.convert('explode', board, 'inv');
+    run.convert([...run.inventory.keys()][0], board, 'inv');
+    expect(run.gold).toBe(100 - 3 - 3 - 5);
+    run.enterMaint();
+    expect(convertPrice(run.converts)).toBe(3);
+  });
+
+  it('sells parts from the board too', () => {
+    const run = new Run(() => 0.3);
+    const board = new Board(3, 3);
+    board.set(1, 1, 'rapid');
+    const gold = run.gold;
+    expect(run.sellAt('rapid', board, { r: 1, c: 1 })).toBe(true);
+    expect(board.get(1, 1)).toBeNull();
+    expect(run.gold).toBe(gold + sellPrice('rapid'));
+  });
+});
+

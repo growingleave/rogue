@@ -2,7 +2,8 @@ import { activate, cellKey, intervalOf, BASE_ATTACK, type AttackSpec, type Board
 import type { Input } from './input';
 import { distToPath, forkPaths, laserPath, type Point } from './laser';
 import { ACTION_SHEET, PLAYER_DRAW_HEIGHT, WALK_SHEET, loadPlayerSheets, sheetImage, type Sheet } from './sprites';
-import { FORM_NAME, MIN_MUL } from './parts';
+import { ENCHANT, FORM_NAME, MIN_MUL } from './parts';
+import { NO_MODS, type FieldMods } from './mutations';
 import { Vfx } from './vfx';
 import {
   AURA_RADIUS,
@@ -388,6 +389,10 @@ export class Game {
   // 체력은 웨이브 모드에서만 줄어든다. 수치는 임시값.
   maxHp = 100;
   hp = 100;
+  // 황금 인챈트로 얻은 골드(게임 모드가 받는다).
+  onEnchantGold: (n: number) => void = () => {};
+  // 이번 전투 칸의 변이 배수(src/mutations.ts). 전투가 끝나면 NO_MODS로 돌린다.
+  field: FieldMods = NO_MODS;
   invuln = 0;
   // 웨이브 사이 정비 시간: 적이 없으니 공격을 쏘지 않고 이동만 한다.
   calm = false;
@@ -516,14 +521,22 @@ export class Game {
     return 1 - f.weak * (f.boss ? 0.5 : 1);
   }
 
+  // 전투 칸 변이를 건다. 부하 변이는 판이 들고 있다(판 화면의 부하 표시에도 보인다).
+  setField(mods: FieldMods): void {
+    this.field = mods;
+    this.board.loadExtra = mods.load;
+  }
+
   speedFactor(f: Foe): number {
     if (f.stunUntil > this.time) return 0;
-    return f.slowUntil > this.time ? 1 - f.slow : 1;
+    return (f.slowUntil > this.time ? 1 - f.slow : 1) * this.field.speed;
   }
 
   // 적이 플레이어를 맞힌다. 맞은 뒤 잠깐은 다시 맞지 않는다.
   hurtPlayer(amount: number): void {
     if (this.invuln > 0 || this.hp <= 0) return;
+    // 견고 인챈트: 판에 붙은 수만큼 받는 피해가 준다.
+    amount *= this.field.hurt * Math.max(ENCHANT.sturdyMin, 1 - ENCHANT.sturdy * this.board.countEnchant('sturdy'));
     this.hp = Math.max(0, this.hp - amount);
     this.invuln = INVULN_TIME;
     this.hurts++;
@@ -732,6 +745,7 @@ export class Game {
   // echo: 메아리로 한 번 더 도는 신호. 메아리 파츠는 빼고 돌아서 다시 메아리를 부르지 않는다.
   private fire(cell: Cell, echo = false): boolean {
     const act = activate(this.board, cell);
+    if (act) act.attack.range *= this.field.range;
     const target = act ? this.aimAt(act.attack) : null;
     if (!act || !target) return false;
     const source = cellKey(cell);
@@ -1278,7 +1292,7 @@ export class Game {
     if (a.executeAt > 0 && !d.dead && !d.boss && d.hp <= d.maxHp * a.executeAt) {
       this.floater(d.x, d.y - d.r - 10, '처형', '#ff9fb0');
       if (Number.isFinite(d.hp)) this.tallyAdd('처형', d.hp, source);
-      this.hurtFoe(d, d.hp);
+      this.hurtFoe(d, d.hp, source);
     }
   }
 
@@ -1450,7 +1464,7 @@ export class Game {
     if (this.showDamage) {
       this.floaters.push({ x: d.x + (Math.random() - 0.5) * 30, y: d.y - d.r - 14, text: `${INFERNO_FIXED}`, color: '#ffd08a', life: 0.6 });
     }
-    this.hurtFoe(d, INFERNO_FIXED);
+    this.hurtFoe(d, INFERNO_FIXED, source);
   }
 
   private burn(d: Foe, dps: number, source: string, inferno = false): void {
@@ -1760,16 +1774,30 @@ export class Game {
       });
     }
     const before = Math.max(0, d.hp);
-    this.hurtFoe(d, amount);
+    this.hurtFoe(d, amount, source);
     return before === Infinity ? amount : before - Math.max(0, d.hp);
   }
 
-  private hurtFoe(d: Foe, amount: number): void {
+  // source: 피해를 준 입력 칸. 그 와이어의 흡혈·황금 인챈트가 처치에 반응한다(지속 피해 처치는 세지 않는다).
+  private hurtFoe(d: Foe, amount: number, source?: string): void {
     d.hp -= amount;
     if (d.hp <= 0 && !d.dead) {
       d.dead = true;
       this.kills++;
       this.director.onKill?.(d, this);
+      if (source) this.killEnchants(d, source);
+    }
+  }
+
+  private killEnchants(d: Foe, source: string): void {
+    const [r, c] = source.split(',').map(Number);
+    const ench = this.board.enchantsOn({ r, c });
+    const leech = ench.filter((e) => e === 'leech').length * ENCHANT.leech;
+    const gold = ench.filter((e) => e === 'golden').length * ENCHANT.golden;
+    if (leech > 0 && this.hp > 0) this.hp = Math.min(this.maxHp, this.hp + leech);
+    if (gold > 0) {
+      this.onEnchantGold(gold);
+      this.floater(d.x, d.y - d.r - 16, `+${gold}`, '#ffd76a');
     }
   }
 
@@ -2295,6 +2323,16 @@ export class Game {
     }
     g.globalAlpha = 1;
     g.restore();
+    // 안개 변이: 플레이어 주변만 밝고 멀수록 어둡다(보이는 것만, 판정에는 쓰지 않는다).
+    if (this.field.range < 1 && !this.calm) {
+      const px = this.player.x - this.cam.x;
+      const py = this.player.y - this.cam.y;
+      const fog = g.createRadialGradient(px, py, 120, px, py, Math.max(this.w, this.h) * 0.6);
+      fog.addColorStop(0, 'rgba(150, 165, 180, 0)');
+      fog.addColorStop(1, 'rgba(150, 165, 180, 0.45)');
+      g.fillStyle = fog;
+      g.fillRect(0, 0, this.w, this.h);
+    }
     this.vfx.drawScreen(g, this.w, this.h);
 
     const joy = this.input.joy;

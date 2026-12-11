@@ -1322,6 +1322,92 @@ select {
   }
 }
 
+/* 지도: 변이 표식과 칸 자세히 보기 */
+.map-node.selected {
+  opacity: 1;
+  outline: 2px solid #fff;
+}
+
+.map-muts {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: #3a1830;
+  color: #ff8fd6;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 1px;
+}
+
+.map-reward {
+  position: absolute;
+  top: -8px;
+  left: -6px;
+  width: 14px;
+  border-radius: 6px;
+  background: #3a3010;
+  color: #ffd76a;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.map-detail {
+  position: sticky;
+  top: -14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0d1d33;
+}
+
+.map-detail.empty {
+  color: var(--muted);
+}
+
+.map-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.map-level,
+.map-detail .muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.map-detail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.map-detail-list li {
+  margin: 2px 0;
+}
+
+.map-detail-list .mut b {
+  color: #ff8fd6;
+}
+
+.map-detail-list .reward b {
+  color: #ffd76a;
+}
+
+.mut-icon {
+  display: inline-block;
+  width: 18px;
+  text-align: center;
+}
+
 /* 상점: 파츠 강화 */
 .upgrades {
   display: flex;
@@ -1338,4 +1424,98 @@ select {
 .upgrade {
   height: 30px;
   font-size: 12px;
+}
+
+/* 보상 화면 */
+.reward-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reward-body p {
+  margin: 0;
+}
+
+.pick-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pick {
+  height: 30px;
+  font-size: 12px;
+}
+
+.pick.on {
+  border-color: #ffd76a;
+  color: #ffd76a;
+}
+
+/* 정비 칸: 파츠마다 강화·변환·판매 */
+.maint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.maint-tip {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.maint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.maint-name {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.maint-max {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.enchant-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  flex: 1 1 180px;
+  max-width: 260px;
+  padding: 6px 8px;
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+}
+
+.enchant-pick.on {
+  border-color: #ffd76a;
+}
+
+.enchant-pick b {
+  color: #c39bff;
+}
+
+/* 인챈트가 붙은 파츠: 보라색 점선 테두리 */
+.enchanted {
+  outline: 1px dashed #c39bff;
+  outline-offset: -4px;
 }

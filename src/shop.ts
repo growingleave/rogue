@@ -1,6 +1,6 @@
 // 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
 import type { Board } from './board';
-import { PARTS, PART_BY_ID, baseId, gradable, inShop, type Grade } from './parts';
+import { PARTS, PART_BY_ID, baseId, gradable, inShop, keepEnchant, splitEnchant, withEnchant, type EnchantId, type Grade } from './parts';
 import { PART_VALUE } from './values';
 
 // 가격은 피해 측정값(src/values.ts)에서 나온다.
@@ -11,6 +11,9 @@ import { PART_VALUE } from './values';
 export const PRICE_OVERRIDE: Record<string, number> = { flame: 14, arc: 10 };
 
 export function partPrice(id: string): number {
+  // 인챈트가 붙어도 가격은 그대로(임시).
+  const { plain, enchant } = splitEnchant(id);
+  if (enchant) return partPrice(plain);
   const p = PART_BY_ID.get(id);
   if (!p) return 0;
   // 2단 강화형(++)은 상점에 나오지 않고 강화로만 얻는다. 되팔 때 쓰는 가격(임시): 강화형 가격 ×1.2.
@@ -57,6 +60,11 @@ export function gradeOdds(wave: number): { up: number; down: number } {
 // 파츠 강화(정비 칸): 한 등급 위로(저하형 → 보통 → + → ++). 최대 2번 강화해 ++까지(사용자 결정).
 // ++이거나 등급이 없는 파츠는 null.
 export function upgradeOf(id: string): string | null {
+  const { plain, enchant } = splitEnchant(id);
+  if (enchant) {
+    const up = upgradeOf(plain);
+    return up ? keepEnchant(id, up) : null;
+  }
   const p = PART_BY_ID.get(id);
   if (!p || !gradable(p) || p.grade === 2) return null;
   if (p.grade === -1) return baseId(p);
@@ -75,6 +83,27 @@ export const upgradePrice = (id: string) => {
 // 휴식 칸(40% 무료)보다 효율이 나쁘게 잡았다(사용자 요청).
 export const REPAIR = { heal: 0.1, price: 6, step: 3 };
 export const repairPrice = (bought: number) => REPAIR.price + REPAIR.step * bought;
+
+// 파츠 변환(정비 칸, 사용자 결정): 골드를 내고 같은 종류(입력·효과·독립)의 다른 랜덤 파츠로 바꾼다. 등급은 그대로.
+// 가격(임시): 처음 2번은 3골드, 그 뒤로 바꿀 때마다 2골드씩 오른다. 정비 칸을 나가면 처음 가격으로 돌아간다.
+export const CONVERT = { price: 3, flat: 2, step: 2 };
+export const convertPrice = (done: number) => CONVERT.price + CONVERT.step * Math.max(0, done - CONVERT.flat + 1);
+
+// 변환 결과: 같은 종류, 다른 원래 파츠, 같은 등급(등급이 없는 파츠로 바뀌면 보통).
+export function convertOf(id: string, rng: () => number = Math.random): string | null {
+  const { plain, enchant } = splitEnchant(id);
+  if (enchant) {
+    const to = convertOf(plain, rng);
+    return to ? keepEnchant(id, to) : null;
+  }
+  const p = PART_BY_ID.get(id);
+  if (!p) return null;
+  const pool = PARTS.filter((q) => inShop(q) && q.kind === p.kind && q.id !== baseId(p));
+  if (pool.length === 0) return null;
+  const q = pool[Math.floor(rng() * pool.length)];
+  if (!p.grade || !gradable(q)) return q.id;
+  return p.grade === 2 ? `${q.id}++` : `${q.id}${p.grade === 1 ? '+' : '-'}`;
+}
 
 export interface Offer {
   id: string;
@@ -115,6 +144,8 @@ export class Run {
   rerolls = 0;
   // 이번 상점에서 수리를 산 횟수.
   repairs = 0;
+  // 이번 정비 칸에서 변환한 횟수.
+  converts = 0;
   // 상점 레벨(0부터). SHOP_LEVELS의 몇 번째 줄인지.
   shopLevel = 0;
   // 상점 고정: 켜 두면 다음 상점에서 팔리지 않은 파츠를 그대로 둔다(산 자리만 새로 채운다).
@@ -201,18 +232,79 @@ export class Run {
 
   // 파츠 강화: 보유 파츠(where = 'inv') 또는 판의 칸(where = 칸)에 놓인 파츠를 한 등급 올린다.
   // 판의 파츠는 와이어를 그대로 둔 채 바꾼다.
-  upgrade(id: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+  // free: 보상의 무료 강화.
+  upgrade(id: string, board: Board, where: 'inv' | { r: number; c: number }, free = false): boolean {
     const up = upgradeOf(id);
-    const price = upgradePrice(id);
+    const price = free ? 0 : upgradePrice(id);
     if (!up || this.gold < price) return false;
-    if (where === 'inv') {
-      if (!this.take(id)) return false;
-      this.put(up);
-    } else {
-      if (board.get(where.r, where.c)?.id !== id) return false;
-      board.replace(where.r, where.c, up);
-    }
+    if (!this.swap(id, up, board, where)) return false;
     this.gold -= price;
+    // 쌍둥이 인챈트: 같은 파츠(인챈트는 상관없음) 하나를 함께 강화한다. 판을 먼저, 다음 보유 목록에서 찾는다.
+    if (splitEnchant(id).enchant === 'twin') {
+      const plain = splitEnchant(id).plain;
+      const twin = this.findSame(plain, board, where);
+      if (twin) this.swap(twin.id, upgradeOf(twin.id)!, board, twin.where);
+    }
+    return true;
+  }
+
+  // 같은 파츠(인챈트를 뗀 id가 같은 것) 하나를 찾는다. skip 자리는 뺀다.
+  private findSame(plain: string, board: Board, skip: 'inv' | { r: number; c: number }): { id: string; where: 'inv' | { r: number; c: number } } | null {
+    for (let r = 0; r < board.rows; r++) {
+      for (let c = 0; c < board.cols; c++) {
+        if (skip !== 'inv' && skip.r === r && skip.c === c) continue;
+        const id = board.get(r, c)?.id;
+        if (id && splitEnchant(id).plain === plain && upgradeOf(id)) return { id, where: { r, c } };
+      }
+    }
+    for (const id of this.inventory.keys()) {
+      if (splitEnchant(id).plain !== plain || !upgradeOf(id)) continue;
+      // 보유 목록에서 강화한 그 파츠 자신(같은 id가 하나뿐)은 뺀다. 방금 강화해서 id가 바뀌었으므로 그대로 세면 된다.
+      return { id, where: 'inv' };
+    }
+    return null;
+  }
+
+  // 판의 칸이나 보유 목록에서 파츠 하나를 다른 id로 바꾼다.
+  swap(from: string, to: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    if (where === 'inv') {
+      if (!this.take(from)) return false;
+      this.put(to);
+      return true;
+    }
+    if (board.get(where.r, where.c)?.id !== from) return false;
+    board.replace(where.r, where.c, to);
+    return true;
+  }
+
+  // 인챈트 붙이기(보상). 한 파츠에 하나만 붙고, 이미 붙은 파츠에는 붙일 수 없다.
+  enchant(id: string, enchant: EnchantId, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    if (splitEnchant(id).enchant) return false;
+    return this.swap(id, withEnchant(id, enchant), board, where);
+  }
+
+  // 정비 칸에 들어올 때: 변환 가격을 처음으로 돌린다.
+  enterMaint(): void {
+    this.converts = 0;
+  }
+
+  // 파츠 변환. 판의 파츠는 와이어를 그대로 둔 채 바꾼다(같은 종류라 와이어 규칙이 그대로 맞는다). 바뀐 파츠 id를 돌려준다.
+  convert(id: string, board: Board, where: 'inv' | { r: number; c: number }): string | null {
+    const price = convertPrice(this.converts);
+    if (this.gold < price) return null;
+    const to = convertOf(id, this.rng);
+    if (!to || !this.swap(id, to, board, where)) return null;
+    this.gold -= price;
+    this.converts++;
+    return to;
+  }
+
+  // 판이나 보유 목록의 파츠를 판다(정비 칸). 판에서 팔면 그 칸의 와이어도 함께 사라진다.
+  sellAt(id: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    if (where === 'inv') return this.sell(id);
+    if (board.get(where.r, where.c)?.id !== id) return false;
+    board.set(where.r, where.c, null);
+    this.gold += sellPrice(id);
     return true;
   }
 

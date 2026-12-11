@@ -1,6 +1,8 @@
 // 구역 + 갈림길 지도(사용자 결정: A안). 구조는 사용자 결정, 수치·칸 비율은 모두 임시값.
 // 한 판은 ZONES개 구역을 지나간다. 구역마다 ZONE_ROWS줄의 갈림길과 마지막 보스 칸이 있다.
 import type { BossKind } from './bosses';
+import { rollMutations, type MutationId } from './mutations';
+import { rollReward, type Reward } from './rewards';
 
 // 상점은 전투가 끝날 때마다 열리므로 지도 칸이 아니다. 예전 상점 칸은 정비 칸(파츠 강화)이 되었다(사용자 결정).
 export type NodeKind = 'fight' | 'elite' | 'maint' | 'rest' | 'boss';
@@ -14,6 +16,9 @@ export interface MapNode {
   kind: NodeKind;
   // 다음 줄에서 갈 수 있는 칸 id.
   next: number[];
+  // 전투 칸의 변이와 보상(변이가 없으면 보상도 없다). 다른 칸은 빈 목록과 null.
+  mutations: MutationId[];
+  reward: Reward | null;
 }
 
 export interface ZoneMap {
@@ -39,14 +44,14 @@ export const ZONE_BOSSES: BossKind[][] = [['core'], ['crusher', 'fortress'], ['m
 export const nodeLevel = (zone: number, row: number) => zone * 7 + 1 + Math.round((row * 5) / ZONE_ROWS);
 
 // 정예(임시): 적 체력 ×1.3, 적 수 ×1.4, 통과 골드 ×3.
+// 지금은 지도에 나오지 않는다(사용자 결정: 데이터만 남기고 나중에 추가). 전투 칸 변이가 그 역할을 대신한다.
 export const ELITE = { hp: 1.3, budget: 1.4, gold: 3 };
 // 휴식(임시): 최대 체력의 40% 회복. 구역을 넘어가면 체력을 모두 회복한다.
 export const REST_HEAL = 0.4;
 
-// 가운데 줄의 칸 종류 비율(임시). 첫 줄은 모두 전투, 둘째 줄은 전투·정예만.
+// 가운데 줄의 칸 종류 비율(임시). 첫 줄과 둘째 줄은 모두 전투.
 const MIDDLE: [NodeKind, number][] = [
-  ['fight', 0.5],
-  ['elite', 0.2],
+  ['fight', 0.7],
   ['maint', 0.15],
   ['rest', 0.15],
 ];
@@ -72,19 +77,24 @@ export function makeZone(zone: number, rng: () => number = Math.random): ZoneMap
   for (let row = 0; row < ZONE_ROWS; row++) {
     const cols = Array.from({ length: LANES }, (_, i) => i);
     if (rng() < 0.5) cols.splice(Math.floor(rng() * LANES), 1);
-    const early = MIDDLE.filter(([k]) => k === 'fight' || k === 'elite');
     const line = cols.map((col): MapNode => {
-      const kind: NodeKind = row === 0 ? 'fight' : pickKind(rng, row === 1 ? early : MIDDLE);
-      return { id: nodes.length + cols.indexOf(col), row, col, kind, next: [] };
+      const kind: NodeKind = row <= 1 ? 'fight' : pickKind(rng, MIDDLE);
+      return { id: nodes.length + cols.indexOf(col), row, col, kind, next: [], mutations: [], reward: null };
     });
     if (row === MAINT_ROW && !line.some((n) => n.kind === 'maint')) line[Math.floor(rng() * line.length)].kind = 'maint';
     if (row === ZONE_ROWS - 1 && !line.some((n) => n.kind === 'rest')) line[Math.floor(rng() * line.length)].kind = 'rest';
+    // 전투 칸 변이와 보상. 맨 처음 전투(1구역 첫 줄)는 변이 없이 시작한다(임시).
+    for (const n of line) {
+      if (n.kind !== 'fight' || (zone === 0 && row === 0)) continue;
+      n.mutations = rollMutations(rng);
+      n.reward = rollReward(nodeLevel(zone, row), n.mutations.length, rng);
+    }
     nodes.push(...line);
     rows.push(line);
   }
   const pool = ZONE_BOSSES[Math.min(zone, ZONE_BOSSES.length - 1)];
   const boss = pool[Math.floor(rng() * pool.length)];
-  const bossNode: MapNode = { id: nodes.length, row: ZONE_ROWS, col: (LANES - 1) / 2, kind: 'boss', next: [] };
+  const bossNode: MapNode = { id: nodes.length, row: ZONE_ROWS, col: (LANES - 1) / 2, kind: 'boss', next: [], mutations: [], reward: { kind: 'enchant', amount: 0 } };
   nodes.push(bossNode);
   for (let row = 0; row < ZONE_ROWS; row++) {
     for (const n of rows[row]) {

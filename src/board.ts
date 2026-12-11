@@ -1,4 +1,4 @@
-import { MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergiesOf, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
+import { ENCHANT, MIN_MUL, PART_BY_ID, SYNERGIES, baseId, cooldownMulOf, scalePart, synergiesOf, tweakPart, type EffectMod, type EnchantId, type Form, type PartDef, type RangeShape, type Synergy } from './parts';
 import { INFERNO_BURN_UP, LOAD_BONUS, LOAD_MIN, LOAD_PENALTY, ROT_PER, STORM_VOLT } from './tuning';
 
 export interface Cell {
@@ -178,6 +178,10 @@ export class Board {
   testMode = false;
   // 시너지를 끈다(시너지 없는 기준값을 잴 때).
   noSynergy = false;
+  // 전투 칸 변이(과부하 지대): 모든 와이어 부하에 더하는 개수.
+  loadExtra = 0;
+  // 도박 인챈트: 이번 전투에서 칸마다 뽑은 장점 배율(전투 밖에서는 비어 있다).
+  gamble = new Map<string, number>();
 
   constructor(
     public rows = 4,
@@ -471,7 +475,10 @@ export class Board {
     const fit = this.fitOf(input);
     const count = this.wireEffects(this.wire(input))
       .filter((e) => !e.off)
-      .reduce((s, e) => s + (this.get(e.cell.r, e.cell.c)!.weight ?? 1), 0);
+      .reduce((s, e) => {
+        const p = this.get(e.cell.r, e.cell.c)!;
+        return s + (p.enchant === 'light' ? 0 : p.weight ?? 1);
+      }, this.loadExtra);
     return { count, fit, mul: loadMul(count, fit), stat: this.loadStatOf(input) };
   }
 
@@ -480,7 +487,37 @@ export class Board {
     const part = this.get(r, c);
     if (!part) return null;
     const scaled = scalePart(part, this.scaleAt({ r, c }));
-    return part.kind === 'effect' ? this.catalyze(scaled, { r, c }) : scaled;
+    const out = part.kind === 'effect' ? this.catalyze(scaled, { r, c }) : scaled;
+    const k = this.enchantScale({ r, c });
+    return k === 1 ? out : tweakPart(out, k, 1, k);
+  }
+
+  // 인챈트로 이 칸 파츠의 장점에 곱하는 배율: 붙어 있는 이웃 인챈트마다 +10%, 도박이면 이번 전투에 뽑은 배율.
+  enchantScale(cell: Cell): number {
+    let k = 1;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (this.get(cell.r + dr, cell.c + dc)?.enchant === 'neighbor') k += ENCHANT.neighbor;
+    }
+    return k * (this.gamble.get(cellKey(cell)) ?? 1);
+  }
+
+  // 판 전체에 붙은 인챈트 수.
+  countEnchant(e: EnchantId): number {
+    return this.entries().filter(({ part }) => part.enchant === e).length;
+  }
+
+  // 와이어(입력 + 작동하는 효과 파츠)에 붙은 인챈트들.
+  enchantsOn(input: Cell): EnchantId[] {
+    const parts = [this.get(input.r, input.c), ...this.effectsOn(input).map((e) => e.part)];
+    return parts.flatMap((p) => (p?.enchant ? [p.enchant] : []));
+  }
+
+  // 도박 인챈트: 전투를 시작할 때 칸마다 배율을 뽑고, 끝나면 지운다.
+  rollGamble(rng: () => number = Math.random): void {
+    this.gamble.clear();
+    for (const { r, c, part } of this.entries()) {
+      if (part.enchant === 'gamble') this.gamble.set(cellKey({ r, c }), ENCHANT.gambleMin + rng() * (ENCHANT.gambleMax - ENCHANT.gambleMin));
+    }
   }
 
   // 범위 안 촉매 파츠(폭발 증폭기·화염 촉매)가 이 효과 파츠의 계수를 늘린다.
@@ -561,14 +598,15 @@ export function combine(
   boostBonus = 0,
   baseDamage = BASE_ATTACK.damage,
   form: Form = 'projectile',
+  // 인챈트처럼 파츠가 아닌 곳에서 더하는 수치.
+  extra: EffectMod = {},
 ): AttackSpec {
   const a = { ...BASE_ATTACK, damage: baseDamage, form };
   // 아이작식 피해(사용자 결정): (기본 공격력 10 + 고정 증가 합) × 입력 계수(입력 피해 / 10) × 배율(형태·배율 아이템·감소, 모두 곱).
   // 예: 공격력 +3이면 타이머 13, 이동 9.1, 처치 52.
   let add = 0;
   let mul = 1;
-  for (const e of effects) {
-    const m = e.mod ?? {};
+  for (const m of [...effects.map((e) => e.mod ?? {}), extra]) {
     add += m.damageAdd ?? 0;
     mul *= m.damageMul ?? 1;
     a.speed *= m.speedMul ?? 1;
@@ -605,7 +643,15 @@ export function activate(board: Board, input: Cell): Activation | null {
   if (part?.kind !== 'input') return null;
   const effects = board.effectsOn(input).map((e) => e.part);
   const form = effects.find((e) => e.form)?.form ?? 'projectile';
-  const attack = combine(effects, board.boostBonus(input), part.damage ?? BASE_ATTACK.damage, form);
+  // 인챈트: 날카로움·공명은 공격력 고정 증가, 화상은 화상 계수. 이웃·도박은 입력 공격력에도 곱한다.
+  const ench = board.enchantsOn(input);
+  const resonance = board.countEnchant('resonance');
+  const extra: EffectMod = {
+    damageAdd: ench.reduce((s, e) => s + (e === 'sharp' ? ENCHANT.sharp : e === 'resonance' ? resonance : 0), 0),
+    burnCoef: ench.filter((e) => e === 'burn').length * ENCHANT.burn,
+  };
+  const baseDamage = (part.damage ?? BASE_ATTACK.damage) * board.enchantScale(input);
+  const attack = combine(effects, board.boostBonus(input), baseDamage, form, extra);
   const load = board.loadOf(input);
   if (load.stat === 'damage') attack.damage *= load.mul;
   for (const run of board.synergiesOn(input)) {
@@ -628,7 +674,8 @@ export function intervalOf(board: Board, input: Cell): number {
   if (part?.kind !== 'input') return Infinity;
   // 아이작식 공격 속도(사용자 결정): 초당 발동 = (1 + 고정 증가 합) × 입력 계수(1 / 쿨타임) × 배율(가속·냉각기, 감소) × 부하.
   // 고정 증가(속사 +0.8)끼리는 더하고, 배율 아이템과 감소는 곱한다. 아래는 쿨타임으로 계산한다.
-  let up = 0;
+  // 가속 인챈트: 고정 증가에 더한다.
+  let up = board.enchantsOn(input).filter((e) => e === 'haste').length * ENCHANT.haste;
   let mul = board.accelFor(input);
   for (const { part: e } of board.effectsOn(input)) {
     const rate = e.mod?.rate ?? 0;

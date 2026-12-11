@@ -1,7 +1,7 @@
 // 전투가 끝날 때마다 열리는 상점 화면과 정비 칸 화면. 전투 화면 위에 겹쳐 보인다.
 import { PART_BY_ID, partGroup, statLines } from './parts';
 import { TABS, fillStat } from './ui';
-import { REPAIR, repairPrice, rerollPrice, upgradeOf, upgradePrice, type Run } from './shop';
+import { REPAIR, convertPrice, repairPrice, rerollPrice, sellPrice, upgradeOf, upgradePrice, type Run } from './shop';
 import type { Board } from './board';
 
 export interface ShopHandlers {
@@ -16,7 +16,9 @@ export interface ShopHandlers {
 }
 
 export interface MaintHandlers {
-  upgrade(id: string, where: 'inv' | { r: number; c: number }): void;
+  upgrade(id: string, where: Where): void;
+  convert(id: string, where: Where): void;
+  sell(id: string, where: Where): void;
   close(): void;
   preview(id: string): void;
 }
@@ -38,16 +40,8 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
 
   const cards = el('div', 'cards');
   run.offers.forEach((o, i) => {
-    const part = PART_BY_ID.get(o.id)!;
-    const card = el('div', `card kind-${part.kind}${part.grade === 1 ? ' grade-up' : part.grade === -1 ? ' grade-down' : ''}${o.sold ? ' sold' : ''}`);
-    const top = el('div', 'card-top');
-    top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', TABS.find((t) => t.group === partGroup(part))!.label));
-    const stats = el('ul', 'card-stats');
-    for (const line of statLines(part).filter((l) => l.tone !== 'plain').slice(0, 2)) {
-      const li = el('li', '');
-      fillStat(li, line);
-      stats.append(li);
-    }
+    const card = partCard(o.id);
+    if (o.sold) card.classList.add('sold');
     const buy = el('button', 'buy', o.sold ? '구매함' : `${o.price}골드`) as HTMLButtonElement;
     buy.disabled = o.sold || run.gold < o.price;
     buy.addEventListener('click', (e) => {
@@ -55,7 +49,7 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
       h.buy(i);
     });
     card.addEventListener('click', () => h.preview(o.id));
-    card.append(top, stats, buy);
+    card.append(buy);
     cards.append(card);
   });
 
@@ -97,32 +91,73 @@ export function renderMaint(root: HTMLElement, run: Run, board: Board, h: MaintH
   const actions = el('div', 'shop-actions');
   actions.append(close);
 
-  // 파츠 강화: 판과 보유 목록의 파츠를 한 등급 올린다(저하형 → 보통 → + → ++).
-  const ups = el('div', 'upgrades');
-  const items: { id: string; where: 'inv' | { r: number; c: number }; place: string }[] = [];
+  // 파츠마다 한 줄: 강화(저하형 → 보통 → + → ++), 변환(같은 종류 랜덤 파츠), 판매.
+  const list = el('div', 'maint-list');
+  const cprice = convertPrice(run.converts);
+  list.append(el('p', 'maint-tip', `변환: 같은 종류의 다른 랜덤 파츠로 바꾼다(등급 유지). 지금 ${cprice}골드, 바꿀수록 비싸지고 정비 칸을 나가면 처음 가격으로 돌아간다.`));
+  const items = ownedParts(run, board);
+  if (items.length === 0) list.append(el('p', 'maint-tip', '정비할 파츠 없음'));
+  for (const it of items) {
+    const part = PART_BY_ID.get(it.id)!;
+    const row = el('div', 'maint-row');
+    const name = el('button', 'maint-name', `${it.place} ${part.icon} ${part.name}${it.where === 'inv' && run.count(it.id) > 1 ? ` ×${run.count(it.id)}` : ''}`);
+    name.addEventListener('click', () => h.preview(it.id));
+    row.append(name);
+    const upId = upgradeOf(it.id);
+    if (upId) {
+      const price = upgradePrice(it.id);
+      const b = el('button', 'tool upgrade', `강화 → ${PART_BY_ID.get(upId)!.name} ${price}골드`) as HTMLButtonElement;
+      b.disabled = run.gold < price;
+      b.addEventListener('click', () => h.upgrade(it.id, it.where));
+      b.addEventListener('mouseenter', () => h.preview(upId));
+      row.append(b);
+    } else {
+      row.append(el('span', 'maint-max', part.grade === 2 ? '최대 강화' : '강화 없음'));
+    }
+    const conv = el('button', 'tool upgrade', `변환 ${cprice}골드`) as HTMLButtonElement;
+    conv.disabled = run.gold < cprice;
+    conv.addEventListener('click', () => h.convert(it.id, it.where));
+    const sell = el('button', 'tool upgrade sell', `판매 +${sellPrice(it.id)}골드`);
+    sell.addEventListener('click', () => h.sell(it.id, it.where));
+    row.append(conv, sell);
+    list.append(row);
+  }
+
+  root.replaceChildren(head, list, actions);
+}
+
+export type Where = 'inv' | { r: number; c: number };
+
+// 판(칸마다)과 보유 목록(종류마다)의 파츠.
+export function ownedParts(run: Run, board: Board): { id: string; where: Where; place: string }[] {
+  const items: { id: string; where: Where; place: string }[] = [];
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
       const id = board.get(r, c)?.id;
-      if (id && upgradeOf(id)) items.push({ id, where: { r, c }, place: '판' });
+      if (id) items.push({ id, where: { r, c }, place: '판' });
     }
   }
-  for (const id of run.inventory.keys()) if (upgradeOf(id)) items.push({ id, where: 'inv', place: '보유' });
-  ups.append(el('strong', 'upgrades-title', items.length ? '파츠 강화' : '파츠 강화: 강화할 파츠 없음'));
-  for (const it of items) {
-    const price = upgradePrice(it.id);
-    const from = PART_BY_ID.get(it.id)!;
-    const to = PART_BY_ID.get(upgradeOf(it.id)!)!;
-    const b = el('button', 'tool upgrade', `${it.place} ${from.name} → ${to.name} ${price}골드`) as HTMLButtonElement;
-    b.disabled = run.gold < price;
-    b.addEventListener('click', () => h.upgrade(it.id, it.where));
-    b.addEventListener('mouseenter', () => h.preview(to.id));
-    ups.append(b);
-  }
-
-  root.replaceChildren(head, ups, actions);
+  for (const id of run.inventory.keys()) items.push({ id, where: 'inv', place: '보유' });
+  return items;
 }
 
-function el(tag: string, cls: string, text?: string): HTMLElement {
+// 파츠 카드(아이콘·이름·종류·수치 두 줄). 상점과 보상 화면이 쓴다.
+export function partCard(id: string): HTMLElement {
+  const part = PART_BY_ID.get(id)!;
+  const card = el('div', `card kind-${part.kind}${part.grade && part.grade > 0 ? ' grade-up' : part.grade === -1 ? ' grade-down' : ''}`);
+  const top = el('div', 'card-top');
+  top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', TABS.find((t) => t.group === partGroup(part))!.label));
+  const stats = el('ul', 'card-stats');
+  for (const line of statLines(part).filter((l) => l.tone !== 'plain').slice(0, 2)) {
+    const li = el('li', '');
+    fillStat(li, line);
+    stats.append(li);
+  }
+  card.append(top, stats);
+  return card;
+}
+
+export function el(tag: string, cls: string, text?: string): HTMLElement {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;

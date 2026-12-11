@@ -3,6 +3,7 @@ import { ELITE, MAINT_ROW, ZONES, ZONE_BOSSES, ZONE_ROWS, choices, makeZone, nod
 import { BOSS_HP_BUFF, ENEMIES, WaveDirector, bossHpBuff, hpScale } from './waves';
 import { Game } from './game';
 import { Board } from './board';
+import { NO_MODS, fieldMods } from './mutations';
 
 (globalThis as unknown as { window: object }).window ??= { devicePixelRatio: 1 };
 
@@ -29,7 +30,14 @@ describe('zone map', () => {
         expect(map.nodes.filter((n) => n.kind === 'boss')).toHaveLength(1);
         // 첫 줄은 모두 전투, 둘째 줄은 전투·정예, MAINT_ROW 줄에 정비, 보스 앞 줄에 휴식.
         expect(map.nodes.filter((n) => n.row === 0).every((n) => n.kind === 'fight')).toBe(true);
-        expect(map.nodes.filter((n) => n.row === 1).every((n) => n.kind === 'fight' || n.kind === 'elite')).toBe(true);
+        expect(map.nodes.filter((n) => n.row === 1).every((n) => n.kind === 'fight')).toBe(true);
+        // 정예는 지금 지도에 나오지 않는다. 변이는 전투 칸에만, 보상은 변이가 있을 때만.
+        expect(map.nodes.some((n) => n.kind === 'elite')).toBe(false);
+        for (const n of map.nodes) {
+          if (n.kind !== 'fight') expect(n.mutations).toHaveLength(0);
+          if (n.kind === 'fight') expect(n.reward !== null).toBe(n.mutations.length > 0);
+          expect(new Set(n.mutations).size).toBe(n.mutations.length);
+        }
         expect(map.nodes.some((n) => n.row === MAINT_ROW && n.kind === 'maint')).toBe(true);
         expect(map.nodes.some((n) => n.row === ZONE_ROWS - 1 && n.kind === 'rest')).toBe(true);
         // 모든 칸에 갈 수 있다.
@@ -77,6 +85,23 @@ describe('map fights', () => {
     d.spawn('grunt', 100, 100, g);
     expect(d.hpMul).toBe(1);
     expect(gold).toBe(0);
+  });
+
+  it('applies field mutations to enemies, damage taken, speed and range, then clears them', () => {
+    const board = new Board(3, 3);
+    const d = new WaveDirector(seeded(3));
+    const g = new Game(canvas, input, board, d);
+    d.startFight(3, g, { title: '전투', mods: fieldMods(['tough', 'fierce', 'swift', 'overload']) });
+    const foe = d.spawn('grunt', 100, 100, g);
+    expect(foe.maxHp).toBeCloseTo(ENEMIES.grunt.hp * hpScale(3) * 1.3);
+    expect(g.speedFactor(foe)).toBeCloseTo(1.2);
+    expect(board.loadExtra).toBe(1);
+    g.hp = 100;
+    g.hurtPlayer(10);
+    expect(g.hp).toBeCloseTo(87);
+    g.setField(NO_MODS);
+    expect(board.loadExtra).toBe(0);
+    expect(g.speedFactor(foe)).toBe(1);
   });
 
   it('interpolates boss hp buff between known waves', () => {

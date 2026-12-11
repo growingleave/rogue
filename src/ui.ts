@@ -276,7 +276,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   // 시험 중 시너지는 테스트 모드에서만 보인다.
   const synergyShown = (syn: Synergy) => board.synergies().includes(syn);
   const synText = (r: SynergyRun) => `${r.count}/${r.syn.parts.length}`;
-  for (const part of run ? ALL_PARTS : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id))) {
+  // 인챈트가 붙은 파츠처럼 목록에 없던 파츠를 보유하게 되면 그때 칸을 만든다(refresh).
+  function addTile(part: PartDef): void {
     const tile = document.createElement('button');
     tile.className = `tile kind-${part.kind}${gradeClass(part)}`;
     tile.title = part.name;
@@ -301,6 +302,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     roots.palette.appendChild(tile);
     tiles.set(part.id, tile);
   }
+  for (const part of run ? ALL_PARTS : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id))) addTile(part);
 
   const tabBar = document.createElement('div');
   tabBar.className = 'tabs';
@@ -601,6 +603,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       }
     }
     if (run && selected && run.count(selected) <= 0) selected = null;
+    if (run) for (const id of run.inventory.keys()) if (!tiles.has(id) && PART_BY_ID.get(id)) addTile(PART_BY_ID.get(id)!);
     for (const [id, tile] of tiles) {
       tile.classList.toggle('selected', id === selected);
       tile.hidden = partGroup(PART_BY_ID.get(id)!) !== tab || (!!run && run.count(id) <= 0);
@@ -611,7 +614,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     for (const t of TABS) {
       const btn = tabButtons.get(t.group)!;
       const n = run
-        ? ALL_PARTS.filter((p) => partGroup(p) === t.group).reduce((s, p) => s + run.count(p.id), 0)
+        ? [...run.inventory].filter(([id]) => partGroup(PART_BY_ID.get(id)!) === t.group).reduce((s, [, n]) => s + n, 0)
         : PARTS.filter((p) => !HIDDEN_PARTS.has(p.id) && partGroup(p) === t.group).length;
       btn.textContent = `${t.label} ${n}`;
       btn.classList.toggle('active', t.group === tab);
@@ -942,5 +945,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 }
 
 function gradeClass(p: PartDef): string {
-  return p.grade === 2 ? ' grade-up grade-up2' : p.grade === 1 ? ' grade-up' : p.grade === -1 ? ' grade-down' : '';
+  const g = p.grade === 2 ? ' grade-up grade-up2' : p.grade === 1 ? ' grade-up' : p.grade === -1 ? ' grade-down' : '';
+  return p.enchant ? `${g} enchanted` : g;
 }

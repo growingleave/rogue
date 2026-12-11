@@ -3,8 +3,12 @@ import { Board } from './board';
 import { DummyField } from './field';
 import { Game } from './game';
 import { Input } from './input';
-import { REPAIR, Run } from './shop';
+import { REPAIR, Run, rollOffer } from './shop';
 import { renderMaint, renderShop } from './shopui';
+import { renderReward } from './rewardui';
+import { MUTATIONS, NO_MODS, fieldMods } from './mutations';
+import type { Reward } from './rewards';
+import { ENCHANT, ENCHANT_IDS, splitEnchant, withEnchant, type EnchantId } from './parts';
 import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
 import { mountUI, type UIRoots } from './ui';
@@ -133,26 +137,35 @@ function startGame(): void {
   const mapRoot = $('map');
   const result = $('result');
   $('next-wave').hidden = true;
-  // map: 지도에서 다음 칸 고르기(판 편집 가능). shop: 전투 뒤 상점. maint: 정비 칸. fight: 전투 중(판 잠김).
-  let phase: 'map' | 'shop' | 'maint' | 'fight' | 'over' = 'shop';
+  // map: 지도에서 다음 칸 고르기(판 편집 가능). reward: 전투 칸 보상. shop: 전투 뒤 상점. maint: 정비 칸. fight: 전투 중(판 잠김).
+  let phase: 'map' | 'reward' | 'shop' | 'maint' | 'fight' | 'over' = 'shop';
 
   // 구역 지도 상태.
   let zone = 0;
   let map = makeZone(zone);
   let current: number | null = null;
   let visited = new Set<number>();
+  let selected: number | null = null;
   let message = '';
+  // 받는 중인 보상.
+  let reward: { reward: Reward; parts: string[]; picked: string | null; enchants: EnchantId[]; chosen: EnchantId | null } | null = null;
 
-  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'map' ? drawMap() : undefined) });
+  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
 
   director.onGold = (n) => {
     run.gold += n;
   };
-  // 전투가 끝날 때마다 상점이 열리고, 상점을 나가면 지도로 간다(사용자 결정).
+  g.onEnchantGold = (n) => {
+    run.gold += n;
+  };
+  // 전투가 끝날 때마다 상점이 열리고(보상이 있으면 보상 먼저), 상점을 나가면 지도로 간다(사용자 결정).
   director.onClear = () => {
     const node = map.nodes[current!];
     const level = nodeLevel(zone, node.row);
+    const got = node.reward;
+    g.setField(NO_MODS);
+    afterFight();
     if (node.kind === 'boss') {
       if (zone + 1 >= ZONES) return finish(true);
       zone++;
@@ -166,15 +179,82 @@ function startGame(): void {
     }
     g.floater(g.player.x, g.player.y - 40, node.kind === 'boss' ? '보스 처치!' : '통과!', '#ffd76a');
     run.wave = level;
+    if (got) openReward(got, level);
+    else toShop();
+  };
+
+  function toShop(): void {
+    reward = null;
     run.openShop();
     openShop();
-  };
+  }
+
+  function openReward(r: Reward, level: number): void {
+    const pool = [...ENCHANT_IDS];
+    const enchants = r.kind === 'enchant' ? [0, 1, 2].map(() => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]) : [];
+    reward = { reward: r, parts: r.kind === 'parts' ? [0, 1, 2].map(() => rollOffer(level, Math.random).id) : [], picked: null, enchants, chosen: null };
+    mapRoot.hidden = true;
+    setPhase('reward');
+    shop.hidden = false;
+    drawReward();
+  }
+
+  function drawReward(): void {
+    if (!reward) return;
+    const r = reward;
+    renderReward(shop, { ...r, run, board, hp: { now: g.hp, max: g.maxHp } }, {
+      take: () => {
+        if (r.reward.kind === 'gold') run.gold += r.reward.amount;
+        if (r.reward.kind === 'heal') g.hp = Math.min(g.maxHp, g.hp + g.maxHp * r.reward.amount);
+        if (r.reward.kind === 'parts') for (const id of r.parts) run.put(id);
+        if (r.reward.kind === 'pick') {
+          if (!r.picked) return;
+          run.put(`${r.picked}-`);
+        }
+        ui.refresh();
+        toShop();
+      },
+      upgrade: (id, where) => {
+        if (run.upgrade(id, board, where, true)) {
+          ui.refresh();
+          toShop();
+        }
+      },
+      pick: (id) => {
+        r.picked = id;
+        ui.preview(`${id}-`);
+        drawReward();
+      },
+      skip: toShop,
+      preview: (id) => ui.preview(id),
+      choose: (e) => {
+        r.chosen = e;
+        drawReward();
+      },
+      enchant: (id, where) => {
+        if (r.chosen && run.enchant(id, r.chosen, board, where)) {
+          ui.refresh();
+          ui.preview(withEnchant(id, r.chosen));
+          toShop();
+        }
+      },
+    });
+  }
+
+  // 전투가 끝나면: 도박 배율을 지우고, 판의 성장 인챈트 파츠를 한 번씩 키운다.
+  function afterFight(): void {
+    board.gamble.clear();
+    for (const { r, c, part } of board.entries()) {
+      const { enchant, growth } = splitEnchant(part.id);
+      if (enchant === 'growth' && growth < ENCHANT.growthMax) board.replace(r, c, withEnchant(part.id, 'growth', growth + 1));
+    }
+  }
   g.onDeath = () => finish(false);
 
   function setPhase(p: typeof phase): void {
     phase = p;
     document.body.classList.toggle('phase-fight', p === 'fight');
-    document.body.classList.toggle('phase-shop', p === 'shop' || p === 'maint');
+    document.body.classList.toggle('phase-shop', p === 'shop' || p === 'maint' || p === 'reward');
     document.body.classList.toggle('phase-map', p === 'map');
     ui.setLocked(p === 'fight' || p === 'over');
     g.resize();
@@ -188,18 +268,26 @@ function startGame(): void {
   }
 
   function drawMap(): void {
-    renderMap(mapRoot, { map, current, visited, hp: g.hp, maxHp: g.maxHp, gold: run.gold, message }, pick);
+    renderMap(mapRoot, { map, current, visited, hp: g.hp, maxHp: g.maxHp, gold: run.gold, message, selected }, {
+      select: (id) => {
+        selected = id;
+        drawMap();
+      },
+      go: pick,
+    });
   }
 
   // 지도에서 칸 고르기.
   function pick(id: number): void {
     if (phase !== 'map') return;
     const node = map.nodes[id];
+    selected = null;
     current = id;
     visited.add(id);
     const level = nodeLevel(zone, node.row);
     if (node.kind === 'maint') {
       message = '';
+      run.enterMaint();
       mapRoot.hidden = true;
       setPhase('maint');
       shop.hidden = false;
@@ -215,8 +303,10 @@ function startGame(): void {
     }
     mapRoot.hidden = true;
     setPhase('fight');
-    const title = `구역 ${zone + 1} · ${NODE_NAME[node.kind]}`;
-    director.startFight(level, g, { boss: node.kind === 'boss' ? map.boss : null, elite: node.kind === 'elite', title });
+    const muts = node.mutations.map((m) => MUTATIONS[m].name).join('·');
+    const title = `구역 ${zone + 1} · ${NODE_NAME[node.kind]}${muts ? ` · ${muts}` : ''}`;
+    board.rollGamble();
+    director.startFight(level, g, { boss: node.kind === 'boss' ? map.boss : null, elite: node.kind === 'elite', title, mods: fieldMods(node.mutations) });
   }
 
   function openShop(): void {
@@ -234,6 +324,20 @@ function startGame(): void {
     renderMaint(shop, run, board, {
       upgrade: (id, where) => {
         if (run.upgrade(id, board, where)) {
+          ui.refresh();
+          drawMaint();
+        }
+      },
+      convert: (id, where) => {
+        const to = run.convert(id, board, where);
+        if (to) {
+          ui.refresh();
+          ui.preview(to);
+          drawMaint();
+        }
+      },
+      sell: (id, where) => {
+        if (run.sellAt(id, board, where)) {
           ui.refresh();
           drawMaint();
         }
@@ -313,7 +417,7 @@ function startGame(): void {
   }
 
   // 개발 서버에서만: 브라우저 자동 확인용으로 게임 상태를 꺼내 둔다.
-  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, run, pick, map: () => map } });
+  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, run, board, pick, openReward, map: () => map } });
   watchSize();
   g.resize();
   g.resetPlayer();
