@@ -24,7 +24,9 @@ describe('graded parts', () => {
   });
 
   it('keeps counts whole and gives inputs more or less base damage', () => {
-    expect(gradePart(PART_BY_ID.get('shotgun')!, 1).mod!.extraCount).toBe(2);
+    // 정수 능력은 강화형에서 최소 1 늘어난다: 산탄 2 → 3, 전방위 4 → 5.
+    expect(gradePart(PART_BY_ID.get('shotgun')!, 1).mod!.extraCount).toBe(3);
+    expect(gradePart(PART_BY_ID.get('omni')!, 1).mod!.omni).toBe(5);
     expect(gradePart(PART_BY_ID.get('shotgun')!, -1).mod!.extraCount).toBe(1);
     expect(gradePart(PART_BY_ID.get('in-timer')!, 1).damage).toBe(12);
     expect(gradePart(PART_BY_ID.get('in-timer')!, -1).damage).toBe(7.5);

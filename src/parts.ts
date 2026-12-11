@@ -906,6 +906,9 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
     desc: `${rule.label}: ${rule.bad === 1 ? `장점 ×${rule.good}` : `장점 ×${rule.good}, 단점 ×${rule.bad}`}. ${p.desc}`,
   };
   const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
+  // 정수 능력(탄 수·전방위 방향 등): 강화형은 늘어나는 양을 반올림하되 최소 1(사용자 결정). 그 밖에는 반올림, 최소 1.
+  const countOf = (before: number, after: number) =>
+    g === 1 && before > 0 ? before + Math.max(1, Math.round(after - before)) : Math.max(1, Math.round(after));
   if (p.kind === 'input') {
     out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
     out.desc = `${rule.label}: 공격력 ×${rule.input}. ${p.desc}`.trim();
@@ -916,14 +919,14 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
     for (const key of ADD_KEYS) {
       if (mod[key] === undefined) continue;
       const v = BAD_UP.has(key) ? -adjust(-mod[key]!) : adjust(mod[key]!);
-      mod[key] = COUNT_KEYS.has(key) ? Math.max(1, Math.round(v)) : Math.round(v * 100) / 100;
+      mod[key] = COUNT_KEYS.has(key) ? countOf(mod[key]!, v) : Math.round(v * 100) / 100;
     }
     out.mod = mod;
   }
   if (p.boostDamage !== undefined) out.boostDamage = adjust(p.boostDamage);
   if (p.accelRate !== undefined) out.accelRate = adjust(p.accelRate);
   if (p.inputBoost !== undefined) out.inputBoost = adjust(p.inputBoost);
-  if (p.wireBonus !== undefined) out.wireBonus = Math.max(1, Math.round(adjust(p.wireBonus)));
+  if (p.wireBonus !== undefined) out.wireBonus = countOf(p.wireBonus, adjust(p.wireBonus));
   if (p.catalyst) out.catalyst = { ...p.catalyst, bonus: adjust(p.catalyst.bonus) };
   return out;
 }
