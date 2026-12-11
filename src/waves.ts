@@ -270,6 +270,13 @@ export class WaveDirector implements Director {
     this.atStand = near;
   }
 
+  // 개발용 라운드 스킵(숨은 명령): 지금 전투를 바로 통과한 것으로 친다(통과 골드는 받는다).
+  skip(game: Game): boolean {
+    if (!this.active || this.crowd) return false;
+    this.finish(game);
+    return true;
+  }
+
   private finish(game: Game): void {
     if (!this.active) return;
     if (this.test) {

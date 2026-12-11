@@ -119,6 +119,21 @@ describe('map fights', () => {
     expect(g.speedFactor(foe)).toBe(1);
   });
 
+  it('skips the current fight with the hidden developer command', () => {
+    const d = new WaveDirector(seeded(3));
+    const g = new Game(canvas, input, new Board(3, 3), d);
+    let cleared = 0;
+    let gold = 0;
+    d.onClear = () => cleared++;
+    d.onGold = (n) => (gold += n);
+    expect(d.skip(g)).toBe(false);
+    d.startFight(3, g, { boss: 'core', title: '보스' });
+    expect(d.skip(g)).toBe(true);
+    expect(cleared).toBe(1);
+    expect(gold).toBeGreaterThan(0);
+    expect(d.skip(g)).toBe(false);
+  });
+
   it('interpolates boss hp buff between known waves', () => {
     expect(bossHpBuff(5)).toBe(BOSS_HP_BUFF[5]);
     expect(bossHpBuff(6)).toBeCloseTo(BOSS_HP_BUFF[5] + (BOSS_HP_BUFF[10] - BOSS_HP_BUFF[5]) / 5);

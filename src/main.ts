@@ -268,6 +268,18 @@ function startGame(): void {
   }
   g.onDeath = () => finish(false);
 
+  // 개발자용 숨은 명령: 전투 중에 키보드로 s·k·i·p을 차례로(2초 안에) 누르면 그 전투를 바로 통과한다.
+  // 한글 입력 상태에서도 되도록 글자 대신 키 위치(code)로 본다.
+  const SKIP_CODE = ['KeyS', 'KeyK', 'KeyI', 'KeyP'];
+  let typed: { code: string; t: number }[] = [];
+  window.addEventListener('keydown', (e) => {
+    const now = performance.now();
+    typed = [...typed.filter((k) => now - k.t < 2000), { code: e.code, t: now }].slice(-SKIP_CODE.length);
+    if (typed.map((k) => k.code).join() !== SKIP_CODE.join() || phase !== 'fight') return;
+    typed = [];
+    if (director.skip(g)) g.floater(g.player.x, g.player.y - 60, '라운드 스킵(개발용)', '#ff9fb0');
+  });
+
   function setPhase(p: typeof phase): void {
     phase = p;
     document.body.classList.toggle('phase-fight', p === 'fight');
