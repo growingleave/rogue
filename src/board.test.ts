@@ -212,9 +212,9 @@ describe('move', () => {
 });
 
 describe('statLines', () => {
-  it('shows base damage, the trigger condition and the fit count for inputs', () => {
+  it('shows attack, the trigger condition and the fit count for inputs', () => {
     const lines = texts('in-move');
-    expect(lines).toEqual(['기본 피해 7 (공격력 계수 ×0.7)', `공격 속도: ${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
+    expect(lines).toEqual(['공격력 7 (계수 ×0.7)', `공격 속도: ${0.5 * PLAYER_SPEED}px 움직일 때마다 발동`, '적정 파츠 4개']);
   });
 
   it('expresses count-based inputs as a plain condition', () => {
@@ -229,7 +229,7 @@ describe('statLines', () => {
       { text: '×0.67', cls: 'bad' },
     ]);
     expect(texts('in-damage')).toContain('공격 속도: 다른 와이어 피해 50마다 발동');
-    expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
+    expect(texts('laser')).toContain('무게 2: 부하 2개로 셈');
   });
 
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {

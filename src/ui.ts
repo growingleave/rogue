@@ -639,7 +639,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (picked) {
       const part = board.effective(picked.r, picked.c)!;
       const scale = board.scaleAt(picked);
-      const extra = part.kind === 'input' ? inputSummary(picked) : [];
+      const summary = part.kind === 'input' ? inputSummary(picked) : null;
+      const extra: (string | StatLine)[] = summary ? summary.extra : [];
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
         extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
       }
@@ -647,7 +648,14 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       const pickedSyn = part.kind === 'input' ? board.synergiesOn(picked) : [board.synergyAt(picked)];
       showPart(part, extra, hint, board.isOff(picked), pickedSyn);
       if (part.kind === 'input') {
-        roots.info.querySelector('.info-title')!.after(loadPanel(picked));
+        const now = document.createElement('div');
+        now.className = 'now-stats';
+        for (const line of summary!.now) {
+          const row = document.createElement('div');
+          fillStat(row, line);
+          now.appendChild(row);
+        }
+        roots.info.querySelector('.info-title')!.after(now, loadPanel(picked));
         roots.info.classList.add('with-load');
       }
       return;
@@ -687,7 +695,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     );
   }
 
-  function inputSummary(cell: Cell): (string | StatLine)[] {
+  function inputSummary(cell: Cell): { now: StatLine[]; extra: StatLine[] } {
     const part = board.get(cell.r, cell.c)!;
     const a = activate(board, cell)!.attack;
     const cd = intervalOf(board, cell);
@@ -710,32 +718,18 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
                     ? [`${n}번`, `스침 ${n}번마다`]
                     : [sec, `${sec}마다`];
     const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', flame: '줄기', mine: '개' };
-    const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
-    return [
-      {
-        text: `지금 이 입력의 공격 (${every}): ${chain}`,
-        tone: 'plain',
-        // 기본보다 느려졌으면 빨강, 아니면 공격 속도 색.
-        marks: [
-          { text: mark, cls: cd > (part.cooldown ?? 1) + 1e-9 ? 'bad' : 'speed' },
-          { text: `피해 ${a.damage.toFixed(1)}`, cls: 'power' },
-        ],
-      },
-      { text: `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`, tone: 'plain', marks: [{ text: '사거리', cls: 'range' }] },
-      loadLine(cell),
-    ];
-  }
-
-  // 와이어 부하: 적정 개수보다 적으면 버프, 넘으면 디버프. 공격 피해에 이미 반영된 값.
-  function loadLine(cell: Cell): StatLine {
-    const { count, fit, mul, stat } = board.loadOf(cell);
-    const pct = loadPct(mul);
-    const text = loadText(mul, stat, 'long');
-    const state = pct > 0 ? text : pct < 0 ? `과부하 ${text}` : `${LOAD_STAT_NAME[stat]} 그대로`;
-    const line: StatLine = { text: `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`, tone: 'plain' };
-    line.marks = [{ text: LOAD_STAT_NAME[stat], cls: LOAD_STAT_KEY[stat] }];
-    if (pct !== 0) line.marks.push({ text: signedPct(pct), cls: pct > 0 ? 'good' : 'bad' });
-    return line;
+    const dmg = `${Number(a.damage.toFixed(1))}`;
+    return {
+      // 부하 위에 보이는 지금 값. 기본보다 낮으면(느리면) 값이 빨강.
+      now: [
+        { text: `현재 공격력 ${dmg}`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }, { text: dmg, cls: a.damage < (part.damage ?? 10) - 1e-9 ? 'bad' : 'power' }] },
+        { text: `현재 공격 속도: ${every}`, tone: 'plain', marks: [{ text: '공격 속도', cls: 'speed' }, { text: mark, cls: cd > (part.cooldown ?? 1) + 1e-9 ? 'bad' : 'speed' }] },
+      ],
+      extra: [
+        { text: `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}`, tone: 'plain' },
+        { text: `사거리 ${Math.round(TARGET_RANGE * a.range)}px`, tone: 'plain', marks: [{ text: '사거리', cls: 'range' }] },
+      ],
+    };
   }
 
   // 입력 파츠를 눌렀을 때: 부하를 걸 능력치 고르기 + 효과 파츠 개수별 버프·디버프 막대.
@@ -869,7 +863,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const notes: StatLine[] = extra.map((x) => (typeof x === 'string' ? { text: x, tone: 'plain' } : x));
     const stats = off ? statLines(part).map((l): StatLine => ({ ...l, tone: 'plain' })) : statLines(part);
     const lead: StatLine[] = off
-      ? [{ text: '효과 없음: 이 와이어에는 앞에 이미 형태 파츠가 있다. 형태는 와이어에서 첫 번째만 작동한다.', tone: 'bad' }]
+      ? [{ text: '효과 없음: 와이어의 첫 번째 형태 파츠만 작동', tone: 'bad' }]
       : [];
     for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');

@@ -20,7 +20,6 @@ import {
   POISON_STACKS,
   POISON_TIME,
   REPEAT_DELAY,
-  SHOCK_CLOSE,
   SHOCK_FAR_DAMAGE,
   SHOCK_NEAR_DAMAGE,
   SHOCK_RADIUS,
@@ -95,16 +94,39 @@ export const FORM_NAME: Record<Form, string> = {
   mine: '투척 지뢰',
 };
 
-const FORM_RULE: Partial<Record<Form, string>> = {
-  flame: `화염방사: 조준 방향 ${Math.round((FLAME_ANGLE * 2 * 180) / Math.PI)}° 부채꼴, 길이 ${FLAME_LENGTH}px × 사거리. ${FLAME_TIME}초 동안 ${FLAME_TICKS}번, 1번 피해 = 공격 피해 × ${FLAME_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 각도 +${Math.round((FLAME_EXTRA * 180) / Math.PI)}°. 불이 닿는 거리 안에 적이 있을 때만 뿜음`,
-  mine: `투척 지뢰: 가까운 적 쪽으로 던지되 ${MINE_THROW}px × 사거리까지만 날아감. 떨어진 뒤 적이 ${MINE_TRIGGER}px 안에 오거나 ${MINE_LIFE}초가 지나면 반경 ${MINE_RADIUS}px 폭발. 탄 수만큼 던짐. 지뢰는 최대 ${MAX_MINES}개(넘으면 오래된 것부터 터짐)`,
-  swing: `휘두르기: 조준 방향 120° 부채꼴, 반경 ${SWING_RADIUS}px. 탄 수가 하나 늘 때마다 각도 +40°`,
-  aura: `오라: 플레이어 둘레 반경 ${AURA_RADIUS}px × 사거리, ${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번 피해 = 공격 피해 × ${AURA_TICK_DAMAGE}. 탄 수가 하나 늘 때마다 반경 +30%`,
-  strike: `낙뢰: ${STRIKE_DELAY}초 뒤 목표 자리에 반경 ${STRIKE_RADIUS}px 번개. 탄 수만큼 가까운 적 여럿에게`,
-  boomerang: '부메랑: 날아갔다 돌아옴. 모든 적을 뚫고, 갈 때와 올 때 모두 맞힘. 유도면 가는 길에 휘고, 튕김이면 맞힌 뒤 다음 적으로 튕기다 돌아옴',
-  orbit: `궤도: 공격이 똑바로 날아가는 대신 플레이어 주위 반경 ${ORBIT_RADIUS}px를 돈다. 도는 시간 ${ORBIT_TIME}초 × 사거리. 관통이 없으면 처음 맞힌 적에서 사라지는 대신 피해 ×${ORBIT_SOLO_DAMAGE}, 관통이 있으면 관통 수만큼 뚫고 계속 돈다. 탄 수가 하나 늘 때마다 구체가 하나 늘어남`,
-  turret: `터렛: 지금 선 자리에 설치되어 ${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 스스로 쏨(투사체, 사거리 안 가장 가까운 적을 겨눔). 터렛은 최대 ${MAX_TURRETS}개까지 있을 수 있고, 더 놓으면 오래된 것부터 사라짐`,
+// 형태 파츠 설명 줄(사용자 결정: 숫자와 조건만 짧게).
+const deg = (rad: number) => Math.round((rad * 180) / Math.PI);
+const FORM_RULE: Record<Form, string[]> = {
+  projectile: [],
+  laser: [`${LASER_TIME}초 동안 ${LASER_TICKS}번, 1번에 공격 피해 × ${LASER_TICK_DAMAGE}`],
+  shockwave: [`반경 ${SHOCK_RADIUS}px × 사거리`, `가까우면 공격 피해 × ${SHOCK_NEAR_DAMAGE}, 끝에서 × ${SHOCK_FAR_DAMAGE}`],
+  swing: [`120° 부채꼴, 반경 ${SWING_RADIUS}px`, '탄 수 +1마다 각도 +40°'],
+  aura: [`반경 ${AURA_RADIUS}px × 사거리`, `${AURA_TIME}초 동안 ${AURA_TICKS}번, 1번에 공격 피해 × ${AURA_TICK_DAMAGE}`, '탄 수 +1마다 반경 +30%'],
+  strike: [`${STRIKE_DELAY}초 뒤 반경 ${STRIKE_RADIUS}px`, '탄 수만큼 여러 적에게'],
+  boomerang: ['갈 때와 올 때 모두 맞힘'],
+  orbit: [`반경 ${ORBIT_RADIUS}px, ${ORBIT_TIME}초 × 사거리 동안 돎`, `관통이 없으면 한 번 맞히고 사라짐, 공격 피해 × ${ORBIT_SOLO_DAMAGE}`, '탄 수 +1마다 구체 +1'],
+  turret: [`${TURRET_TIME}초 동안 ${TURRET_TICK}초마다 발사`, `최대 ${MAX_TURRETS}개`],
+  flame: [
+    `${deg(FLAME_ANGLE * 2)}° 부채꼴, 길이 ${FLAME_LENGTH}px × 사거리`,
+    `${FLAME_TIME}초 동안 ${FLAME_TICKS}번, 1번에 공격 피해 × ${FLAME_TICK_DAMAGE}`,
+    `탄 수 +1마다 각도 +${deg(FLAME_EXTRA)}°`,
+  ],
+  mine: [`${MINE_THROW}px × 사거리까지 던짐`, `적이 ${MINE_TRIGGER}px 안에 오거나 ${MINE_LIFE}초 뒤 반경 ${MINE_RADIUS}px 폭발`, `최대 ${MAX_MINES}개`],
 };
+
+// 설명 줄 안의 능력치 이름(사거리·탄 수·공격 피해)을 능력치 색으로.
+const WORD_KEY: [string, StatKey][] = [
+  ['공격 피해', 'power'],
+  ['사거리', 'range'],
+  ['탄 수', 'count'],
+];
+function wordMarks(text: string): Mark[] {
+  const found: { i: number; m: Mark }[] = [];
+  for (const [w, key] of WORD_KEY) {
+    for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + w.length)) found.push({ i, m: { text: w, cls: key } });
+  }
+  return found.sort((x, y) => x.i - y.i).map((f) => f.m);
+}
 
 export const RANGE_NAME: Record<RangeShape, string> = {
   plus: '십자 (상하좌우 4칸)',
@@ -565,7 +587,7 @@ export const PARTS: PartDef[] = [
     name: '레이저',
     kind: 'effect',
     icon: '레',
-    desc: '투사체 대신 잠깐 유지되는 레이저를 쏜다. 레이저 위의 모든 적을 맞힌다. 폭발·화상은 적마다 한 번만 터진다.',
+    desc: '레이저를 쏴 닿는 적을 모두 맞힌다.',
     weight: 2,
     form: 'laser',
   },
@@ -575,7 +597,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '◌',
     form: 'shockwave',
-    desc: '공격이 퍼져 나가는 고리가 된다. 고리가 지나가는 적을 모두 한 번씩 맞히고, 가까운 적일수록 아프다. 사거리가 늘면 고리와 최대 피해 범위가 함께 넓어진다.',
+    desc: '퍼져 나가는 고리로 지나가는 적을 모두 맞힌다.',
   },
   {
     id: 'swing',
@@ -583,7 +605,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '⌒',
     form: 'swing',
-    desc: '가까운 적 쪽으로 넓게 벤다. 범위 안의 적을 모두 맞힌다. 관통·유도는 효과가 없다.',
+    desc: '가까운 적 쪽으로 넓게 벤다.',
     mod: { damageMul: 1.4 },
   },
   {
@@ -592,7 +614,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '◎',
     form: 'aura',
-    desc: '플레이어 둘레에 잠깐 피해를 주는 영역이 생긴다. 사거리가 늘면 영역이 넓어진다. 폭발·화상 같은 명중 효과는 오라 한 번에 적마다 한 번만.',
+    desc: '플레이어 둘레에 피해 영역을 만든다.',
   },
   {
     id: 'strike',
@@ -600,7 +622,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: 'ϟ',
     form: 'strike',
-    desc: '목표 자리에 잠깐 뒤 번개가 떨어진다. 탄이 날아가지 않아 빗나가지 않지만 늦게 맞는다.',
+    desc: '목표 자리에 번개가 떨어진다.',
     mod: { damageMul: 1.5 },
   },
   {
@@ -609,7 +631,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '↺',
     form: 'boomerang',
-    desc: '날아갔다가 플레이어에게 돌아온다. 적을 모두 뚫고 지나가며 갈 때와 올 때 모두 맞힌다. 튕김을 붙이면 맞힌 적에서 다음 적으로 튕긴 뒤 돌아온다.',
+    desc: '날아갔다 돌아오며 모든 적을 뚫는다.',
     mod: { damageMul: 0.9 },
   },
   {
@@ -618,7 +640,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '⊙',
     form: 'orbit',
-    desc: '지금 공격이 똑바로 날아가지 않고 플레이어 주위를 돈다. 관통이 없으면 한 번 맞히고 사라지지만 더 아프고, 관통을 붙이면 여러 적을 맞히며 계속 돈다.',
+    desc: '공격이 플레이어 주위를 돈다.',
   },
   {
     id: 'turret',
@@ -628,7 +650,7 @@ export const PARTS: PartDef[] = [
     weight: 2,
     form: 'turret',
     mod: { damageMul: 0.65 },
-    desc: '공격 대신 그 자리에 터렛을 설치해, 터렛이 잠깐 동안 같은 공격을 대신 쏜다. 터렛은 한 번에 일정 수까지만 있을 수 있다.',
+    desc: '그 자리에 터렛을 세워 대신 쏘게 한다.',
   },
   // ---------- 시험 중(테스트 모드 전용, 수치 임시) ----------
   {
@@ -637,7 +659,7 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '火',
     form: 'flame',
-    desc: '조준 방향 짧은 부채꼴로 잠깐 동안 불을 뿜는다. 범위 안의 적을 계속 태운다. 폭발·화상 같은 명중 효과는 한 번에 적마다 한 번만.',
+    desc: '조준 방향으로 불을 뿜는다.',
   },
   {
     id: 'mine',
@@ -646,7 +668,7 @@ export const PARTS: PartDef[] = [
     icon: '雷',
     form: 'mine',
     mod: { damageMul: 1.6 },
-    desc: '가까운 적 쪽으로 지뢰를 짧게 던진다. 적이 다가오거나 잠시 뒤 터진다. 멀리는 못 던진다.',
+    desc: '가까운 적 쪽으로 지뢰를 던진다.',
   },
   {
     id: 'echo',
@@ -885,7 +907,7 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
   const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
   if (p.kind === 'input') {
     out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
-    out.desc = `${rule.label}: 기본 피해 ×${rule.input}. ${p.desc}`.trim();
+    out.desc = `${rule.label}: 공격력 ×${rule.input}. ${p.desc}`.trim();
   }
   if (p.mod) {
     const mod: EffectMod = { ...p.mod };
@@ -1035,7 +1057,7 @@ export function statLines(p: PartDef): StatLine[] {
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
     const n = num(cd * (p.per ?? 1));
-    out.push({ text: `기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }] });
+    out.push({ text: `공격력 ${num(p.damage ?? 0)} (계수 ×${num((p.damage ?? 0) / 10)})`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }] });
     // 공격 속도에 따라 바뀌는 값(초·거리·횟수)은 공격 속도 색으로 칠한다.
     const sec = `${num(cd)}초`;
     const when: Record<string, [string, string]> = {
@@ -1052,19 +1074,10 @@ export function statLines(p: PartDef): StatLine[] {
     if (w) out.push({ text: `공격 속도: ${w[1]}`, tone: 'plain', marks: [{ text: '공격 속도', cls: 'speed' }, { text: w[0], cls: 'speed' }] });
     if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개`);
   }
-  if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 부하를 파츠 ${p.weight}개만큼 차지`, tone: 'bad' });
+  if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 부하 ${p.weight}개로 셈`, tone: 'bad' });
   if (p.range) plain(`범위: ${RANGE_NAME[p.range]}`);
   const m = p.mod ?? {};
-  if (p.form) plain(`공격 형태: ${FORM_NAME[p.form]}. 한 와이어에서 첫 번째 형태 파츠만 작동`);
-  if (p.form === 'laser') {
-    plain(`레이저: ${num(LASER_TIME)}초 동안 ${LASER_TICKS}번 연타, 1번 피해 = 공격 피해 × ${num(LASER_TICK_DAMAGE)}`);
-  }
-  if (p.form === 'shockwave') {
-    plain(
-      `충격파: 반경 ${SHOCK_RADIUS}px × 사거리까지 퍼짐. 반경의 ${pct(SHOCK_CLOSE)} 안은 피해 ×${num(SHOCK_NEAR_DAMAGE)}, 끝으로 갈수록 줄어 끝에서 ×${num(SHOCK_FAR_DAMAGE)}`,
-    );
-  }
-  if (p.form && FORM_RULE[p.form]) plain(FORM_RULE[p.form]!);
+  if (p.form) for (const text of FORM_RULE[p.form]) out.push({ text, tone: 'plain', marks: wordMarks(text) });
   const add = (v: number | undefined, text: (v: number) => string) => {
     if (v !== undefined) out.push({ text: text(v), tone: toneOf(v, true) });
   };

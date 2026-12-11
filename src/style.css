@@ -933,6 +933,14 @@ select {
 }
 
 /* 입력 파츠 정보: 부하 능력치 고르기 + 개수별 막대 */
+.now-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 6px 0 8px;
+  font-size: 15px;
+}
+
 .load-panel {
   margin: 4px 0;
   padding: 4px 6px;
