@@ -4,7 +4,7 @@ import { upgradeOf } from './shop';
 import type { Run } from './shop';
 import type { Board } from './board';
 import { FREE_REROLLS, MAXHP_UP, REWARD_ICON, SHOP_LEVEL_GOLD, rewardText, type Reward } from './rewards';
-import { el, ownedParts, partCard, type Hp, type Where } from './shopui';
+import { compareBox, el, ownedCard, ownedParts, partCard, sameOwned, type Hp, type Owned, type Where } from './shopui';
 
 export interface RewardView {
   reward: Reward;
@@ -15,6 +15,8 @@ export interface RewardView {
   // 인챈트 보상: 고를 수 있는 셋과 고른 것.
   enchants: EnchantId[];
   chosen: EnchantId | null;
+  // 무료 강화: 비교 화면을 띄운 파츠.
+  ask: Owned | null;
   run: Run;
   board: Board;
   hp: Hp;
@@ -23,8 +25,10 @@ export interface RewardView {
 export interface RewardHandlers {
   // 골드·회복·랜덤 파츠·선택권 받기.
   take(): void;
-  // 무료 강화.
-  upgrade(id: string, where: Where): void;
+  // 무료 강화: 고르면 비교 화면, 확인을 눌러야 강화한다.
+  ask(id: string, where: Where): void;
+  confirm(): void;
+  cancel(): void;
   // 선택권에서 파츠 고르기.
   pick(id: string): void;
   skip(): void;
@@ -91,28 +95,33 @@ export function renderReward(root: HTMLElement, v: RewardView, h: RewardHandlers
       break;
     }
     case 'upgrade': {
-      const ups = el('div', 'upgrades');
+      if (v.ask && upgradeOf(v.ask.id)) body.append(compareBox(v.ask.id, upgradeOf(v.ask.id)!, '확인 (무료)', true, h.confirm, h.cancel));
       const items = ownedParts(v.run, v.board).filter((it) => upgradeOf(it.id));
-      ups.append(el('strong', 'upgrades-title', items.length ? '강화할 파츠를 하나 고른다(무료)' : '강화할 파츠 없음'));
+      body.append(el('p', '', items.length ? '강화할 파츠를 하나 고른다(무료).' : '강화할 파츠 없음'));
+      const cards = el('div', 'cards');
       for (const it of items) {
-        const from = PART_BY_ID.get(it.id)!;
-        const to = PART_BY_ID.get(upgradeOf(it.id)!)!;
-        const b = el('button', 'tool upgrade', `${it.place} ${from.name} → ${to.name}`);
-        b.addEventListener('click', () => h.upgrade(it.id, it.where));
-        b.addEventListener('mouseenter', () => h.preview(to.id));
-        ups.append(b);
+        const card = ownedCard(v.run, it);
+        if (v.ask && sameOwned(v.ask, it)) card.classList.add('asking');
+        card.addEventListener('click', () => h.preview(it.id));
+        const b = el('button', 'buy', `강화 → ${PART_BY_ID.get(upgradeOf(it.id)!)!.name}`);
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          h.ask(it.id, it.where);
+        });
+        card.append(b);
+        cards.append(card);
       }
-      body.append(ups);
+      body.append(cards);
       skip(items.length ? '건너뛰기' : '확인');
       break;
     }
     case 'pick': {
-      const grid = el('div', 'pick-grid');
+      const grid = el('div', 'cards');
       for (const id of PICKABLE) {
-        const p = PART_BY_ID.get(id)!;
-        const b = el('button', `tool pick${v.picked === id ? ' on' : ''}`, `${p.icon} ${p.name}`);
-        b.addEventListener('click', () => h.pick(id));
-        grid.append(b);
+        const card = partCard(`${id}-`);
+        card.classList.toggle('asking', v.picked === id);
+        card.addEventListener('click', () => h.pick(id));
+        grid.append(card);
       }
       const chosen = v.picked ? PART_BY_ID.get(`${v.picked}-`)! : null;
       body.append(el('p', '', chosen ? `받을 파츠: ${chosen.name} (저하형)` : '원하는 파츠를 하나 고른다. 저하형으로 받는다.'), grid);
@@ -131,19 +140,26 @@ export function renderReward(root: HTMLElement, v: RewardView, h: RewardHandlers
       }
       body.append(el('p', '', '인챈트를 하나 고르고, 붙일 파츠를 고른다. 한 파츠에 하나만 붙는다.'), pickRow);
       if (v.chosen) {
-        const ups = el('div', 'upgrades');
         const items = ownedParts(v.run, v.board).filter((it) => !PART_BY_ID.get(it.id)!.enchant);
-        ups.append(el('strong', 'upgrades-title', items.length ? `${ENCHANTS[v.chosen].name}을(를) 붙일 파츠` : '붙일 파츠 없음'));
+        body.append(el('strong', 'upgrades-title', items.length ? `${ENCHANTS[v.chosen].icon} ${ENCHANTS[v.chosen].name}을(를) 붙일 파츠` : '붙일 파츠 없음'));
+        const cards = el('div', 'cards');
         for (const it of items) {
-          const b = el('button', 'tool upgrade', `${it.place} ${PART_BY_ID.get(it.id)!.name}`);
-          b.addEventListener('click', () => h.enchant(it.id, it.where));
-          ups.append(b);
+          const card = ownedCard(v.run, it);
+          card.addEventListener('click', () => h.preview(it.id));
+          const b = el('button', 'buy', '여기에 붙이기');
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            h.enchant(it.id, it.where);
+          });
+          card.append(b);
+          cards.append(card);
         }
-        body.append(ups);
+        body.append(cards);
       }
       skip();
       break;
     }
   }
   root.replaceChildren(head, body, actions);
+  if (v.ask) root.scrollTop = 0;
 }

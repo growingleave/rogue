@@ -16,7 +16,10 @@ export interface ShopHandlers {
 }
 
 export interface MaintHandlers {
-  upgrade(id: string, where: Where): void;
+  // 강화 버튼: 비교 화면을 연다. confirm을 눌러야 강화한다.
+  ask(id: string, where: Where): void;
+  confirm(): void;
+  cancel(): void;
   convert(id: string, where: Where): void;
   sell(id: string, where: Where): void;
   close(): void;
@@ -84,7 +87,7 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
 }
 
 // 정비 칸: 판과 보유 목록의 파츠를 골드로 강화한다.
-export function renderMaint(root: HTMLElement, run: Run, board: Board, h: MaintHandlers): void {
+export function renderMaint(root: HTMLElement, run: Run, board: Board, ask: Owned | null, h: MaintHandlers): void {
   const head = el('div', 'shop-head');
   head.append(el('strong', '', '정비'), el('span', 'gold', `골드 ${run.gold}`));
   const close = el('button', 'tool go', '정비 마치기');
@@ -92,39 +95,93 @@ export function renderMaint(root: HTMLElement, run: Run, board: Board, h: MaintH
   const actions = el('div', 'shop-actions');
   actions.append(close);
 
-  // 파츠마다 한 줄: 강화(저하형 → 보통 → + → ++), 변환(같은 종류 랜덤 파츠), 판매.
-  const list = el('div', 'maint-list');
-  const cprice = convertPrice(run.converts);
-  list.append(el('p', 'maint-tip', `변환: 같은 종류의 다른 랜덤 파츠로 바꾼다(등급 유지). 지금 ${cprice}골드, 바꿀수록 비싸지고 정비 칸을 나가면 처음 가격으로 돌아간다.`));
-  const items = ownedParts(run, board);
-  if (items.length === 0) list.append(el('p', 'maint-tip', '정비할 파츠 없음'));
-  for (const it of items) {
-    const part = PART_BY_ID.get(it.id)!;
-    const row = el('div', 'maint-row');
-    const name = el('button', 'maint-name', `${it.place} ${part.icon} ${part.name}${it.where === 'inv' && run.count(it.id) > 1 ? ` ×${run.count(it.id)}` : ''}`);
-    name.addEventListener('click', () => h.preview(it.id));
-    row.append(name);
-    const upId = upgradeOf(it.id);
-    if (upId) {
-      const price = upgradePrice(it.id);
-      const b = el('button', 'tool upgrade', `강화 → ${PART_BY_ID.get(upId)!.name} ${price}골드`) as HTMLButtonElement;
-      b.disabled = run.gold < price;
-      b.addEventListener('click', () => h.upgrade(it.id, it.where));
-      b.addEventListener('mouseenter', () => h.preview(upId));
-      row.append(b);
-    } else {
-      row.append(el('span', 'maint-max', part.grade === 2 ? '최대 강화' : '강화 없음'));
-    }
-    const conv = el('button', 'tool upgrade', `변환 ${cprice}골드`) as HTMLButtonElement;
-    conv.disabled = run.gold < cprice;
-    conv.addEventListener('click', () => h.convert(it.id, it.where));
-    const sell = el('button', 'tool upgrade sell', `판매 +${sellPrice(it.id)}골드`);
-    sell.addEventListener('click', () => h.sell(it.id, it.where));
-    row.append(conv, sell);
-    list.append(row);
+  // 강화 확인: 강화 전·후를 나란히 보여 주고 확인을 눌러야 강화한다(사용자 요청).
+  const top: HTMLElement[] = [];
+  if (ask && upgradeOf(ask.id)) {
+    const price = upgradePrice(ask.id);
+    top.push(compareBox(ask.id, upgradeOf(ask.id)!, `확인 (${price}골드)`, run.gold >= price, h.confirm, h.cancel));
   }
 
-  root.replaceChildren(head, list, actions);
+  // 파츠마다 카드 하나: 강화(저하형 → 보통 → + → ++), 변환(같은 종류 랜덤 파츠), 판매.
+  const cprice = convertPrice(run.converts);
+  const tip = el('p', 'maint-tip', `변환: 같은 종류의 다른 랜덤 파츠로 바꾼다(등급·인챈트 유지). 지금 ${cprice}골드, 바꿀수록 비싸지고 정비 칸을 나가면 처음 가격으로 돌아간다.`);
+  const cards = el('div', 'cards');
+  const items = ownedParts(run, board);
+  if (items.length === 0) cards.append(el('p', 'maint-tip', '정비할 파츠 없음'));
+  for (const it of items) {
+    const card = ownedCard(run, it);
+    if (ask && sameOwned(ask, it)) card.classList.add('asking');
+    card.addEventListener('click', () => h.preview(it.id));
+    const btns = el('div', 'card-actions');
+    const upId = upgradeOf(it.id);
+    const up = el('button', 'buy', upId ? `강화 ${upgradePrice(it.id)}골드` : part2(it.id).grade === 2 ? '최대 강화' : '강화 없음') as HTMLButtonElement;
+    up.disabled = !upId;
+    up.addEventListener('click', (e) => {
+      e.stopPropagation();
+      h.ask(it.id, it.where);
+    });
+    const conv = el('button', 'buy alt', `변환 ${cprice}골드`) as HTMLButtonElement;
+    conv.disabled = run.gold < cprice;
+    conv.addEventListener('click', (e) => {
+      e.stopPropagation();
+      h.convert(it.id, it.where);
+    });
+    const sell = el('button', 'buy sell', `판매 +${sellPrice(it.id)}골드`);
+    sell.addEventListener('click', (e) => {
+      e.stopPropagation();
+      h.sell(it.id, it.where);
+    });
+    btns.append(up, conv, sell);
+    card.append(btns);
+    cards.append(card);
+  }
+
+  root.replaceChildren(head, ...top, tip, cards, actions);
+  if (top.length) root.scrollTop = 0;
+}
+
+const part2 = (id: string) => PART_BY_ID.get(id)!;
+
+export interface Owned {
+  id: string;
+  where: Where;
+}
+
+export const sameOwned = (a: Owned, b: Owned) =>
+  a.id === b.id && (a.where === 'inv' ? b.where === 'inv' : b.where !== 'inv' && a.where.r === b.where.r && a.where.c === b.where.c);
+
+// 판·보유 파츠 카드: 왼쪽 위에 "판"·"보유 ×n" 표시.
+export function ownedCard(run: Run, it: { id: string; where: Where; place: string }): HTMLElement {
+  const card = partCard(it.id);
+  const n = it.where === 'inv' ? run.count(it.id) : 1;
+  card.prepend(el('span', `card-place${it.where === 'inv' ? '' : ' on-board'}`, n > 1 ? `${it.place} ×${n}` : it.place));
+  return card;
+}
+
+// 강화 전·후 비교. 강화 후 카드에서 바뀐 줄은 강조한다.
+export function compareBox(fromId: string, toId: string, okLabel: string, ok: boolean, onOk: () => void, onCancel: () => void): HTMLElement {
+  const box = el('div', 'compare');
+  box.append(el('strong', 'compare-title', '강화 미리보기'));
+  const row = el('div', 'compare-row');
+  const before = new Set(statLines(part2(fromId)).map((l) => l.text));
+  const side = (label: string, id: string, mark: boolean) => {
+    const col = el('div', 'compare-side');
+    col.append(el('span', 'compare-label', label));
+    const card = partCard(id, true);
+    if (mark) card.querySelectorAll<HTMLElement>('li').forEach((li) => li.classList.toggle('changed', !before.has(li.dataset.t ?? '')));
+    col.append(card);
+    return col;
+  };
+  row.append(side('강화 전', fromId, false), el('span', 'compare-arrow', '→'), side('강화 후', toId, true));
+  const btns = el('div', 'shop-actions');
+  const yes = el('button', 'tool go', okLabel) as HTMLButtonElement;
+  yes.disabled = !ok;
+  yes.addEventListener('click', onOk);
+  const no = el('button', 'tool', '취소');
+  no.addEventListener('click', onCancel);
+  btns.append(yes, no);
+  box.append(row, btns);
+  return box;
 }
 
 export type Where = 'inv' | { r: number; c: number };
@@ -143,14 +200,19 @@ export function ownedParts(run: Run, board: Board): { id: string; where: Where; 
 }
 
 // 파츠 카드(아이콘·이름·종류·수치 두 줄). 상점과 보상 화면이 쓴다.
-export function partCard(id: string): HTMLElement {
+// full: 수치를 모두 보여 준다(강화 비교). 아니면 두 줄만.
+export function partCard(id: string, full = false): HTMLElement {
   const part = PART_BY_ID.get(id)!;
   const card = el('div', `card kind-${part.kind}${part.grade && part.grade > 0 ? ' grade-up' : part.grade === -1 ? ' grade-down' : ''}`);
   const top = el('div', 'card-top');
   top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', TABS.find((t) => t.group === partGroup(part))!.label));
   const stats = el('ul', 'card-stats');
-  for (const line of statLines(part).filter((l) => l.tone !== 'plain').slice(0, 2)) {
+  const lines = statLines(part);
+  // 두 줄만 볼 때는 장단점 줄을 먼저, 없으면(입력 파츠) 처음 두 줄.
+  const marked = lines.filter((l) => l.tone !== 'plain');
+  for (const line of full ? lines : (marked.length ? marked : lines).slice(0, 2)) {
     const li = el('li', '');
+    li.dataset.t = line.text;
     fillStat(li, line);
     stats.append(li);
   }

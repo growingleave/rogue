@@ -4,7 +4,7 @@ import { DummyField } from './field';
 import { Game } from './game';
 import { Input } from './input';
 import { REPAIR, Run, rollOffer } from './shop';
-import { renderMaint, renderShop } from './shopui';
+import { renderMaint, renderShop, type Owned } from './shopui';
 import { renderReward } from './rewardui';
 import { MUTATIONS, NO_MODS, fieldMods } from './mutations';
 import { FREE_REROLLS, MAXHP_UP, SHOP_LEVEL_GOLD, type Reward } from './rewards';
@@ -148,7 +148,9 @@ function startGame(): void {
   let selected: number | null = null;
   let message = '';
   // 받는 중인 보상.
-  let reward: { reward: Reward; parts: string[]; picked: string | null; enchants: EnchantId[]; chosen: EnchantId | null } | null = null;
+  let reward: { reward: Reward; parts: string[]; picked: string | null; enchants: EnchantId[]; chosen: EnchantId | null; ask: Owned | null } | null = null;
+  // 정비 칸에서 강화 비교 화면을 띄운 파츠.
+  let maintAsk: Owned | null = null;
 
   const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
@@ -192,7 +194,7 @@ function startGame(): void {
   function openReward(r: Reward, level: number): void {
     const pool = [...ENCHANT_IDS];
     const enchants = r.kind === 'enchant' ? [0, 1, 2].map(() => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]) : [];
-    reward = { reward: r, parts: r.kind === 'parts' ? [0, 1, 2].map(() => rollOffer(level, Math.random).id) : [], picked: null, enchants, chosen: null };
+    reward = { reward: r, parts: r.kind === 'parts' ? [0, 1, 2].map(() => rollOffer(level, Math.random).id) : [], picked: null, enchants, chosen: null, ask: null };
     mapRoot.hidden = true;
     setPhase('reward');
     shop.hidden = false;
@@ -220,11 +222,20 @@ function startGame(): void {
         ui.refresh();
         toShop();
       },
-      upgrade: (id, where) => {
-        if (run.upgrade(id, board, where, true)) {
+      ask: (id, where) => {
+        r.ask = { id, where };
+        ui.preview(id);
+        drawReward();
+      },
+      confirm: () => {
+        if (r.ask && run.upgrade(r.ask.id, board, r.ask.where, true)) {
           ui.refresh();
           toShop();
         }
+      },
+      cancel: () => {
+        r.ask = null;
+        drawReward();
       },
       pick: (id) => {
         r.picked = id;
@@ -294,6 +305,7 @@ function startGame(): void {
     if (node.kind === 'maint') {
       message = '';
       run.enterMaint();
+      maintAsk = null;
       mapRoot.hidden = true;
       setPhase('maint');
       shop.hidden = false;
@@ -327,14 +339,31 @@ function startGame(): void {
   }
 
   function drawMaint(): void {
-    renderMaint(shop, run, board, {
-      upgrade: (id, where) => {
-        if (run.upgrade(id, board, where)) {
+    // 판을 고치다 비교 중인 파츠가 사라졌으면 비교 화면을 닫는다.
+    if (maintAsk) {
+      const w = maintAsk.where;
+      const still = w === 'inv' ? run.count(maintAsk.id) > 0 : board.get(w.r, w.c)?.id === maintAsk.id;
+      if (!still) maintAsk = null;
+    }
+    renderMaint(shop, run, board, maintAsk, {
+      ask: (id, where) => {
+        maintAsk = { id, where };
+        ui.preview(id);
+        drawMaint();
+      },
+      confirm: () => {
+        if (maintAsk && run.upgrade(maintAsk.id, board, maintAsk.where)) {
+          maintAsk = null;
           ui.refresh();
           drawMaint();
         }
       },
+      cancel: () => {
+        maintAsk = null;
+        drawMaint();
+      },
       convert: (id, where) => {
+        maintAsk = null;
         const to = run.convert(id, board, where);
         if (to) {
           ui.refresh();
@@ -343,6 +372,7 @@ function startGame(): void {
         }
       },
       sell: (id, where) => {
+        maintAsk = null;
         if (run.sellAt(id, board, where)) {
           ui.refresh();
           drawMaint();

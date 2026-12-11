@@ -1519,3 +1519,99 @@ select {
   outline: 1px dashed #c39bff;
   outline-offset: -4px;
 }
+
+/* 정비·보상: 파츠 카드 */
+.card-place {
+  align-self: flex-start;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(143, 179, 201, 0.18);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.card-place.on-board {
+  background: rgba(79, 227, 255, 0.18);
+  color: var(--cyan);
+}
+
+.card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.card-actions .buy {
+  height: 28px;
+  font-size: 12px;
+}
+
+.buy.alt {
+  border-color: #c39bff;
+  background: rgba(195, 155, 255, 0.12);
+  color: #c39bff;
+}
+
+.buy.sell {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+
+.card.asking {
+  border-color: #ffd76a;
+  box-shadow: 0 0 0 2px rgba(255, 215, 106, 0.5);
+}
+
+/* 강화 전·후 비교 */
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #ffd76a;
+  border-radius: 10px;
+  background: #0d1d33;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.compare-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.compare-arrow {
+  color: #ffd76a;
+  font-size: 22px;
+}
+
+.compare .card {
+  cursor: default;
+}
+
+.compare li.changed {
+  background: rgba(255, 215, 106, 0.14);
+  border-radius: 4px;
+}
+
+/* 보상·정비 화면 아래 버튼은 목록이 길어도 늘 보이게 */
+.shop > .shop-actions:last-child {
+  position: sticky;
+  bottom: -14px;
+  z-index: 2;
+  padding: 8px 0 14px;
+  background: var(--bg);
+}
