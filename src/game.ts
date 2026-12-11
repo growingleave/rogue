@@ -133,6 +133,9 @@ export interface Foe {
   r: number;
   hp: number;
   maxHp: number;
+  // 화상은 입력마다 따로 걸리고 각자 시간이 흐른다. 피해는 가장 센 하나만 들어간다.
+  // burnDps·burnSource·burnInferno는 그 가장 센 화상, burnUntil은 마지막 화상이 꺼지는 시각.
+  burns: { dps: number; until: number; source: string; inferno: boolean }[];
   burnDps: number;
   burnUntil: number;
   burnShown: number;
@@ -497,6 +500,7 @@ export class Game {
       r,
       hp,
       maxHp: hp,
+      burns: [],
       burnDps: 0,
       burnUntil: 0,
       burnShown: 0,
@@ -1472,13 +1476,24 @@ export class Game {
     this.hurtFoe(d, INFERNO_FIXED, source);
   }
 
+  // 약한 화상이 센 화상의 시간을 늘리거나 피해 기록을 가져가지 않도록 입력마다 따로 둔다(버그 수정).
   private burn(d: Foe, dps: number, source: string, inferno = false): void {
     if (dps <= 0) return;
-    if (d.burnUntil <= this.time) d.burnInferno = false;
-    if (inferno) d.burnInferno = true;
-    d.burnDps = Math.max(d.burnUntil > this.time ? d.burnDps : 0, dps);
-    d.burnUntil = this.time + BURN_TIME;
-    d.burnSource = source;
+    const mine = d.burns.find((b) => b.source === source);
+    if (mine) Object.assign(mine, { dps, until: this.time + BURN_TIME, inferno });
+    else d.burns.push({ dps, until: this.time + BURN_TIME, source, inferno });
+    this.settleBurn(d);
+  }
+
+  // 꺼진 화상을 지우고 가장 센 화상을 burnDps·burnSource·burnInferno에 둔다.
+  private settleBurn(d: Foe): void {
+    d.burns = d.burns.filter((b) => b.until > this.time);
+    let top: Foe['burns'][number] | null = null;
+    for (const b of d.burns) if (!top || b.dps > top.dps) top = b;
+    d.burnDps = top?.dps ?? 0;
+    d.burnSource = top?.source ?? '';
+    d.burnInferno = top?.inferno ?? false;
+    d.burnUntil = d.burns.reduce((t, b) => Math.max(t, b.until), 0);
   }
 
   private explode(x: number, y: number, radius: number, damage: number, source: string): void {
@@ -1827,6 +1842,7 @@ export class Game {
       let heated = false;
       let heatDamage = 0;
       let heatSource = '';
+      this.settleBurn(d);
       if (d.burnUntil > this.time) {
         fire += d.burnDps;
         parts.push(['화상', d.burnDps, d.burnSource]);
@@ -1845,16 +1861,19 @@ export class Game {
           source = p.source;
         }
       }
+      // 잔불 바닥이 겹쳐도 가장 센 바닥 하나만 태운다(버그 수정: 뭉친 적에게 바닥 수만큼 쌓이던 것).
+      let ember: Ember | null = null;
       for (const e of this.embers) {
-        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r) {
-          fire += e.dps;
-          parts.push(['잔불', e.dps, e.source]);
-          source = e.source;
-          if (e.inferno) {
-            heated = true;
-            heatDamage = e.heatDamage;
-            heatSource = e.source;
-          }
+        if (Math.hypot(d.x - e.x, d.y - e.y) <= e.radius + d.r && (!ember || e.dps > ember.dps)) ember = e;
+      }
+      if (ember) {
+        fire += ember.dps;
+        parts.push(['잔불', ember.dps, ember.source]);
+        source = ember.source;
+        if (ember.inferno) {
+          heated = true;
+          heatDamage = ember.heatDamage;
+          heatSource = ember.source;
         }
       }
       if (heated) this.heat(d, dt, heatDamage, heatSource);

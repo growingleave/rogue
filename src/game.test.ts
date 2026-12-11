@@ -371,3 +371,36 @@ describe('damage stack input', () => {
     expect(fired()).toContain('3');
   });
 });
+
+describe('fire damage over time', () => {
+  const foeOnly = () => {
+    const { game } = setup([], [], [{ x: 300, y: 300, hp: 1e6 }]);
+    run(game, 0.1);
+    return { game, d: game.foes[0], g: game as unknown as { burn(d: Foe, dps: number, source: string): void; embers: object[] } };
+  };
+
+  it('a weaker burn does not keep a stronger burn alive or take its credit', () => {
+    const { game, d, g } = foeOnly();
+    g.burn(d, 50, '0,0');
+    run(game, 1.5);
+    g.burn(d, 10, '2,0');
+    expect(d.burnDps).toBe(50);
+    expect(d.burnSource).toBe('0,0');
+    // 센 화상은 처음 걸린 뒤 2초에 꺼지고, 약한 화상만 남는다.
+    run(game, 0.6);
+    expect(d.burnDps).toBe(10);
+    expect(d.burnSource).toBe('2,0');
+    run(game, 2);
+    expect(d.burnDps).toBe(0);
+    expect(game.statuses(d).burn).toBe(false);
+  });
+
+  it('overlapping embers burn only as hard as the strongest one', () => {
+    const { game, d, g } = foeOnly();
+    const ember = (dps: number) => ({ source: '0,0', x: d.x, y: d.y, radius: 40, dps, life: 2, inferno: false, heatDamage: 0 });
+    g.embers.push(ember(10), ember(10), ember(10), ember(6));
+    const before = lost(d);
+    run(game, 1);
+    expect(lost(d) - before).toBeCloseTo(10, 0);
+  });
+});
