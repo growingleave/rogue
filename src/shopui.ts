@@ -17,7 +17,7 @@ export interface ShopHandlers {
 export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
   const head = el('div', 'shop-head');
   head.append(
-    el('strong', '', run.wave === 0 ? '출발 준비' : `웨이브 ${run.wave} 통과!`),
+    el('strong', '', run.wave === 0 ? '출발 준비' : '상점'),
     el('span', 'shop-level', `상점 레벨 ${run.shopLevel + 1}`),
     el('span', 'gold', `골드 ${run.gold}`),
   );
@@ -64,7 +64,7 @@ export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
   close.addEventListener('click', h.close);
   actions.append(reroll, lock, level, expand, close);
 
-  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나간 뒤 "다음 웨이브 시작"을 누르면 웨이브가 시작된다.');
+  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나가면 지도로 돌아간다.');
   root.replaceChildren(head, actions, cards, tip);
 }
 

@@ -547,6 +547,7 @@ select {
 
 /* 상점 */
 .shop,
+.map,
 .result {
   position: absolute;
   inset: 0;
@@ -560,6 +561,7 @@ select {
 }
 
 .shop[hidden],
+.map[hidden],
 .result[hidden] {
   display: none;
 }
@@ -1178,3 +1180,131 @@ select {
 .c-range { color: var(--c-range); }
 .c-size { color: var(--c-size); }
 .c-count { color: var(--c-count); }
+
+/* 구역 지도: 아래 줄에서 위(보스)로 올라간다. */
+.map-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 18px;
+}
+
+.map-hp {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.map-msg {
+  min-height: 1.2em;
+  margin: 0;
+  color: #ffd76a;
+}
+
+.map-field {
+  position: relative;
+  flex: 1;
+  width: min(100%, 420px);
+  min-height: 300px;
+  margin: 0 auto;
+}
+
+.map-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.map-lines line {
+  stroke: rgba(143, 179, 201, 0.35);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.map-lines line.next {
+  stroke: var(--cyan);
+  stroke-dasharray: none;
+}
+
+.map-lines line.walked {
+  stroke: #ffd76a;
+  stroke-dasharray: none;
+}
+
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 64px;
+  padding: 4px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0d1d33;
+  color: var(--text);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.map-node .map-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.map-node .map-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.map-node.kind-elite .map-icon { color: #ff8f6b; }
+.map-node.kind-shop .map-icon { color: #ffd76a; }
+.map-node.kind-rest .map-icon { color: #7dff9a; }
+.map-node.kind-boss .map-icon { color: #ff4d4d; }
+.map-node.kind-boss { width: 84px; }
+
+.map-node.visited {
+  opacity: 0.75;
+  border-color: #ffd76a;
+}
+
+.map-node.current {
+  opacity: 1;
+  box-shadow: 0 0 0 2px #ffd76a;
+}
+
+.map-node.open {
+  opacity: 1;
+  border-color: var(--cyan);
+  box-shadow: 0 0 10px rgba(79, 227, 255, 0.6);
+  cursor: pointer;
+  animation: map-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes map-pulse {
+  50% { box-shadow: 0 0 2px rgba(79, 227, 255, 0.3); }
+}
+
+.map-legend {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .mode-game.phase-map .arena-wrap {
+    height: 56vh;
+  }
+
+  .map-field {
+    min-height: 240px;
+  }
+
+  .map-head {
+    font-size: 15px;
+  }
+}

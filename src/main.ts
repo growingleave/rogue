@@ -8,7 +8,9 @@ import { renderShop } from './shopui';
 import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
 import { mountUI, type UIRoots } from './ui';
-import { CROWD_LEVELS, ENEMIES, LAST_WAVE, WaveDirector, hpScale } from './waves';
+import { CROWD_LEVELS, ENEMIES, WaveDirector, hpScale } from './waves';
+import { NODE_NAME, REST_HEAL, ZONES, makeZone, nodeLevel } from './map';
+import { renderMap } from './mapui';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -113,7 +115,7 @@ function startTest(): void {
 function startGame(): void {
   enter('game');
   location.hash = 'game';
-  $('note').textContent = '게임 모드: 웨이브 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
+  $('note').textContent = '게임 모드: 갈림길 지도에서 다음 칸을 골라 나아간다. 전투 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
 
   const run = new Run();
   // 시작 판: 3x3, 타이머 + 속사(임시).
@@ -123,58 +125,104 @@ function startGame(): void {
   board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
 
   const director = new WaveDirector();
+  director.useStand = false;
   director.gold = () => run.gold;
   const g = new Game(canvas, input, board, director);
   game = g;
   const shop = $('shop');
+  const mapRoot = $('map');
   const result = $('result');
-  const nextWave = $('next-wave') as HTMLButtonElement;
-  // break: 웨이브 사이 정비 시간(이동 가능, 옆에 상점). shop: 상점 창이 열린 상태(전투 화면 멈춤).
-  let phase: 'break' | 'shop' | 'fight' | 'over' = 'break';
+  $('next-wave').hidden = true;
+  // map: 지도에서 다음 칸 고르기(판 편집 가능). shop: 상점 창. fight: 전투 중(판 잠김).
+  let phase: 'map' | 'shop' | 'fight' | 'over' = 'shop';
 
-  const ui = mountUI(roots, board, g, { run, onChange: () => phase === 'shop' && drawShop() });
-  running = () => phase === 'fight' || phase === 'break';
+  // 구역 지도 상태.
+  let zone = 0;
+  let map = makeZone(zone);
+  let current: number | null = null;
+  let visited = new Set<number>();
+  let message = '';
+
+  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'map' ? drawMap() : undefined) });
+  running = () => phase === 'fight';
 
   director.onGold = (n) => {
     run.gold += n;
   };
-  director.onClear = (n) => {
-    run.wave = n;
-    if (n >= LAST_WAVE) return finish(true);
-    g.floater(g.player.x, g.player.y - 40, `웨이브 ${n} 통과!`, '#ffd76a');
-    openBreak();
+  director.onClear = () => {
+    const node = map.nodes[current!];
+    if (node.kind === 'boss') {
+      if (zone + 1 >= ZONES) return finish(true);
+      zone++;
+      map = makeZone(zone);
+      current = null;
+      visited = new Set();
+      g.hp = g.maxHp;
+      message = `${BOSSES[director.boss ?? map.boss].name} 처치! 구역 ${zone + 1}로 넘어간다. 체력을 모두 회복했다.`;
+    } else {
+      message = `${director.title} 통과!`;
+    }
+    g.floater(g.player.x, g.player.y - 40, node.kind === 'boss' ? '보스 처치!' : '통과!', '#ffd76a');
+    showMap();
   };
-  director.onStand = openShop;
   g.onDeath = () => finish(false);
-  nextWave.addEventListener('click', startWave);
 
   function setPhase(p: typeof phase): void {
     phase = p;
     document.body.classList.toggle('phase-fight', p === 'fight');
     document.body.classList.toggle('phase-shop', p === 'shop');
-    document.body.classList.toggle('phase-break', p === 'break');
-    nextWave.hidden = p !== 'break';
+    document.body.classList.toggle('phase-map', p === 'map');
+    ui.setLocked(p === 'fight' || p === 'over');
     g.resize();
   }
 
-  // 웨이브가 끝나면 적이 사라지고 플레이어 옆에 상점이 생긴다. 상점 물건은 이때 한 번 정해진다.
-  function openBreak(): void {
-    run.openShop();
-    ui.setLocked(false);
+  function showMap(): void {
     shop.hidden = true;
-    setPhase('break');
+    setPhase('map');
+    mapRoot.hidden = false;
+    drawMap();
+  }
+
+  function drawMap(): void {
+    renderMap(mapRoot, { map, current, visited, hp: g.hp, maxHp: g.maxHp, gold: run.gold, message }, pick);
+  }
+
+  // 지도에서 칸 고르기.
+  function pick(id: number): void {
+    if (phase !== 'map') return;
+    const node = map.nodes[id];
+    current = id;
+    visited.add(id);
+    const level = nodeLevel(zone, node.row);
+    if (node.kind === 'shop') {
+      run.wave = level;
+      run.openShop();
+      openShop();
+      return;
+    }
+    if (node.kind === 'rest') {
+      const heal = Math.min(g.maxHp - g.hp, g.maxHp * REST_HEAL);
+      g.hp += heal;
+      message = `휴식: 체력 ${Math.round(heal)} 회복.`;
+      drawMap();
+      return;
+    }
+    mapRoot.hidden = true;
+    setPhase('fight');
+    const title = `구역 ${zone + 1} · ${NODE_NAME[node.kind]}`;
+    director.startFight(level, g, { boss: node.kind === 'boss' ? map.boss : null, elite: node.kind === 'elite', title });
   }
 
   function openShop(): void {
-    if (phase !== 'break') return;
+    mapRoot.hidden = true;
     setPhase('shop');
     shop.hidden = false;
     drawShop();
   }
 
   function closeShop(): void {
-    shop.hidden = true;
-    setPhase('break');
+    message = '';
+    showMap();
   }
 
   function drawShop(): void {
@@ -208,26 +256,19 @@ function startGame(): void {
     drawShop();
   }
 
-  function startWave(): void {
-    if (phase !== 'break') return;
-    shop.hidden = true;
-    ui.setLocked(true);
-    setPhase('fight');
-    director.start(run.wave + 1, g);
-  }
-
   function finish(win: boolean): void {
     if (phase === 'over') return;
     setPhase('over');
     director.active = false;
     shop.hidden = true;
+    mapRoot.hidden = true;
     result.hidden = false;
     const title = document.createElement('h2');
     title.textContent = win ? '승리!' : '패배';
     const text = document.createElement('p');
     text.textContent = win
-      ? `웨이브 ${LAST_WAVE}까지 모두 막았다. 처치 ${director.kills}`
-      : `웨이브 ${director.wave}에서 쓰러졌다. 처치 ${director.kills}`;
+      ? `구역 ${ZONES}개를 모두 지났다. 처치 ${director.kills}`
+      : `구역 ${zone + 1}에서 쓰러졌다. 처치 ${director.kills}`;
     const again = document.createElement('button');
     again.className = 'big';
     again.textContent = '다시 하기';
@@ -249,7 +290,10 @@ function startGame(): void {
   g.resize();
   g.resetPlayer();
   director.openBreak(g);
-  openBreak();
+  director.title = '출발 준비';
+  // 출발 전 상점(임시): 시작 골드로 먼저 산 뒤 지도로 나간다.
+  run.openShop();
+  openShop();
 }
 
 function watchSize(): void {

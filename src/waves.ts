@@ -1,6 +1,7 @@
 // 웨이브 방어 모드. 모든 수치는 임시값이며, 적 체력 곡선은 scripts/values.ts의 피해 측정으로 맞춘다.
 import { BOSSES, BossFight, bossOfWave, isBossKind, type BossKind } from './bosses';
 import { PLAYER_RADIUS, type Director, type Foe, type Game } from './game';
+import { ELITE } from './map';
 
 export type EnemyKind =
   | 'grunt'
@@ -54,7 +55,18 @@ export const isBossWave = (n: number) => n > 0 && n % 5 === 0;
 export const hpScale = (n: number) => 1 + 0.58 * Math.max(0, n - 1) ** 0.8;
 // 보스 체력 추가 배수(임시): 앞 보스는 조금, 뒤 보스일수록 많이. 분열 모체의 분열체도 같은 배수를 따른다.
 export const BOSS_HP_BUFF: Record<number, number> = { 5: 1.15, 10: 1.4, 15: 1.8, 20: 2.3 };
-export const bossHpBuff = (n: number) => BOSS_HP_BUFF[n] ?? 1;
+// 표에 없는 단계(구역 지도의 보스 칸 6·13 등)는 앞뒤 값 사이를 직선으로 잇는다.
+export function bossHpBuff(n: number): number {
+  const keys = Object.keys(BOSS_HP_BUFF).map(Number).sort((a, b) => a - b);
+  if (BOSS_HP_BUFF[n] !== undefined) return BOSS_HP_BUFF[n];
+  let [x0, y0] = [1, 1];
+  for (const x1 of keys) {
+    const y1 = BOSS_HP_BUFF[x1];
+    if (n <= x1) return y0 + ((y1 - y0) * (n - x0)) / (x1 - x0);
+    [x0, y0] = [x1, y1];
+  }
+  return y0;
+}
 // 무리 시험(테스트 모드, 임시): 몰려오는 적만 계속 나온다. 단계마다 체력·피해는 이 웨이브 기준.
 export const CROWD_LEVELS: { wave: number }[] = [{ wave: 3 }, { wave: 10 }, { wave: 18 }];
 // 화면에 늘 이만큼 있도록 채운다. 다가오는 적만 섞는다.
@@ -74,12 +86,17 @@ export interface Spawn {
 
 // 웨이브 n의 등장 계획. 예산 안에서 나올 수 있는 적을 무작위로 뽑아, 웨이브 시간의 앞 75%에 흩뿌린다.
 // 보스 웨이브는 처음에 보스가 나오고, 예산의 절반만큼 다른 적이 함께 나온다.
-export function planWave(n: number, rng: () => number = Math.random): Spawn[] {
+// boss: 이 웨이브의 보스(없으면 null). budgetMul: 예산 배수(정예 칸).
+export function planWave(
+  n: number,
+  rng: () => number = Math.random,
+  boss: BossKind | null = isBossWave(n) ? bossOfWave(n) : null,
+  budgetMul = 1,
+): Spawn[] {
   const kinds = (Object.keys(ENEMIES) as EnemyKind[]).filter((k) => ENEMIES[k].cost > 0 && ENEMIES[k].from <= n);
-  const boss = isBossWave(n);
-  let budget = boss ? Math.round(waveBudget(n) * 0.5) : waveBudget(n);
+  let budget = Math.round(waveBudget(n) * budgetMul * (boss ? 0.5 : 1));
   const span = (boss ? 40 : waveDuration(n)) * 0.75;
-  const out: Spawn[] = boss ? [{ kind: bossOfWave(n), t: 1 }] : [];
+  const out: Spawn[] = boss ? [{ kind: boss, t: 1 }] : [];
   while (budget > 0) {
     const fits = kinds.filter((k) => ENEMIES[k].cost <= budget);
     if (fits.length === 0) break;
@@ -144,6 +161,14 @@ export class WaveDirector implements Director {
   test: BossKind | null = null;
   // 무리 시험 단계(1·2·3). 0이면 아님.
   crowd = 0;
+  // 이번 전투의 보스(없으면 null).
+  boss: BossKind | null = null;
+  // 정예 칸: 일반 적 체력 배수, 통과 골드 배수.
+  hpMul = 1;
+  goldMul = 1;
+  // 구역 지도(게임 모드): 전투가 끝나도 상점 단말기를 놓지 않는다. 화면 위 제목도 지도에서 정한다.
+  useStand = true;
+  title = '';
   private decor: Decor[] = [];
 
   constructor(private rng: () => number = Math.random) {
@@ -156,16 +181,33 @@ export class WaveDirector implements Director {
   }
 
   start(n: number, game: Game): void {
+    this.boss = isBossWave(n) ? bossOfWave(n) : null;
+    this.hpMul = 1;
+    this.goldMul = 1;
+    this.begin(n, planWave(n, this.rng), game);
+    game.hp = game.maxHp;
+  }
+
+  // 구역 지도의 전투 칸. 체력은 채우지 않는다(사용자 결정: 체력 유지 + 휴식 칸).
+  startFight(level: number, game: Game, opts: { boss?: BossKind | null; elite?: boolean; title: string }): void {
+    const elite = opts.elite ?? false;
+    this.boss = opts.boss ?? null;
+    this.hpMul = elite ? ELITE.hp : 1;
+    this.goldMul = elite ? ELITE.gold : 1;
+    this.title = opts.title;
+    this.begin(level, planWave(level, this.rng, this.boss, elite ? ELITE.budget : 1), game);
+  }
+
+  private begin(n: number, plan: Spawn[], game: Game): void {
     this.wave = n;
     this.elapsed = 0;
-    this.plan = planWave(n, this.rng);
+    this.plan = plan;
     this.markers = [];
     this.states.clear();
     this.bosses.reset();
     this.stand = null;
     game.clearField();
     game.calm = false;
-    game.hp = game.maxHp;
     this.active = true;
   }
 
@@ -178,7 +220,7 @@ export class WaveDirector implements Director {
     const { x, y } = game.player;
     // 오른쪽 위 미니맵과 겹치지 않게 왼쪽에 둔다. 맵 끝이면 오른쪽.
     const side = x - STAND_GAP - STAND_R > 0 ? -1 : 1;
-    this.stand = { x: x + side * STAND_GAP, y };
+    this.stand = this.useStand ? { x: x + side * STAND_GAP, y } : null;
     this.atStand = false;
   }
 
@@ -212,7 +254,7 @@ export class WaveDirector implements Director {
     for (const f of game.foes) if (!f.dead && !this.bosses.isBoss(f)) this.think(f, dt, game);
     this.bosses.update(dt, game, (kind, x, y) => this.spawn(kind as EnemyKind, x, y, game));
     this.separate(game);
-    if (!this.crowd && !isBossWave(this.wave) && this.elapsed >= waveDuration(this.wave)) this.finish(game);
+    if (!this.crowd && !this.boss && this.elapsed >= waveDuration(this.wave)) this.finish(game);
   }
 
   // 상점에 닿는 순간 한 번만 연다. 상점에서 나온 뒤에는 한 번 떨어졌다 다시 와야 다시 열린다.
@@ -233,7 +275,7 @@ export class WaveDirector implements Director {
       return;
     }
     this.openBreak(game);
-    this.onGold(clearBonus(this.wave));
+    this.onGold(clearBonus(this.wave) * this.goldMul);
     this.onClear(this.wave);
   }
 
@@ -245,7 +287,7 @@ export class WaveDirector implements Director {
       return foe;
     }
     const def = ENEMIES[kind];
-    const foe = game.addFoe(kind, x, y, def.r, def.hp * hpScale(this.wave));
+    const foe = game.addFoe(kind, x, y, def.r, def.hp * hpScale(this.wave) * this.hpMul);
     this.states.set(foe.id, { kind, state: 'walk', t: 0, cd: 1 + this.rng() * 1.5, cd2: 4, dir: 0 });
     return foe;
   }
@@ -265,6 +307,7 @@ export class WaveDirector implements Director {
   startCrowdTest(level: number, game: Game): void {
     this.crowd = level;
     this.start(CROWD_LEVELS[level - 1].wave, game);
+    this.boss = null;
     this.plan = [];
     this.resize(game);
     game.resetPlayer();
@@ -540,8 +583,10 @@ export class WaveDirector implements Director {
     } else if (this.test) {
       g.fillText(`보스 시험: ${BOSSES[this.test].name} (웨이브 ${this.wave} 기준) · ${this.elapsed.toFixed(1)}초 · DPS ${game.dps().toFixed(1)}`, 12, 22);
     } else if (this.active) {
-      const right = isBossWave(this.wave) ? '보스 웨이브' : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
-      g.fillText(`웨이브 ${this.wave}/${LAST_WAVE} · ${right}`, 12, 22);
+      const right = this.boss ? (this.title ? BOSSES[this.boss].name : '보스 웨이브') : `남은 시간 ${Math.ceil(this.timeLeft())}초`;
+      g.fillText(`${this.title || `웨이브 ${this.wave}/${LAST_WAVE}`} · ${right}`, 12, 22);
+    } else if (this.title) {
+      g.fillText(this.title, 12, 22);
     } else {
       g.fillText(`정비 시간 · 다음 웨이브 ${this.wave + 1}/${LAST_WAVE}`, 12, 22);
     }

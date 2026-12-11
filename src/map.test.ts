@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { ELITE, ZONES, ZONE_BOSSES, ZONE_ROWS, choices, makeZone, nodeLevel } from './map';
+import { BOSS_HP_BUFF, ENEMIES, WaveDirector, bossHpBuff, hpScale } from './waves';
+import { Game } from './game';
+import { Board } from './board';
+
+(globalThis as unknown as { window: object }).window ??= { devicePixelRatio: 1 };
+
+function seeded(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+
+describe('zone map', () => {
+  it('has 2~3 nodes per row, a boss at the top, and every node reachable from the first row', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      for (let zone = 0; zone < ZONES; zone++) {
+        const map = makeZone(zone, seeded(seed));
+        expect(ZONE_BOSSES[zone]).toContain(map.boss);
+        for (let row = 0; row < ZONE_ROWS; row++) {
+          const line = map.nodes.filter((n) => n.row === row);
+          expect(line.length).toBeGreaterThanOrEqual(2);
+          expect(line.length).toBeLessThanOrEqual(3);
+          for (const n of line) expect(n.next.length).toBeGreaterThan(0);
+        }
+        expect(map.nodes.filter((n) => n.kind === 'boss')).toHaveLength(1);
+        // 첫 줄은 모두 전투, 3번째 줄에 상점, 보스 앞 줄에 휴식.
+        expect(map.nodes.filter((n) => n.row === 0).every((n) => n.kind === 'fight')).toBe(true);
+        expect(map.nodes.some((n) => n.row === 2 && n.kind === 'shop')).toBe(true);
+        expect(map.nodes.some((n) => n.row === ZONE_ROWS - 1 && n.kind === 'rest')).toBe(true);
+        // 모든 칸에 갈 수 있다.
+        const seen = new Set<number>();
+        let front = choices(map, null);
+        while (front.length) {
+          for (const n of front) seen.add(n.id);
+          front = [...new Set(front.flatMap((n) => n.next))].map((id) => map.nodes[id]);
+        }
+        expect(seen.size).toBe(map.nodes.length);
+        // id는 배열 위치와 같다.
+        map.nodes.forEach((n, i) => expect(n.id).toBe(i));
+      }
+    }
+  });
+
+  it('maps rows to old wave levels, ending on wave 20', () => {
+    expect(nodeLevel(0, 0)).toBe(1);
+    expect(nodeLevel(0, ZONE_ROWS)).toBe(6);
+    expect(nodeLevel(ZONES - 1, ZONE_ROWS)).toBe(20);
+  });
+});
+
+describe('map fights', () => {
+  const canvas = {
+    width: 0,
+    height: 0,
+    getBoundingClientRect: () => ({ width: 1000, height: 600 }),
+    getContext: () => ({ setTransform() {} }),
+  } as unknown as HTMLCanvasElement;
+  const input = { move: () => ({ x: 0, y: 0 }), joy: null, joyRadius: 50 } as never;
+
+  it('keeps hp between fights, makes elites tougher and richer', () => {
+    const d = new WaveDirector(seeded(3));
+    const g = new Game(canvas, input, new Board(3, 3), d);
+    g.hp = 40;
+    d.startFight(3, g, { elite: true, title: '정예' });
+    expect(g.hp).toBe(40);
+    const foe = d.spawn('grunt', 100, 100, g);
+    expect(foe.maxHp).toBeCloseTo(ENEMIES.grunt.hp * hpScale(3) * ELITE.hp);
+    let gold = 0;
+    d.onGold = (n) => (gold += n);
+    d.startFight(3, g, { title: '전투' });
+    d.spawn('grunt', 100, 100, g);
+    expect(d.hpMul).toBe(1);
+    expect(gold).toBe(0);
+  });
+
+  it('interpolates boss hp buff between known waves', () => {
+    expect(bossHpBuff(5)).toBe(BOSS_HP_BUFF[5]);
+    expect(bossHpBuff(6)).toBeCloseTo(BOSS_HP_BUFF[5] + (BOSS_HP_BUFF[10] - BOSS_HP_BUFF[5]) / 5);
+    expect(bossHpBuff(13)).toBeGreaterThan(BOSS_HP_BUFF[10]);
+    expect(bossHpBuff(13)).toBeLessThan(BOSS_HP_BUFF[15]);
+  });
+});
