@@ -8,8 +8,13 @@
   --danger: #ff6b6b;
   --good: #6fb1ff;
   --bad: #ff6b6b;
-  /* 공격 속도에 따라 바뀌는 값(입력 파츠 설명) */
-  --speed: #b6ff5c;
+  /* 능력치 색(임시): 이름은 능력치 색, 값은 좋으면 --good·나쁘면 --bad */
+  --c-power: #ffa64d;
+  --c-speed: #b6ff5c;
+  --c-velocity: #4de8c2;
+  --c-range: #c39bff;
+  --c-size: #ff8fd6;
+  --c-count: #ffe066;
   --input: rgba(79, 227, 255, 0.2);
   --effect: rgba(120, 255, 190, 0.14);
   --boost: rgba(255, 120, 200, 0.16);
@@ -1150,7 +1155,18 @@ select {
   font-weight: 400;
 }
 
-.speed-val {
-  color: var(--speed);
+
+.c-power,
+.c-speed,
+.c-velocity,
+.c-range,
+.c-size,
+.c-count {
   font-weight: 600;
 }
+.c-power { color: var(--c-power); }
+.c-speed { color: var(--c-speed); }
+.c-velocity { color: var(--c-velocity); }
+.c-range { color: var(--c-range); }
+.c-size { color: var(--c-size); }
+.c-count { color: var(--c-count); }

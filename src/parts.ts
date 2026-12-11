@@ -996,9 +996,12 @@ export const synergyMembers = (s: Synergy) => s.parts.map((id) => PART_BY_ID.get
 
 // 좋은 수치는 good(파란 글자), 나쁜 수치는 bad(빨간 글자), 설명은 plain.
 export type Tone = 'good' | 'bad' | 'plain';
+// 능력치 색(사용자 결정): 공격력·공격 속도·탄속·사거리·탄 크기·탄 수에 각각 고유 색. 색 값은 style.css(임시).
+export type StatKey = 'power' | 'speed' | 'velocity' | 'range' | 'size' | 'count';
+
 export interface Mark {
   text: string;
-  cls: 'speed' | Tone;
+  cls: StatKey | Tone;
 }
 
 export interface StatLine {
@@ -1021,9 +1024,9 @@ const change = (m: number) => {
 // 클수록 좋은 값이면 up = true.
 const toneOf = (v: number, up: boolean): Tone => (v === 0 ? 'plain' : v > 0 === up ? 'good' : 'bad');
 
-// 공격 속도 줄: "공격 속도"는 연두, 값은 좋으면 파랑·나쁘면 빨강.
-function speedLine(label: string, value: string, tone: 'good' | 'bad'): StatLine {
-  return { text: `${label} ${value}`, tone, marks: [{ text: '공격 속도', cls: 'speed' }, { text: value, cls: tone }] };
+// 능력치 줄: 능력치 이름(word)은 능력치 색, 값은 좋으면 파랑·나쁘면 빨강.
+function statLine(label: string, value: string, tone: Tone, key: StatKey, word = label): StatLine {
+  return { text: `${label} ${value}`, tone, marks: [{ text: word, cls: key }, { text: value, cls: tone }] };
 }
 
 export function statLines(p: PartDef): StatLine[] {
@@ -1032,7 +1035,7 @@ export function statLines(p: PartDef): StatLine[] {
   if (p.kind === 'input') {
     const cd = p.cooldown ?? 0;
     const n = num(cd * (p.per ?? 1));
-    plain(`기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`);
+    out.push({ text: `기본 피해 ${num(p.damage ?? 0)} (공격력 계수 ×${num((p.damage ?? 0) / 10)})`, tone: 'plain', marks: [{ text: '공격력', cls: 'power' }] });
     // 공격 속도에 따라 바뀌는 값(초·거리·횟수)은 공격 속도 색으로 칠한다.
     const sec = `${num(cd)}초`;
     const when: Record<string, [string, string]> = {
@@ -1062,20 +1065,22 @@ export function statLines(p: PartDef): StatLine[] {
     );
   }
   if (p.form && FORM_RULE[p.form]) plain(FORM_RULE[p.form]!);
-  const mul = (v: number | undefined, label: string, up = true) => {
-    if (v !== undefined) out.push({ text: `${label} ${change(v)}`, tone: toneOf(v - 1, up) });
-  };
   const add = (v: number | undefined, text: (v: number) => string) => {
     if (v !== undefined) out.push({ text: text(v), tone: toneOf(v, true) });
   };
   // 아이작식(사용자 결정): 고정 증가는 기본 공격력·공격 속도에 더하고, 배율은 따로 곱한다.
-  add(m.damageAdd, (v) => `공격력 ${v >= 0 ? '+' : ''}${num(v)}`);
-  if (m.damageMul !== undefined) out.push({ text: `공격력 배율 ×${num(m.damageMul)}`, tone: toneOf(m.damageMul - 1, true) });
-  if (m.rate !== undefined) out.push(m.rate >= 0 ? speedLine('공격 속도', `+${num(m.rate)}`, 'good') : speedLine('공격 속도 배율', `×${num(1 / cooldownMulOf(m.rate))}`, 'bad'));
-  mul(m.speedMul, '탄속');
-  mul(m.rangeMul, '사거리');
-  mul(m.sizeMul, '탄 크기');
-  add(m.extraCount, (v) => `탄 수 ${signed(v)}`);
+  if (m.damageAdd !== undefined) out.push(statLine('공격력', `${m.damageAdd >= 0 ? '+' : ''}${num(m.damageAdd)}`, toneOf(m.damageAdd, true), 'power'));
+  if (m.damageMul !== undefined) out.push(statLine('공격력 배율', `×${num(m.damageMul)}`, toneOf(m.damageMul - 1, true), 'power', '공격력'));
+  if (m.rate !== undefined) {
+    out.push(m.rate >= 0 ? statLine('공격 속도', `+${num(m.rate)}`, 'good', 'speed') : statLine('공격 속도 배율', `×${num(1 / cooldownMulOf(m.rate))}`, 'bad', 'speed', '공격 속도'));
+  }
+  const mulLine = (v: number | undefined, label: string, key: StatKey) => {
+    if (v !== undefined) out.push(statLine(label, change(v), toneOf(v - 1, true), key));
+  };
+  mulLine(m.speedMul, '탄속', 'velocity');
+  mulLine(m.rangeMul, '사거리', 'range');
+  mulLine(m.sizeMul, '탄 크기', 'size');
+  if (m.extraCount !== undefined) out.push(statLine('탄 수', signed(m.extraCount), toneOf(m.extraCount, true), 'count'));
   add(m.explodeRadius, (v) => `폭발 반경 ${num(v)}px`);
   add(m.explodeCoef, (v) => `폭발 피해 = 공격 피해 × ${num(v)}`);
   add(m.splitCount, (v) => `분열: 작은 탄 ${num(v)}개 / 레이저는 ${num(v)}갈래(360° ÷ ${num(v)}) / 낙뢰는 작은 낙뢰 ${num(v)}개`);
@@ -1112,9 +1117,11 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.arcCoef, (v) => `전류: 쏜 순서대로 탄끼리, 가장 최근 탄은 플레이어와 이어짐. 줄에 닿은 적에게 ${ARC_TICK}초마다, 탄에 맞은 적에게 한 번 공격 피해 × ${num(v)} (낙뢰 줄은 떨어질 때 × ${num(v * ARC_STRIKE)})`);
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
-  add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  if (p.accelRate !== undefined) out.push(speedLine('범위 안 입력 파츠 공격 속도 배율', `×${num(1 / cooldownMulOf(p.accelRate))}`, p.accelRate >= 0 ? 'good' : 'bad'));
-  add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
+  if (p.boostDamage !== undefined) out.push(statLine('범위 안 파츠의 공격 피해', `${p.boostDamage >= 0 ? '+' : ''}${pct(p.boostDamage)}`, toneOf(p.boostDamage, true), 'power', '공격 피해'));
+  if (p.accelRate !== undefined) {
+    out.push(statLine('범위 안 입력 파츠 공격 속도 배율', `×${num(1 / cooldownMulOf(p.accelRate))}`, toneOf(p.accelRate, true), 'speed', '공격 속도'));
+  }
+  if (p.inputBoost !== undefined) out.push(statLine('범위 안 입력 파츠의 공격 피해', `${p.inputBoost >= 0 ? '+' : ''}${pct(p.inputBoost)}`, toneOf(p.inputBoost, true), 'power', '공격 피해'));
   add(p.wireBonus, (v) => `범위 안 입력 파츠 적정 파츠 개수 ${signed(Math.round(v))}개`);
   if (p.catalyst) {
     const c = p.catalyst;

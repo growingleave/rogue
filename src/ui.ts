@@ -1,12 +1,13 @@
 import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
 import type { Game } from './game';
-import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, synergiesOf, synergyMembers, type PartDef, type PartGroup, type StatLine, type Synergy } from './parts';
+import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, synergiesOf, synergyMembers, type PartDef, type PartGroup, type StatKey, type StatLine, type Synergy } from './parts';
 import { sellPrice, type Run } from './shop';
 import { PLAYER_SPEED, TARGET_RANGE } from './tuning';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const LOAD_STAT_NAME: Record<LoadStat, string> = { damage: '공격력', rate: '공격 속도' };
+const LOAD_STAT_KEY: Record<LoadStat, StatKey> = { damage: 'power', rate: 'speed' };
 const loadPct = (mul: number) => Math.round((mul - 1) * 100);
 const signedPct = (pct: number) => (pct > 0 ? `+${pct}%` : pct < 0 ? `−${-pct}%` : '±0%');
 function loadText(mul: number, stat: LoadStat, form: 'short' | 'value' | 'long'): string {
@@ -34,7 +35,7 @@ export function fillStat(el: HTMLElement, line: StatLine): void {
     const i = rest.indexOf(m.text);
     if (i < 0) continue;
     if (i > 0) el.append(rest.slice(0, i));
-    el.append(span(m.cls === 'speed' ? 'speed-val' : `stat-${m.cls}`, m.text));
+    el.append(span(m.cls === 'good' || m.cls === 'bad' || m.cls === 'plain' ? `stat-${m.cls}` : `c-${m.cls}`, m.text));
     rest = rest.slice(i + m.text.length);
   }
   if (rest) el.append(rest);
@@ -715,9 +716,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         text: `지금 이 입력의 공격 (${every}): ${chain}`,
         tone: 'plain',
         // 기본보다 느려졌으면 빨강, 아니면 공격 속도 색.
-        marks: [{ text: mark, cls: cd > (part.cooldown ?? 1) + 1e-9 ? 'bad' : 'speed' }],
+        marks: [
+          { text: mark, cls: cd > (part.cooldown ?? 1) + 1e-9 ? 'bad' : 'speed' },
+          { text: `피해 ${a.damage.toFixed(1)}`, cls: 'power' },
+        ],
       },
-      `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
+      { text: `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`, tone: 'plain', marks: [{ text: '사거리', cls: 'range' }] },
       loadLine(cell),
     ];
   }
@@ -729,10 +733,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const text = loadText(mul, stat, 'long');
     const state = pct > 0 ? text : pct < 0 ? `과부하 ${text}` : `${LOAD_STAT_NAME[stat]} 그대로`;
     const line: StatLine = { text: `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`, tone: 'plain' };
-    if (stat === 'rate') {
-      line.marks = [{ text: '공격 속도', cls: 'speed' }];
-      if (pct !== 0) line.marks.push({ text: signedPct(pct), cls: pct > 0 ? 'good' : 'bad' });
-    }
+    line.marks = [{ text: LOAD_STAT_NAME[stat], cls: LOAD_STAT_KEY[stat] }];
+    if (pct !== 0) line.marks.push({ text: signedPct(pct), cls: pct > 0 ? 'good' : 'bad' });
     return line;
   }
 
@@ -743,11 +745,18 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     box.className = 'load-panel';
     const head = document.createElement('div');
     head.className = 'load-head';
-    head.append(span('load-title', `부하 ${count}/${fit}개 · ${loadText(mul, stat, 'long')}`));
+    const title = span('load-title', '');
+    const pct = loadPct(mul);
+    fillStat(title, {
+      text: `부하 ${count}/${fit}개 · ${loadText(mul, stat, 'long')}`,
+      tone: 'plain',
+      marks: [{ text: LOAD_STAT_NAME[stat], cls: LOAD_STAT_KEY[stat] }, ...(pct !== 0 ? [{ text: signedPct(pct), cls: pct > 0 ? ('good' as const) : ('bad' as const) }] : [])],
+    });
+    head.append(title);
     for (const s of ['damage', 'rate'] as LoadStat[]) {
       const b = document.createElement('button');
       b.className = `tool load-stat${s === stat ? ' active' : ''}`;
-      b.textContent = LOAD_STAT_NAME[s];
+      b.append(span(`c-${LOAD_STAT_KEY[s]}`, LOAD_STAT_NAME[s]));
       b.disabled = locked;
       b.addEventListener('click', () => {
         board.setLoadStat(cell, s);
