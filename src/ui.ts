@@ -15,6 +15,31 @@ function loadText(mul: number, stat: LoadStat, form: 'short' | 'value' | 'long')
 }
 const UNIT = 100;
 
+function span(cls: string, text: string): HTMLSpanElement {
+  const el = document.createElement('span');
+  el.className = cls;
+  el.textContent = text;
+  return el;
+}
+
+// 설명 한 줄 그리기. 부분 색(marks)이 있으면 그 부분만, 없으면 줄 전체를 tone 색으로 칠한다.
+export function fillStat(el: HTMLElement, line: StatLine): void {
+  if (!line.marks?.length) {
+    el.textContent = line.text;
+    if (line.tone !== 'plain') el.classList.add(`stat-${line.tone}`);
+    return;
+  }
+  let rest = line.text;
+  for (const m of line.marks) {
+    const i = rest.indexOf(m.text);
+    if (i < 0) continue;
+    if (i > 0) el.append(rest.slice(0, i));
+    el.append(span(m.cls === 'speed' ? 'speed-val' : `stat-${m.cls}`, m.text));
+    rest = rest.slice(i + m.text.length);
+  }
+  if (rest) el.append(rest);
+}
+
 
 const KIND_NAME: Record<PartDef['kind'], string> = {
   input: '입력 파츠',
@@ -686,19 +711,29 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const unit: Partial<Record<typeof a.form, string>> = { shockwave: '겹', laser: '줄', swing: '번', aura: '번', strike: '번', flame: '줄기', mine: '개' };
     const chain = `${FORM_NAME[a.form]} ${a.count}${unit[a.form] ?? '발'}(피해 ${a.damage.toFixed(1)})`;
     return [
-      { text: `지금 이 입력의 공격 (${every}): ${chain}`, tone: 'plain', speed: [mark] },
+      {
+        text: `지금 이 입력의 공격 (${every}): ${chain}`,
+        tone: 'plain',
+        // 기본보다 느려졌으면 빨강, 아니면 공격 속도 색.
+        marks: [{ text: mark, cls: cd > (part.cooldown ?? 1) + 1e-9 ? 'bad' : 'speed' }],
+      },
       `사거리(조준 거리) ${Math.round(TARGET_RANGE * a.range)}px`,
       loadLine(cell),
     ];
   }
 
   // 와이어 부하: 적정 개수보다 적으면 버프, 넘으면 디버프. 공격 피해에 이미 반영된 값.
-  function loadLine(cell: Cell): string {
+  function loadLine(cell: Cell): StatLine {
     const { count, fit, mul, stat } = board.loadOf(cell);
     const pct = loadPct(mul);
     const text = loadText(mul, stat, 'long');
     const state = pct > 0 ? text : pct < 0 ? `과부하 ${text}` : `${LOAD_STAT_NAME[stat]} 그대로`;
-    return `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`;
+    const line: StatLine = { text: `효과 파츠 ${count}/${fit}개(적정): ${state} (위 공격에 이미 반영됨)`, tone: 'plain' };
+    if (stat === 'rate') {
+      line.marks = [{ text: '공격 속도', cls: 'speed' }];
+      if (pct !== 0) line.marks.push({ text: signedPct(pct), cls: pct > 0 ? 'good' : 'bad' });
+    }
+    return line;
   }
 
   // 입력 파츠를 눌렀을 때: 부하를 걸 능력치 고르기 + 효과 파츠 개수별 버프·디버프 막대.
@@ -829,8 +864,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       : [];
     for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');
-      fillMarked(li, line.text, line.speed ?? []);
-      if (line.tone !== 'plain') li.className = `stat-${line.tone}`;
+      fillStat(li, line);
       list.appendChild(li);
     }
     for (const r of syns) if (r && synergyShown(r.syn)) list.appendChild(synergyBlock(r));
@@ -838,19 +872,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     desc.textContent = `${part.desc} ${hint}`.trim();
     roots.info.classList.remove('with-load');
     roots.info.replaceChildren(title, list, ...(desc.textContent ? [desc] : []));
-  }
-
-  // 공격 속도에 따라 바뀌는 부분을 공격 속도 색으로 칠한다(앞에서부터 차례로 찾는다).
-  function fillMarked(el: HTMLElement, text: string, marks: string[]): void {
-    let rest = text;
-    for (const m of marks) {
-      const i = rest.indexOf(m);
-      if (i < 0) continue;
-      if (i > 0) el.append(rest.slice(0, i));
-      el.append(span('speed-val', m));
-      rest = rest.slice(i + m.length);
-    }
-    if (rest) el.append(rest);
   }
 
   function showText(text: string): void {
@@ -885,13 +906,6 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   function same(a: Cell, b: Cell): boolean {
     return a.r === b.r && a.c === b.c;
-  }
-
-  function span(cls: string, text: string): HTMLSpanElement {
-    const el = document.createElement('span');
-    el.className = cls;
-    el.textContent = text;
-    return el;
   }
 
   if (!run) load(PRESETS[0]);

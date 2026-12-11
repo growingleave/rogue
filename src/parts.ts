@@ -996,11 +996,17 @@ export const synergyMembers = (s: Synergy) => s.parts.map((id) => PART_BY_ID.get
 
 // 좋은 수치는 good(파란 글자), 나쁜 수치는 bad(빨간 글자), 설명은 plain.
 export type Tone = 'good' | 'bad' | 'plain';
+export interface Mark {
+  text: string;
+  cls: 'speed' | Tone;
+}
+
 export interface StatLine {
   text: string;
   tone: Tone;
-  // 공격 속도 색으로 칠할 부분(입력 파츠: 공격 속도에 따라 바뀌는 값).
-  speed?: string[];
+  // 부분 색(사용자 결정): 무엇이 바뀌는지는 능력치 색('speed' = 공격 속도, 연두), 좋아지는지 나빠지는지는 good/bad.
+  // 있으면 줄 전체 색 대신 이 부분들만 칠한다. 앞에서부터 차례로 찾는다.
+  marks?: Mark[];
 }
 
 const num = (v: number) => Number(v.toFixed(2)).toString();
@@ -1014,6 +1020,11 @@ const change = (m: number) => {
 };
 // 클수록 좋은 값이면 up = true.
 const toneOf = (v: number, up: boolean): Tone => (v === 0 ? 'plain' : v > 0 === up ? 'good' : 'bad');
+
+// 공격 속도 줄: "공격 속도"는 연두, 값은 좋으면 파랑·나쁘면 빨강.
+function speedLine(label: string, value: string, tone: 'good' | 'bad'): StatLine {
+  return { text: `${label} ${value}`, tone, marks: [{ text: '공격 속도', cls: 'speed' }, { text: value, cls: tone }] };
+}
 
 export function statLines(p: PartDef): StatLine[] {
   const out: StatLine[] = [];
@@ -1035,7 +1046,7 @@ export function statLines(p: PartDef): StatLine[] {
       graze: [`${n}번`, `적 탄 스침 ${n}번마다 발동`],
     };
     const w = p.trigger ? when[p.trigger] : undefined;
-    if (w) out.push({ text: `공격 속도: ${w[1]}`, tone: 'plain', speed: ['공격 속도', w[0]] });
+    if (w) out.push({ text: `공격 속도: ${w[1]}`, tone: 'plain', marks: [{ text: '공격 속도', cls: 'speed' }, { text: w[0], cls: 'speed' }] });
     if (p.fit !== undefined) plain(`적정 파츠 ${p.fit}개`);
   }
   if ((p.weight ?? 1) > 1) out.push({ text: `무게 ${p.weight}: 와이어 부하를 파츠 ${p.weight}개만큼 차지`, tone: 'bad' });
@@ -1060,10 +1071,7 @@ export function statLines(p: PartDef): StatLine[] {
   // 아이작식(사용자 결정): 고정 증가는 기본 공격력·공격 속도에 더하고, 배율은 따로 곱한다.
   add(m.damageAdd, (v) => `공격력 ${v >= 0 ? '+' : ''}${num(v)}`);
   if (m.damageMul !== undefined) out.push({ text: `공격력 배율 ×${num(m.damageMul)}`, tone: toneOf(m.damageMul - 1, true) });
-  if (m.rate !== undefined) {
-    if (m.rate >= 0) add(m.rate, (v) => `공격 속도 +${num(v)}`);
-    else out.push({ text: `공격 속도 배율 ×${num(1 / cooldownMulOf(m.rate))}`, tone: 'bad' });
-  }
+  if (m.rate !== undefined) out.push(m.rate >= 0 ? speedLine('공격 속도', `+${num(m.rate)}`, 'good') : speedLine('공격 속도 배율', `×${num(1 / cooldownMulOf(m.rate))}`, 'bad'));
   mul(m.speedMul, '탄속');
   mul(m.rangeMul, '사거리');
   mul(m.sizeMul, '탄 크기');
@@ -1105,7 +1113,7 @@ export function statLines(p: PartDef): StatLine[] {
   add(m.weaken, (v) => `약화: 맞은 적이 ${WEAK_TIME}초 동안 주는 피해 -${pct(v)} (보스는 절반)`);
   add(m.minimal, (v) => `미니멀: 와이어의 효과 파츠가 이것 하나뿐이면 피해 ${signedPct(v)}`);
   add(p.boostDamage, (v) => `범위 안 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
-  add(p.accelRate, (v) => `범위 안 입력 파츠 공격 속도 배율 ×${num(1 / cooldownMulOf(v))}`);
+  if (p.accelRate !== undefined) out.push(speedLine('범위 안 입력 파츠 공격 속도 배율', `×${num(1 / cooldownMulOf(p.accelRate))}`, p.accelRate >= 0 ? 'good' : 'bad'));
   add(p.inputBoost, (v) => `범위 안 입력 파츠의 공격 피해 ${v >= 0 ? '+' : ''}${pct(v)}`);
   add(p.wireBonus, (v) => `범위 안 입력 파츠 적정 파츠 개수 ${signed(Math.round(v))}개`);
   if (p.catalyst) {

@@ -219,24 +219,33 @@ describe('statLines', () => {
 
   it('expresses count-based inputs as a plain condition', () => {
     expect(texts('in-hits')).toContain('공격 속도: 다른 와이어 적중 5번마다 발동');
-    expect(statLines(PART_BY_ID.get('in-hits')!)[1].speed).toEqual(['공격 속도', '5번']);
+    expect(statLines(PART_BY_ID.get('in-hits')!)[1].marks).toEqual([
+      { text: '공격 속도', cls: 'speed' },
+      { text: '5번', cls: 'speed' },
+    ]);
+    // 공격 속도 감소: "공격 속도"는 공격 속도 색, 값은 나쁨(빨강).
+    expect(statLines(PART_BY_ID.get('sniper')!)[1].marks).toEqual([
+      { text: '공격 속도', cls: 'speed' },
+      { text: '×0.67', cls: 'bad' },
+    ]);
     expect(texts('in-damage')).toContain('공격 속도: 다른 와이어 피해 50마다 발동');
     expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
-    expect(statLines(PART_BY_ID.get('sniper')!)).toEqual([
+    const tt = (id: string) => statLines(PART_BY_ID.get(id)!).map(({ text, tone }) => ({ text, tone }));
+    expect(tt('sniper')).toEqual([
       { text: '공격력 배율 ×2.2', tone: 'good' },
       { text: '공격 속도 배율 ×0.67', tone: 'bad' },
       { text: '탄속 +60%', tone: 'good' },
       { text: '사거리 +30%', tone: 'good' },
     ]);
-    expect(statLines(PART_BY_ID.get('rapid')!)).toEqual([
+    expect(tt('rapid')).toEqual([
       { text: '공격력 배율 ×0.8', tone: 'bad' },
       { text: '공격 속도 +0.8', tone: 'good' },
     ]);
     expect(statLines(PART_BY_ID.get('power')!)).toEqual([{ text: '공격력 +3', tone: 'good' }]);
-    expect(statLines(PART_BY_ID.get('accel')!)).toContainEqual({ text: '범위 안 입력 파츠 공격 속도 배율 ×1.33', tone: 'good' });
+    expect(tt('accel')).toContainEqual({ text: '범위 안 입력 파츠 공격 속도 배율 ×1.33', tone: 'good' });
     expect(statLines(PART_BY_ID.get('cooler')!).length).toBeGreaterThan(0);
     expect(statLines(PART_BY_ID.get('laser')!).find((l) => l.text.startsWith('무게'))?.tone).toBe('bad');
   });

@@ -1,6 +1,6 @@
 // 웨이브 사이 상점 화면. 전투 화면 위에 겹쳐 보인다.
 import { PART_BY_ID, partGroup, statLines } from './parts';
-import { TABS } from './ui';
+import { TABS, fillStat } from './ui';
 import { rerollPrice, type Run } from './shop';
 
 export interface ShopHandlers {
@@ -30,7 +30,9 @@ export function renderShop(root: HTMLElement, run: Run, h: ShopHandlers): void {
     top.append(el('span', 'icon', part.icon), el('span', 'card-name', part.name), el('span', 'card-kind', TABS.find((t) => t.group === partGroup(part))!.label));
     const stats = el('ul', 'card-stats');
     for (const line of statLines(part).filter((l) => l.tone !== 'plain').slice(0, 2)) {
-      stats.append(el('li', `stat-${line.tone}`, line.text));
+      const li = el('li', '');
+      fillStat(li, line);
+      stats.append(li);
     }
     const buy = el('button', 'buy', o.sold ? '구매함' : `${o.price}골드`) as HTMLButtonElement;
     buy.disabled = o.sold || run.gold < o.price;
