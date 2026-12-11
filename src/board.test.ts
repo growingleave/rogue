@@ -219,7 +219,7 @@ describe('statLines', () => {
 
   it('expresses count-based inputs as a plain condition', () => {
     expect(texts('in-hits')).toContain('다른 와이어 적중 5번마다 발동');
-    expect(texts('in-damage')).toContain('다른 와이어 피해 50마다 발동 (지속 피해 포함)');
+    expect(texts('in-damage')).toContain('다른 와이어 피해 50마다 발동');
     expect(texts('laser')).toContain('무게 2: 와이어 부하를 파츠 2개만큼 차지');
   });
 

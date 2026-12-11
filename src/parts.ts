@@ -277,7 +277,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 1,
     fit: 5,
-    desc: '허수아비에는 발동하지 않는다.',
+    desc: '',
   },
   {
     id: 'in-hurt',
@@ -289,7 +289,7 @@ export const PARTS: PartDef[] = [
     cooldown: 1,
     per: 1,
     fit: 6,
-    desc: '게임 모드에서만 발동한다.',
+    desc: '',
   },
   {
     id: 'in-graze',
@@ -301,7 +301,7 @@ export const PARTS: PartDef[] = [
     cooldown: 0.5,
     per: 2,
     fit: 6,
-    desc: '게임 모드에서만 발동한다.',
+    desc: '',
   },
   {
     id: 'sniper',
@@ -1025,7 +1025,7 @@ export function statLines(p: PartDef): StatLine[] {
       move: `${num(cd * PLAYER_SPEED)}px 움직일 때마다 발동`,
       still: `멈춰 있는 동안 ${num(cd)}초마다 발동`,
       hits: `다른 와이어 적중 ${n}번마다 발동`,
-      damage: `다른 와이어 피해 ${n}마다 발동 (지속 피해 포함)`,
+      damage: `다른 와이어 피해 ${n}마다 발동`,
       kill: n === '1' ? '적을 처치할 때마다 발동' : `적 처치 ${n}번마다 발동`,
       hurt: '맞을 때마다 발동',
       graze: n === '1' ? '적 탄이 스칠 때마다 발동' : `적 탄이 스칠 때 ${n}번마다 발동`,
