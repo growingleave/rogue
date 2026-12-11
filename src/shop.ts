@@ -13,6 +13,8 @@ export const PRICE_OVERRIDE: Record<string, number> = { flame: 14, arc: 10 };
 export function partPrice(id: string): number {
   const p = PART_BY_ID.get(id);
   if (!p) return 0;
+  // 2단 강화형(++)은 상점에 나오지 않고 강화로만 얻는다. 되팔 때 쓰는 가격(임시): 강화형 가격 ×1.2.
+  if (p.grade === 2 && PART_VALUE[id] === undefined) return Math.round(partPrice(`${baseId(p)}+`) * 1.2);
   const fixed = PRICE_OVERRIDE[baseId(p)];
   if (fixed !== undefined && PART_VALUE[id] === undefined) return Math.round(fixed * (p.grade === 1 ? 1.2 : p.grade === -1 ? 0.75 : 1));
   const v = PART_VALUE[id] ?? 0;
@@ -52,18 +54,27 @@ export function gradeOdds(wave: number): { up: number; down: number } {
   return { up: Math.min(0.15, 0.02 + 0.006 * wave), down: Math.max(0.1, 0.3 - 0.01 * wave) };
 }
 
-// 파츠 강화: 한 등급 위로(저하형 → 보통 → 강화형). 강화형이거나 등급이 없는 파츠는 null.
+// 파츠 강화(정비 칸): 한 등급 위로(저하형 → 보통 → + → ++). 최대 2번 강화해 ++까지(사용자 결정).
+// ++이거나 등급이 없는 파츠는 null.
 export function upgradeOf(id: string): string | null {
   const p = PART_BY_ID.get(id);
-  if (!p || !gradable(p) || p.grade === 1) return null;
-  return p.grade === -1 ? baseId(p) : `${p.id}+`;
+  if (!p || !gradable(p) || p.grade === 2) return null;
+  if (p.grade === -1) return baseId(p);
+  return p.grade === 1 ? `${baseId(p)}++` : `${p.id}+`;
 }
 
-// 강화 가격(임시): 원래 파츠 가격의 절반, 최소 3골드.
+// 강화 가격(임시): 원래 파츠 가격의 절반, 최소 3골드. + → ++는 ×1.5.
 export const upgradePrice = (id: string) => {
   const p = PART_BY_ID.get(id);
-  return p ? Math.max(3, Math.round(partPrice(baseId(p)) / 2)) : 0;
+  if (!p) return 0;
+  const base = Math.max(3, Math.round(partPrice(baseId(p)) / 2));
+  return p.grade === 1 ? Math.round(base * 1.5) : base;
 };
+
+// 상점 수리(임시): 최대 체력의 10% 회복. 6골드에서 시작해 같은 상점에서 살 때마다 3골드씩 오른다.
+// 휴식 칸(40% 무료)보다 효율이 나쁘게 잡았다(사용자 요청).
+export const REPAIR = { heal: 0.1, price: 6, step: 3 };
+export const repairPrice = (bought: number) => REPAIR.price + REPAIR.step * bought;
 
 export interface Offer {
   id: string;
@@ -102,6 +113,8 @@ export class Run {
   wave = 0;
   step = 0;
   rerolls = 0;
+  // 이번 상점에서 수리를 산 횟수.
+  repairs = 0;
   // 상점 레벨(0부터). SHOP_LEVELS의 몇 번째 줄인지.
   shopLevel = 0;
   // 상점 고정: 켜 두면 다음 상점에서 팔리지 않은 파츠를 그대로 둔다(산 자리만 새로 채운다).
@@ -119,6 +132,7 @@ export class Run {
   // 고정 중이면 팔리지 않은 파츠는 그대로 두고 빈 자리만 채운다.
   openShop(): void {
     this.rerolls = 0;
+    this.repairs = 0;
     const keep = this.locked ? this.offers.filter((o) => !o.sold) : [];
     this.offers = [...keep, ...this.roll(this.offerCount() - keep.length)];
   }
@@ -142,6 +156,15 @@ export class Run {
     this.gold -= price;
     this.rerolls++;
     this.offers = this.roll(this.offerCount());
+    return true;
+  }
+
+  // 수리 값을 치른다. 체력 회복은 부르는 쪽이 한다.
+  repair(): boolean {
+    const price = repairPrice(this.repairs);
+    if (this.gold < price) return false;
+    this.gold -= price;
+    this.repairs++;
     return true;
   }
 

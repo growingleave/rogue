@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
-import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, upgradeOf, upgradePrice } from './shop';
+import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -36,7 +36,7 @@ describe('graded parts', () => {
     expect(PART_BY_ID.has('scale-up+')).toBe(false);
     expect(PART_BY_ID.has('projectile')).toBe(false);
     // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기)와 시험 중 파츠는 목록에서 빠진다.
-    expect(ALL_PARTS.length).toBe((PARTS.length - 1 - TEST_ONLY_PARTS.size) * 3 - 2 * 2);
+    expect(ALL_PARTS.length).toBe((PARTS.length - 1 - TEST_ONLY_PARTS.size) * 4 - 2 * 3);
     expect(ALL_PARTS.some((p) => p.base === 'swing' || p.id === 'swing')).toBe(false);
     expect(PART_BY_ID.has('swing')).toBe(true);
   });
@@ -45,7 +45,7 @@ describe('graded parts', () => {
 describe('prices', () => {
   it('prices every part from its measured value, or a temporary price until measured', () => {
     for (const p of ALL_PARTS) {
-      if (PRICE_OVERRIDE[p.base ?? p.id] === undefined) expect(PART_VALUE[p.id], p.id).toBeTypeOf('number');
+      if (PRICE_OVERRIDE[p.base ?? p.id] === undefined && p.grade !== 2) expect(PART_VALUE[p.id], p.id).toBeTypeOf('number');
       expect(partPrice(p.id), p.id).toBeGreaterThanOrEqual(2);
     }
   });
@@ -162,12 +162,34 @@ describe('shop lock and level', () => {
   });
 });
 
-describe('part upgrade in the shop', () => {
-  it('raises a part one grade: degraded -> normal -> upgraded, and not past that', () => {
+describe('part upgrade at the maintenance node', () => {
+  it('raises a part one grade: degraded -> normal -> + -> ++, and not past that', () => {
     expect(upgradeOf('rapid-')).toBe('rapid');
     expect(upgradeOf('rapid')).toBe('rapid+');
-    expect(upgradeOf('rapid+')).toBeNull();
+    expect(upgradeOf('rapid+')).toBe('rapid++');
+    expect(upgradeOf('rapid++')).toBeNull();
     expect(upgradeOf('scale-up')).toBeNull();
+    expect(upgradePrice('rapid+')).toBeGreaterThan(upgradePrice('rapid'));
+  });
+
+  it('grows the double upgrade further, integer abilities by at least 2', () => {
+    expect(PART_BY_ID.get('shotgun++')!.mod!.extraCount).toBe(4);
+    expect(PART_BY_ID.get('omni++')!.mod!.omni).toBe(6);
+    expect(PART_BY_ID.get('in-timer++')!.damage).toBe(14);
+    expect(PART_BY_ID.get('overdrive++')!.mod!.damageMul).toBeCloseTo(1 + 0.8 * 1.4);
+    expect(PART_BY_ID.get('overdrive++')!.mod!.rate).toBe(PART_BY_ID.get('overdrive')!.mod!.rate);
+    expect(partPrice('rapid++')).toBeGreaterThanOrEqual(partPrice('rapid+'));
+  });
+
+  it('charges more for each repair bought in the same shop', () => {
+    const run = new Run(() => 0.5);
+    run.gold = 100;
+    expect(run.repair()).toBe(true);
+    expect(run.repair()).toBe(true);
+    expect(run.gold).toBe(100 - repairPrice(0) - repairPrice(1));
+    expect(repairPrice(1)).toBeGreaterThan(repairPrice(0));
+    run.openShop();
+    expect(run.repairs).toBe(0);
   });
 
   it('upgrades owned parts and board parts, keeping the wire, for gold', () => {

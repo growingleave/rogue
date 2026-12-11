@@ -942,5 +942,5 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 }
 
 function gradeClass(p: PartDef): string {
-  return p.grade === 1 ? ' grade-up' : p.grade === -1 ? ' grade-down' : '';
+  return p.grade === 2 ? ' grade-up grade-up2' : p.grade === 1 ? ' grade-up' : p.grade === -1 ? ' grade-down' : '';
 }

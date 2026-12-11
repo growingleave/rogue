@@ -1,7 +1,7 @@
-// 웨이브 사이 상점 화면. 전투 화면 위에 겹쳐 보인다.
+// 전투가 끝날 때마다 열리는 상점 화면과 정비 칸 화면. 전투 화면 위에 겹쳐 보인다.
 import { PART_BY_ID, partGroup, statLines } from './parts';
 import { TABS, fillStat } from './ui';
-import { rerollPrice, upgradeOf, upgradePrice, type Run } from './shop';
+import { REPAIR, repairPrice, rerollPrice, upgradeOf, upgradePrice, type Run } from './shop';
 import type { Board } from './board';
 
 export interface ShopHandlers {
@@ -10,17 +10,29 @@ export interface ShopHandlers {
   expand(): void;
   lock(): void;
   levelUp(): void;
+  repair(): void;
+  close(): void;
+  preview(id: string): void;
+}
+
+export interface MaintHandlers {
   upgrade(id: string, where: 'inv' | { r: number; c: number }): void;
   close(): void;
   preview(id: string): void;
 }
 
+export interface Hp {
+  now: number;
+  max: number;
+}
 
-export function renderShop(root: HTMLElement, run: Run, board: Board, h: ShopHandlers): void {
+
+export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers): void {
   const head = el('div', 'shop-head');
   head.append(
     el('strong', '', run.wave === 0 ? '출발 준비' : '상점'),
     el('span', 'shop-level', `상점 레벨 ${run.shopLevel + 1}`),
+    el('span', 'map-hp', `체력 ${Math.ceil(hp.now)}/${hp.max}`),
     el('span', 'gold', `골드 ${run.gold}`),
   );
 
@@ -62,11 +74,30 @@ export function renderShop(root: HTMLElement, run: Run, board: Board, h: ShopHan
   const level = el('button', 'tool', lv ? `상점 레벨업(${lv.offers}장) ${lv.price}골드` : '상점 최대 레벨') as HTMLButtonElement;
   level.disabled = !lv || run.gold < lv.price;
   level.addEventListener('click', h.levelUp);
+  // 수리: 효율이 나쁜 체력 회복(사용자 요청). 같은 상점에서 살수록 비싸진다.
+  const price = repairPrice(run.repairs);
+  const full = hp.now >= hp.max;
+  const repair = el('button', 'tool repair', full ? '수리: 체력 가득' : `수리 체력 +${Math.round(hp.max * REPAIR.heal)} ${price}골드`) as HTMLButtonElement;
+  repair.disabled = full || run.gold < price;
+  repair.addEventListener('click', h.repair);
   const close = el('button', 'tool go', '상점 나가기');
   close.addEventListener('click', h.close);
-  actions.append(reroll, lock, level, expand, close);
+  actions.append(reroll, lock, level, expand, repair, close);
 
-  // 파츠 강화: 판과 보유 목록의 파츠를 한 등급 올린다(저하형 → 보통 → 강화형).
+  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나가면 지도로 돌아간다.');
+  root.replaceChildren(head, actions, cards, tip);
+}
+
+// 정비 칸: 판과 보유 목록의 파츠를 골드로 강화한다.
+export function renderMaint(root: HTMLElement, run: Run, board: Board, h: MaintHandlers): void {
+  const head = el('div', 'shop-head');
+  head.append(el('strong', '', '정비'), el('span', 'gold', `골드 ${run.gold}`));
+  const close = el('button', 'tool go', '정비 마치기');
+  close.addEventListener('click', h.close);
+  const actions = el('div', 'shop-actions');
+  actions.append(close);
+
+  // 파츠 강화: 판과 보유 목록의 파츠를 한 등급 올린다(저하형 → 보통 → + → ++).
   const ups = el('div', 'upgrades');
   const items: { id: string; where: 'inv' | { r: number; c: number }; place: string }[] = [];
   for (let r = 0; r < board.rows; r++) {
@@ -88,8 +119,7 @@ export function renderShop(root: HTMLElement, run: Run, board: Board, h: ShopHan
     ups.append(b);
   }
 
-  const tip = el('p', 'shop-tip', '카드를 누르면 오른쪽(아래) 정보 칸에 자세한 수치가 보인다. 산 파츠는 판 아래 보유 목록에 들어간다. 상점을 나가면 지도로 돌아간다.');
-  root.replaceChildren(head, actions, cards, ups, tip);
+  root.replaceChildren(head, ups, actions);
 }
 
 function el(tag: string, cls: string, text?: string): HTMLElement {

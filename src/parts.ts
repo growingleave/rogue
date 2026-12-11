@@ -224,12 +224,12 @@ export interface PartDef {
   hit?: boolean;
   // 계수 배율 파츠: 범위 안 파츠 설명의 모든 숫자(장점과 단점 모두)에 곱한다.
   coefScale?: number;
-  // 등급: 1 = 강화형, -1 = 저하형. base는 원래 파츠 id.
+  // 등급: 2 = 2단 강화형(++), 1 = 강화형(+), -1 = 저하형(-). base는 원래 파츠 id.
   grade?: Grade;
   base?: string;
 }
 
-export type Grade = 1 | -1;
+export type Grade = 2 | 1 | -1;
 
 export const PARTS: PartDef[] = [
   {
@@ -886,8 +886,10 @@ export function scalePart(p: PartDef, k: number): PartDef {
 }
 
 // 강화형: 단점은 그대로 두고 장점만 ×1.2(사용자 결정: 장점만 조금씩, 수치는 임시). 입력 파츠는 공격력 ×1.2.
+// 2단 강화형(++): 정비 칸에서 강화형을 한 번 더 강화해야 얻는다(사용자 결정: 최대 2번). 장점 ×1.4(임시).
 // 저하형: 장점 ×0.7, 단점 ×1.3, 입력 파츠는 공격력 ×0.75. (임시값)
 export const GRADE_RULE = {
+  2: { good: 1.4, bad: 1, input: 1.4, suffix: '++', label: '2단 강화형' },
   1: { good: 1.2, bad: 1, input: 1.2, suffix: '+', label: '강화형' },
   [-1]: { good: 0.7, bad: 1.3, input: 0.75, suffix: '-', label: '저하형' },
 } as const;
@@ -906,9 +908,9 @@ export function gradePart(p: PartDef, g: Grade): PartDef {
     desc: `${rule.label}: ${rule.bad === 1 ? `장점 ×${rule.good}` : `장점 ×${rule.good}, 단점 ×${rule.bad}`}. ${p.desc}`,
   };
   const adjust = (dev: number) => dev * (dev > 0 ? rule.good : rule.bad);
-  // 정수 능력(탄 수·전방위 방향 등): 강화형은 늘어나는 양을 반올림하되 최소 1(사용자 결정). 그 밖에는 반올림, 최소 1.
+  // 정수 능력(탄 수·전방위 방향 등): 강화할 때마다 늘어나는 양을 반올림하되 최소 1(사용자 결정, ++는 최소 2). 그 밖에는 반올림, 최소 1.
   const countOf = (before: number, after: number) =>
-    g === 1 && before > 0 ? before + Math.max(1, Math.round(after - before)) : Math.max(1, Math.round(after));
+    g > 0 && before > 0 ? before + Math.max(g, Math.round(after - before)) : Math.max(1, Math.round(after));
   if (p.kind === 'input') {
     out.damage = Math.round((p.damage ?? 0) * rule.input * 10) / 10;
     out.desc = `${rule.label}: 공격력 ×${rule.input}. ${p.desc}`.trim();
@@ -949,7 +951,7 @@ export const TEST_ONLY_PARTS = new Set(['mine', 'echo', 'rhythm', 'closeshot', '
 // 게임 모드 상점에 나오는 파츠인지.
 export const inShop = (p: PartDef) => !HIDDEN_PARTS.has(p.id) && !TEST_ONLY_PARTS.has(p.id);
 
-const withGrades = (p: PartDef) => (gradable(p) ? [p, gradePart(p, 1), gradePart(p, -1)] : [p]);
+const withGrades = (p: PartDef) => (gradable(p) ? [p, gradePart(p, 1), gradePart(p, 2), gradePart(p, -1)] : [p]);
 
 // 강화형·저하형까지 게임 모드 파츠(숨긴 파츠·시험 중 파츠 제외). 상점과 게임 모드 파츠 목록이 쓴다.
 export const ALL_PARTS: PartDef[] = PARTS.filter(inShop).flatMap(withGrades);

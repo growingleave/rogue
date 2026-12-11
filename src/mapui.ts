@@ -66,9 +66,12 @@ export function renderMap(root: HTMLElement, v: MapView, onPick: (id: number) =>
     field.appendChild(b);
   }
 
-  const legend = el('p', 'map-legend', '⚔ 전투 · ✦ 정예(어렵지만 골드 ×3) · $ 상점 · ♥ 휴식(체력 40% 회복) · ♛ 보스');
+  const legend = el('p', 'map-legend', '⚔ 전투 · ✦ 정예(어렵지만 골드 ×3) · ⚙ 정비(파츠 강화) · ♥ 휴식(체력 40% 회복) · ♛ 보스 · 전투가 끝나면 상점이 열린다');
   const msg = el('p', 'map-msg', v.message);
   root.replaceChildren(head, msg, field, legend);
+  // 지도가 화면보다 길면(폰), 지금 고를 수 있는 칸이 보이게 스크롤한다.
+  const first = field.querySelector<HTMLElement>('.map-node.open');
+  if (first) root.scrollTop = field.offsetTop + first.offsetTop - root.clientHeight / 2;
 }
 
 function el(tag: string, cls: string, text?: string): HTMLElement {

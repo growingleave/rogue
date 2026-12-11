@@ -2,7 +2,8 @@
 // 한 판은 ZONES개 구역을 지나간다. 구역마다 ZONE_ROWS줄의 갈림길과 마지막 보스 칸이 있다.
 import type { BossKind } from './bosses';
 
-export type NodeKind = 'fight' | 'elite' | 'shop' | 'rest' | 'boss';
+// 상점은 전투가 끝날 때마다 열리므로 지도 칸이 아니다. 예전 상점 칸은 정비 칸(파츠 강화)이 되었다(사용자 결정).
+export type NodeKind = 'fight' | 'elite' | 'maint' | 'rest' | 'boss';
 
 export interface MapNode {
   id: number;
@@ -21,32 +22,36 @@ export interface ZoneMap {
   nodes: MapNode[];
 }
 
+// 칸 수를 늘렸다(사용자 요청, 임시): 구역마다 7줄 × 줄마다 3~4칸 + 보스.
 export const ZONES = 3;
-export const ZONE_ROWS = 5;
-export const LANES = 3;
+export const ZONE_ROWS = 7;
+export const LANES = 4;
 
-export const NODE_NAME: Record<NodeKind, string> = { fight: '전투', elite: '정예', shop: '상점', rest: '휴식', boss: '보스' };
-export const NODE_ICON: Record<NodeKind, string> = { fight: '⚔', elite: '✦', shop: '$', rest: '♥', boss: '♛' };
+export const NODE_NAME: Record<NodeKind, string> = { fight: '전투', elite: '정예', maint: '정비', rest: '휴식', boss: '보스' };
+export const NODE_ICON: Record<NodeKind, string> = { fight: '⚔', elite: '✦', maint: '⚙', rest: '♥', boss: '♛' };
 
 // 구역마다 나올 수 있는 보스(임시). 2구역은 둘 중 하나.
 export const ZONE_BOSSES: BossKind[][] = [['core'], ['crusher', 'fortress'], ['mother']];
 
 // 칸의 난이도 = 예전 웨이브 번호(적 체력·피해·수 계산에 그대로 쓴다).
-// 1구역 1~6(보스 6), 2구역 8~13, 3구역 15~20(보스 20). 구역이 바뀌면 한 단계 건너뛴다.
-export const nodeLevel = (zone: number, row: number) => zone * 7 + row + 1;
+// 줄이 늘어도 구역의 난이도 폭은 그대로: 1구역 1~6(보스 6), 2구역 8~13, 3구역 15~20(보스 20).
+// 줄 수가 난이도 단계보다 많아 이웃한 두 줄이 같은 난이도일 수 있다.
+export const nodeLevel = (zone: number, row: number) => zone * 7 + 1 + Math.round((row * 5) / ZONE_ROWS);
 
 // 정예(임시): 적 체력 ×1.3, 적 수 ×1.4, 통과 골드 ×3.
 export const ELITE = { hp: 1.3, budget: 1.4, gold: 3 };
 // 휴식(임시): 최대 체력의 40% 회복. 구역을 넘어가면 체력을 모두 회복한다.
 export const REST_HEAL = 0.4;
 
-// 2~4줄(가운데)의 칸 종류 비율(임시). 첫 줄은 모두 전투.
+// 가운데 줄의 칸 종류 비율(임시). 첫 줄은 모두 전투, 둘째 줄은 전투·정예만.
 const MIDDLE: [NodeKind, number][] = [
   ['fight', 0.5],
   ['elite', 0.2],
-  ['shop', 0.15],
+  ['maint', 0.15],
   ['rest', 0.15],
 ];
+// 정비 칸이 반드시 하나 있는 줄.
+export const MAINT_ROW = 3;
 
 function pickKind(rng: () => number, table: [NodeKind, number][]): NodeKind {
   const total = table.reduce((s, [, w]) => s + w, 0);
@@ -58,27 +63,28 @@ function pickKind(rng: () => number, table: [NodeKind, number][]): NodeKind {
   return table[0][0];
 }
 
-// 구역 지도 만들기. 줄마다 2~3칸, 칸은 다음 줄의 옆 칸(열 차이 1 이하)으로 이어진다.
-// 한 줄에 2칸 이상이면 3열 안에서 다음 줄의 모든 칸에 닿을 수 있어, 막힌 칸이 생기지 않는다.
-// 3번째 줄에는 상점이, 보스 바로 앞 줄에는 휴식이 적어도 하나 있다.
+// 구역 지도 만들기. 줄마다 3~4칸, 칸은 다음 줄의 옆 칸(열 차이 1 이하)으로 이어진다.
+// 4열 중 빠지는 열이 많아야 하나라, 어느 칸이든 다음 줄에 이어질 칸이 있고 들어오는 칸도 있다.
+// MAINT_ROW 줄에는 정비가, 보스 바로 앞 줄에는 휴식이 적어도 하나 있다.
 export function makeZone(zone: number, rng: () => number = Math.random): ZoneMap {
   const nodes: MapNode[] = [];
   const rows: MapNode[][] = [];
   for (let row = 0; row < ZONE_ROWS; row++) {
-    const cols = [0, 1, 2];
+    const cols = Array.from({ length: LANES }, (_, i) => i);
     if (rng() < 0.5) cols.splice(Math.floor(rng() * LANES), 1);
+    const early = MIDDLE.filter(([k]) => k === 'fight' || k === 'elite');
     const line = cols.map((col): MapNode => {
-      const kind: NodeKind = row === 0 ? 'fight' : pickKind(rng, row === 1 ? MIDDLE.filter(([k]) => k !== 'rest') : MIDDLE);
+      const kind: NodeKind = row === 0 ? 'fight' : pickKind(rng, row === 1 ? early : MIDDLE);
       return { id: nodes.length + cols.indexOf(col), row, col, kind, next: [] };
     });
-    if (row === 2 && !line.some((n) => n.kind === 'shop')) line[Math.floor(rng() * line.length)].kind = 'shop';
+    if (row === MAINT_ROW && !line.some((n) => n.kind === 'maint')) line[Math.floor(rng() * line.length)].kind = 'maint';
     if (row === ZONE_ROWS - 1 && !line.some((n) => n.kind === 'rest')) line[Math.floor(rng() * line.length)].kind = 'rest';
     nodes.push(...line);
     rows.push(line);
   }
   const pool = ZONE_BOSSES[Math.min(zone, ZONE_BOSSES.length - 1)];
   const boss = pool[Math.floor(rng() * pool.length)];
-  const bossNode: MapNode = { id: nodes.length, row: ZONE_ROWS, col: 1, kind: 'boss', next: [] };
+  const bossNode: MapNode = { id: nodes.length, row: ZONE_ROWS, col: (LANES - 1) / 2, kind: 'boss', next: [] };
   nodes.push(bossNode);
   for (let row = 0; row < ZONE_ROWS; row++) {
     for (const n of rows[row]) {

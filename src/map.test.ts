@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ELITE, ZONES, ZONE_BOSSES, ZONE_ROWS, choices, makeZone, nodeLevel } from './map';
+import { ELITE, MAINT_ROW, ZONES, ZONE_BOSSES, ZONE_ROWS, choices, makeZone, nodeLevel } from './map';
 import { BOSS_HP_BUFF, ENEMIES, WaveDirector, bossHpBuff, hpScale } from './waves';
 import { Game } from './game';
 import { Board } from './board';
@@ -15,21 +15,22 @@ function seeded(seed: number): () => number {
 }
 
 describe('zone map', () => {
-  it('has 2~3 nodes per row, a boss at the top, and every node reachable from the first row', () => {
+  it('has 3~4 nodes per row, a boss at the top, and every node reachable from the first row', () => {
     for (let seed = 1; seed <= 50; seed++) {
       for (let zone = 0; zone < ZONES; zone++) {
         const map = makeZone(zone, seeded(seed));
         expect(ZONE_BOSSES[zone]).toContain(map.boss);
         for (let row = 0; row < ZONE_ROWS; row++) {
           const line = map.nodes.filter((n) => n.row === row);
-          expect(line.length).toBeGreaterThanOrEqual(2);
-          expect(line.length).toBeLessThanOrEqual(3);
+          expect(line.length).toBeGreaterThanOrEqual(3);
+          expect(line.length).toBeLessThanOrEqual(4);
           for (const n of line) expect(n.next.length).toBeGreaterThan(0);
         }
         expect(map.nodes.filter((n) => n.kind === 'boss')).toHaveLength(1);
-        // 첫 줄은 모두 전투, 3번째 줄에 상점, 보스 앞 줄에 휴식.
+        // 첫 줄은 모두 전투, 둘째 줄은 전투·정예, MAINT_ROW 줄에 정비, 보스 앞 줄에 휴식.
         expect(map.nodes.filter((n) => n.row === 0).every((n) => n.kind === 'fight')).toBe(true);
-        expect(map.nodes.some((n) => n.row === 2 && n.kind === 'shop')).toBe(true);
+        expect(map.nodes.filter((n) => n.row === 1).every((n) => n.kind === 'fight' || n.kind === 'elite')).toBe(true);
+        expect(map.nodes.some((n) => n.row === MAINT_ROW && n.kind === 'maint')).toBe(true);
         expect(map.nodes.some((n) => n.row === ZONE_ROWS - 1 && n.kind === 'rest')).toBe(true);
         // 모든 칸에 갈 수 있다.
         const seen = new Set<number>();
@@ -49,6 +50,7 @@ describe('zone map', () => {
     expect(nodeLevel(0, 0)).toBe(1);
     expect(nodeLevel(0, ZONE_ROWS)).toBe(6);
     expect(nodeLevel(ZONES - 1, ZONE_ROWS)).toBe(20);
+    for (let row = 1; row <= ZONE_ROWS; row++) expect(nodeLevel(0, row)).toBeGreaterThanOrEqual(nodeLevel(0, row - 1));
   });
 });
 

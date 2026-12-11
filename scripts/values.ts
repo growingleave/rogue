@@ -20,7 +20,7 @@ const ASSUMED_RATE: Record<string, number> = { hurt: 0.3, graze: 0.3 };
 function valueOf(p: PartDef): { value: number; note: string } {
   const assumed = ASSUMED[p.base ?? p.id];
   if (assumed) {
-    const k = p.grade === 1 ? 1.5 : p.grade === -1 ? 0.7 : 1;
+    const k = p.grade === 2 ? 1.4 : p.grade === 1 ? 1.2 : p.grade === -1 ? 0.7 : 1;
     return { value: assumed.value * k, note: assumed.note };
   }
   if (p.kind === 'input' && p.trigger && ASSUMED_RATE[p.trigger] !== undefined) {

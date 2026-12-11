@@ -3,8 +3,8 @@ import { Board } from './board';
 import { DummyField } from './field';
 import { Game } from './game';
 import { Input } from './input';
-import { Run } from './shop';
-import { renderShop } from './shopui';
+import { REPAIR, Run } from './shop';
+import { renderMaint, renderShop } from './shopui';
 import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
 import { mountUI, type UIRoots } from './ui';
@@ -133,8 +133,8 @@ function startGame(): void {
   const mapRoot = $('map');
   const result = $('result');
   $('next-wave').hidden = true;
-  // map: 지도에서 다음 칸 고르기(판 편집 가능). shop: 상점 창. fight: 전투 중(판 잠김).
-  let phase: 'map' | 'shop' | 'fight' | 'over' = 'shop';
+  // map: 지도에서 다음 칸 고르기(판 편집 가능). shop: 전투 뒤 상점. maint: 정비 칸. fight: 전투 중(판 잠김).
+  let phase: 'map' | 'shop' | 'maint' | 'fight' | 'over' = 'shop';
 
   // 구역 지도 상태.
   let zone = 0;
@@ -143,14 +143,16 @@ function startGame(): void {
   let visited = new Set<number>();
   let message = '';
 
-  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'map' ? drawMap() : undefined) });
+  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
 
   director.onGold = (n) => {
     run.gold += n;
   };
+  // 전투가 끝날 때마다 상점이 열리고, 상점을 나가면 지도로 간다(사용자 결정).
   director.onClear = () => {
     const node = map.nodes[current!];
+    const level = nodeLevel(zone, node.row);
     if (node.kind === 'boss') {
       if (zone + 1 >= ZONES) return finish(true);
       zone++;
@@ -163,14 +165,16 @@ function startGame(): void {
       message = `${director.title} 통과!`;
     }
     g.floater(g.player.x, g.player.y - 40, node.kind === 'boss' ? '보스 처치!' : '통과!', '#ffd76a');
-    showMap();
+    run.wave = level;
+    run.openShop();
+    openShop();
   };
   g.onDeath = () => finish(false);
 
   function setPhase(p: typeof phase): void {
     phase = p;
     document.body.classList.toggle('phase-fight', p === 'fight');
-    document.body.classList.toggle('phase-shop', p === 'shop');
+    document.body.classList.toggle('phase-shop', p === 'shop' || p === 'maint');
     document.body.classList.toggle('phase-map', p === 'map');
     ui.setLocked(p === 'fight' || p === 'over');
     g.resize();
@@ -194,10 +198,12 @@ function startGame(): void {
     current = id;
     visited.add(id);
     const level = nodeLevel(zone, node.row);
-    if (node.kind === 'shop') {
-      run.wave = level;
-      run.openShop();
-      openShop();
+    if (node.kind === 'maint') {
+      message = '';
+      mapRoot.hidden = true;
+      setPhase('maint');
+      shop.hidden = false;
+      drawMaint();
       return;
     }
     if (node.kind === 'rest') {
@@ -221,12 +227,27 @@ function startGame(): void {
   }
 
   function closeShop(): void {
-    message = '';
     showMap();
   }
 
+  function drawMaint(): void {
+    renderMaint(shop, run, board, {
+      upgrade: (id, where) => {
+        if (run.upgrade(id, board, where)) {
+          ui.refresh();
+          drawMaint();
+        }
+      },
+      close: () => {
+        message = '';
+        showMap();
+      },
+      preview: (id) => ui.preview(id),
+    });
+  }
+
   function drawShop(): void {
-    renderShop(shop, run, board, {
+    renderShop(shop, run, { now: g.hp, max: g.maxHp }, {
       buy: (i) => {
         if (run.buy(i)) refreshAll();
       },
@@ -240,8 +261,10 @@ function startGame(): void {
       levelUp: () => {
         if (run.levelUpShop()) refreshAll();
       },
-      upgrade: (id, where) => {
-        if (run.upgrade(id, board, where)) refreshAll();
+      repair: () => {
+        if (g.hp >= g.maxHp || !run.repair()) return;
+        g.hp = Math.min(g.maxHp, g.hp + g.maxHp * REPAIR.heal);
+        drawShop();
       },
       expand: () => {
         if (run.expand(board)) {
@@ -289,6 +312,8 @@ function startGame(): void {
     result.replaceChildren(title, text, again, home);
   }
 
+  // 개발 서버에서만: 브라우저 자동 확인용으로 게임 상태를 꺼내 둔다.
+  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, run, pick, map: () => map } });
   watchSize();
   g.resize();
   g.resetPlayer();
