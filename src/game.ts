@@ -146,6 +146,8 @@ export interface Foe {
   stunUntil: number;
   // 보스(분열체 포함): 처형·기절이 듣지 않고 넉백이 약하다.
   boss: boolean;
+  // 보호막 변이: 남은 막을 공격 수.
+  shield: number;
   flash: number;
   // 마지막으로 명중 파편을 띄운 시각. 레이저처럼 자주 맞을 때 파편이 너무 많아지지 않게 한다.
   sparkAt: number;
@@ -509,6 +511,7 @@ export class Game {
       flash: 0,
       sparkAt: -1,
       dead: false,
+      shield: this.field.shield,
     };
     this.foes.push(foe);
     return foe;
@@ -525,6 +528,8 @@ export class Game {
   setField(mods: FieldMods): void {
     this.field = mods;
     this.board.loadExtra = mods.load;
+    // 좁은 전장: 맵 크기가 바뀌므로 다시 맞춘다(감독이 field.world를 보고 정한다).
+    this.resize();
   }
 
   speedFactor(f: Foe): number {
@@ -1755,6 +1760,13 @@ export class Game {
   // tag: 피해 기록(테스트 모드)에 어떤 파츠의 피해로 셀지.
   private damage(d: Foe, amount: number, color: string, source: string, tag: string, spark = color, big = false): number {
     if (d.dead) return 0;
+    // 보호막 변이: 처음 맞는 공격을 막는다(지속 피해는 막지 않는다).
+    if (d.shield > 0) {
+      d.shield--;
+      d.flash = 0.1;
+      if (this.showDamage) this.floaters.push({ x: d.x, y: d.y - d.r - 8, text: '막음', color: '#8fd3ff', life: 0.6 });
+      return 0;
+    }
     if (d.markUntil > this.time) amount *= 1 + d.mark;
     amount *= this.rotMul(d);
     this.record(tag, amount, source);
@@ -1804,6 +1816,8 @@ export class Game {
   // 화상·독·잔불 같은 지속 피해. 적중이 아니라 피해로만 센다.
   private tickDots(dt: number): void {
     for (const d of this.live()) {
+      // 재생 변이.
+      if (this.field.regen > 0 && Number.isFinite(d.maxHp) && d.hp < d.maxHp) d.hp = Math.min(d.maxHp, d.hp + d.maxHp * this.field.regen * dt);
       // 화염(화상·잔불)과 독을 따로 모은다. 화염은 불바다 점화 중 더 아프다.
       let fire = 0;
       let poison = 0;
@@ -2087,6 +2101,15 @@ export class Game {
 
     this.director.drawBack?.(g, this);
     for (const d of this.foes) this.director.drawFoe(g, d, this);
+    // 보호막 변이: 막을 공격이 남은 적은 파란 테두리.
+    g.strokeStyle = 'rgba(143, 211, 255, 0.9)';
+    g.lineWidth = 2;
+    for (const d of this.foes) {
+      if (d.dead || d.shield <= 0) continue;
+      g.beginPath();
+      g.arc(d.x, d.y, d.r + 4, 0, Math.PI * 2);
+      g.stroke();
+    }
     for (const d of this.foes) {
       if (d.poison.length > 0) {
         g.fillStyle = '#9be36a';

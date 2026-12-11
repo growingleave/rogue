@@ -146,6 +146,8 @@ export class Run {
   repairs = 0;
   // 이번 정비 칸에서 변환한 횟수.
   converts = 0;
+  // 보상으로 받은 무료 새로고침(상점을 넘어 남는다).
+  freeRerolls = 0;
   // 상점 레벨(0부터). SHOP_LEVELS의 몇 번째 줄인지.
   shopLevel = 0;
   // 상점 고정: 켜 두면 다음 상점에서 팔리지 않은 파츠를 그대로 둔다(산 자리만 새로 채운다).
@@ -181,7 +183,13 @@ export class Run {
     return true;
   }
 
+  // 무료 새로고침이 남아 있으면 그것부터 쓰고, 새로고침 가격도 오르지 않는다.
   reroll(): boolean {
+    if (this.freeRerolls > 0) {
+      this.freeRerolls--;
+      this.offers = this.roll(this.offerCount());
+      return true;
+    }
     const price = rerollPrice(this.rerolls);
     if (this.gold < price) return false;
     this.gold -= price;
@@ -207,11 +215,11 @@ export class Run {
     return SHOP_LEVELS[this.shopLevel + 1] ?? null;
   }
 
-  // 상점 레벨을 올리고, 늘어난 자리만큼 바로 새 파츠를 채운다.
-  levelUpShop(): boolean {
+  // 상점 레벨을 올리고, 늘어난 자리만큼 바로 새 파츠를 채운다. free: 보상으로 올릴 때.
+  levelUpShop(free = false): boolean {
     const next = this.nextShopLevel();
-    if (!next || this.gold < next.price) return false;
-    this.gold -= next.price;
+    if (!next || (!free && this.gold < next.price)) return false;
+    if (!free) this.gold -= next.price;
     this.shopLevel++;
     this.offers.push(...this.roll(next.offers - this.offers.length));
     return true;

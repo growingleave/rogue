@@ -101,6 +101,21 @@ describe('map fights', () => {
     expect(g.hp).toBeCloseTo(87);
     g.setField(NO_MODS);
     expect(board.loadExtra).toBe(0);
+    // 재생·보호막·좁은 전장.
+    const wide = g.worldW;
+    d.startFight(3, g, { title: '전투', mods: fieldMods(['regen', 'shield', 'narrow']) });
+    expect(g.worldW).toBe(Math.round(wide * 0.6));
+    const tough = d.spawn('grunt', 100, 100, g);
+    expect(tough.shield).toBe(1);
+    const hit = (g as unknown as { damage(d: unknown, n: number, c: string, s: string, t: string): number }).damage.bind(g);
+    expect(hit(tough, 5, '#fff', '', '시험')).toBe(0);
+    expect(tough.shield).toBe(0);
+    expect(hit(tough, 5, '#fff', '', '시험')).toBeCloseTo(5);
+    tough.hp = tough.maxHp / 2;
+    (g as unknown as { tickDots(dt: number): void }).tickDots(1);
+    expect(tough.hp).toBeCloseTo(tough.maxHp * 0.53);
+    g.setField(NO_MODS);
+    expect(g.worldW).toBe(wide);
     expect(g.speedFactor(foe)).toBe(1);
   });
 

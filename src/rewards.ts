@@ -1,5 +1,5 @@
 // 전투 칸 보상(사용자 결정: 변이가 붙은 칸 아래에 보상이 보인다). 종류는 사용자가 정했고, 양과 확률은 임시값.
-export type RewardKind = 'gold' | 'upgrade' | 'heal' | 'parts' | 'pick' | 'enchant';
+export type RewardKind = 'gold' | 'upgrade' | 'heal' | 'parts' | 'pick' | 'enchant' | 'maxhp' | 'reroll' | 'shoplevel';
 
 export interface Reward {
   kind: RewardKind;
@@ -14,7 +14,16 @@ export const REWARD_ICON: Record<RewardKind, string> = {
   parts: '▦',
   pick: '◇',
   enchant: '✧',
+  maxhp: '✚',
+  reroll: '↻',
+  shoplevel: '⇪',
 };
+
+// 최대 체력 보상(임시): 최대 체력 +10(늘어난 만큼 체력도 찬다). 무료 새로고침 보상: 5번(사용자 결정).
+// 상점 레벨업 보상: 이미 최대 레벨이면 대신 골드 SHOP_LEVEL_GOLD(임시).
+export const MAXHP_UP = 10;
+export const FREE_REROLLS = 5;
+export const SHOP_LEVEL_GOLD = 20;
 
 export function rewardText(r: Reward): string {
   switch (r.kind) {
@@ -30,11 +39,17 @@ export function rewardText(r: Reward): string {
       return '파츠 1개 선택권(저하형)';
     case 'enchant':
       return '인챈트 3개 중 1개';
+    case 'maxhp':
+      return `최대 체력 +${MAXHP_UP}`;
+    case 'reroll':
+      return `상점 무료 새로고침 ${FREE_REROLLS}번`;
+    case 'shoplevel':
+      return '상점 레벨 +1';
   }
 }
 
 // 보상 종류 확률(임시, 모두 같은 비율).
-export const REWARD_KINDS: RewardKind[] = ['gold', 'upgrade', 'heal', 'parts', 'pick', 'enchant'];
+export const REWARD_KINDS: RewardKind[] = ['gold', 'upgrade', 'heal', 'parts', 'pick', 'enchant', 'maxhp', 'reroll', 'shoplevel'];
 
 // 변이가 없으면 보상도 없다. 골드·회복은 변이가 많을수록 커진다(임시: 골드 (4 + 난이도) × 변이 수, 회복 15% × 변이 수).
 export function rollReward(level: number, mutations: number, rng: () => number): Reward | null {

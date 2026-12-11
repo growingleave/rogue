@@ -54,8 +54,9 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
   });
 
   const actions = el('div', 'shop-actions');
-  const reroll = el('button', 'tool', `새로고침 ${rerollPrice(run.rerolls)}골드`) as HTMLButtonElement;
-  reroll.disabled = run.gold < rerollPrice(run.rerolls);
+  const free = run.freeRerolls > 0;
+  const reroll = el('button', 'tool', free ? `새로고침 무료(${run.freeRerolls}번)` : `새로고침 ${rerollPrice(run.rerolls)}골드`) as HTMLButtonElement;
+  reroll.disabled = !free && run.gold < rerollPrice(run.rerolls);
   reroll.addEventListener('click', h.reroll);
   const step = run.nextStep();
   const expand = el('button', 'tool', step ? `판 확장 ${step.rows}x${step.cols} ${step.price}골드` : '판 최대 크기') as HTMLButtonElement;

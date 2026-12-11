@@ -263,3 +263,18 @@ describe('maintenance: convert and sell', () => {
   });
 });
 
+describe('new rewards on the run', () => {
+  it('uses free rerolls first and levels up the shop for free', () => {
+    const run = new Run(() => 0.5);
+    run.gold = 0;
+    run.freeRerolls = 2;
+    expect(run.reroll()).toBe(true);
+    expect(run.reroll()).toBe(true);
+    expect(run.reroll()).toBe(false);
+    expect(run.rerolls).toBe(0);
+    expect(run.levelUpShop(true)).toBe(true);
+    expect(run.shopLevel).toBe(1);
+    expect(run.gold).toBe(0);
+  });
+});
+

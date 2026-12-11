@@ -177,7 +177,8 @@ export class WaveDirector implements Director {
   }
 
   resize(game: Game): void {
-    game.setWorld(WORLD_W, WORLD_H);
+    // 좁은 전장 변이면 맵이 작아진다.
+    game.setWorld(Math.round(WORLD_W * game.field.world), Math.round(WORLD_H * game.field.world));
     if (this.decor.length === 0) this.decor = makeDecor(WORLD_W, WORLD_H);
   }
 

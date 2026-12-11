@@ -3,7 +3,7 @@ import { ALL_PARTS, ENCHANTS, PART_BY_ID, gradable, type EnchantId } from './par
 import { upgradeOf } from './shop';
 import type { Run } from './shop';
 import type { Board } from './board';
-import { REWARD_ICON, rewardText, type Reward } from './rewards';
+import { FREE_REROLLS, MAXHP_UP, REWARD_ICON, SHOP_LEVEL_GOLD, rewardText, type Reward } from './rewards';
 import { el, ownedParts, partCard, type Hp, type Where } from './shopui';
 
 export interface RewardView {
@@ -62,6 +62,20 @@ export function renderReward(root: HTMLElement, v: RewardView, h: RewardHandlers
     case 'heal': {
       const heal = Math.min(v.hp.max - v.hp.now, Math.round(v.hp.max * v.reward.amount));
       body.append(el('p', '', `체력 ${Math.ceil(v.hp.now)}/${v.hp.max} → ${Math.ceil(v.hp.now + heal)}/${v.hp.max}`));
+      take('받기');
+      break;
+    }
+    case 'maxhp':
+      body.append(el('p', '', `최대 체력 ${v.hp.max} → ${v.hp.max + MAXHP_UP}`));
+      take('받기');
+      break;
+    case 'reroll':
+      body.append(el('p', '', `상점 새로고침을 ${FREE_REROLLS}번 무료로 쓴다. 남은 횟수는 다음 상점으로 넘어간다.`));
+      take('받기');
+      break;
+    case 'shoplevel': {
+      const next = v.run.nextShopLevel();
+      body.append(el('p', '', next ? `상점 레벨 ${v.run.shopLevel + 1} → ${v.run.shopLevel + 2} (파츠 ${next.offers}장)` : `상점이 이미 최대 레벨이라 대신 골드 ${SHOP_LEVEL_GOLD}을 받는다.`));
       take('받기');
       break;
     }

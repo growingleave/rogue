@@ -1,5 +1,5 @@
 // 전투 칸 변이(사용자 결정: 전투 칸마다 변이가 0개 이상 붙고, 누르면 효과를 본다). 종류와 수치는 모두 임시값.
-export type MutationId = 'fog' | 'overload' | 'tough' | 'fierce' | 'horde' | 'swift';
+export type MutationId = 'fog' | 'overload' | 'tough' | 'fierce' | 'horde' | 'swift' | 'regen' | 'shield' | 'narrow';
 
 export interface MutationDef {
   id: MutationId;
@@ -16,6 +16,9 @@ export const MUTATIONS: Record<MutationId, MutationDef> = {
   fierce: { id: 'fierce', name: '사나운 적', icon: '▲', desc: '받는 피해 ×1.3' },
   horde: { id: 'horde', name: '대군', icon: '≡', desc: '적 수 ×1.4' },
   swift: { id: 'swift', name: '빠른 적', icon: '»', desc: '적 이동 속도 ×1.2' },
+  regen: { id: 'regen', name: '재생', icon: '✚', desc: '적이 초당 최대 체력의 3%를 회복' },
+  shield: { id: 'shield', name: '보호막', icon: '◈', desc: '적마다 처음 맞는 공격 하나를 막음' },
+  narrow: { id: 'narrow', name: '좁은 전장', icon: '▭', desc: '맵 크기 ×0.6' },
 };
 
 export const MUTATION_IDS = Object.keys(MUTATIONS) as MutationId[];
@@ -34,9 +37,15 @@ export interface FieldMods {
   budget: number;
   // 적 이동 속도 배수.
   speed: number;
+  // 적이 초당 회복하는 최대 체력 비율.
+  regen: number;
+  // 적마다 막는 공격 수.
+  shield: number;
+  // 맵 크기 배수.
+  world: number;
 }
 
-export const NO_MODS: FieldMods = { range: 1, load: 0, hp: 1, hurt: 1, budget: 1, speed: 1 };
+export const NO_MODS: FieldMods = { range: 1, load: 0, hp: 1, hurt: 1, budget: 1, speed: 1, regen: 0, shield: 0, world: 1 };
 
 export function fieldMods(ids: MutationId[]): FieldMods {
   const m = { ...NO_MODS };
@@ -47,6 +56,9 @@ export function fieldMods(ids: MutationId[]): FieldMods {
     if (id === 'fierce') m.hurt *= 1.3;
     if (id === 'horde') m.budget *= 1.4;
     if (id === 'swift') m.speed *= 1.2;
+    if (id === 'regen') m.regen += 0.03;
+    if (id === 'shield') m.shield += 1;
+    if (id === 'narrow') m.world *= 0.6;
   }
   return m;
 }

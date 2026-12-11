@@ -7,7 +7,7 @@ import { REPAIR, Run, rollOffer } from './shop';
 import { renderMaint, renderShop } from './shopui';
 import { renderReward } from './rewardui';
 import { MUTATIONS, NO_MODS, fieldMods } from './mutations';
-import type { Reward } from './rewards';
+import { FREE_REROLLS, MAXHP_UP, SHOP_LEVEL_GOLD, type Reward } from './rewards';
 import { ENCHANT, ENCHANT_IDS, splitEnchant, withEnchant, type EnchantId } from './parts';
 import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
@@ -207,6 +207,12 @@ function startGame(): void {
         if (r.reward.kind === 'gold') run.gold += r.reward.amount;
         if (r.reward.kind === 'heal') g.hp = Math.min(g.maxHp, g.hp + g.maxHp * r.reward.amount);
         if (r.reward.kind === 'parts') for (const id of r.parts) run.put(id);
+        if (r.reward.kind === 'maxhp') {
+          g.maxHp += MAXHP_UP;
+          g.hp += MAXHP_UP;
+        }
+        if (r.reward.kind === 'reroll') run.freeRerolls += FREE_REROLLS;
+        if (r.reward.kind === 'shoplevel' && !run.levelUpShop(true)) run.gold += SHOP_LEVEL_GOLD;
         if (r.reward.kind === 'pick') {
           if (!r.picked) return;
           run.put(`${r.picked}-`);

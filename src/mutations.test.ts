@@ -14,7 +14,10 @@ function seeded(seed: number): () => number {
 describe('field mutations', () => {
   it('combines several mutations into one set of multipliers', () => {
     expect(fieldMods([])).toEqual(NO_MODS);
-    const m = fieldMods(['fog', 'overload', 'tough', 'fierce', 'horde', 'swift']);
+    const m = fieldMods(['fog', 'overload', 'tough', 'fierce', 'horde', 'swift', 'regen', 'shield', 'narrow']);
+    expect(m.regen).toBeCloseTo(0.03);
+    expect(m.shield).toBe(1);
+    expect(m.world).toBeCloseTo(0.6);
     expect(m.range).toBeCloseTo(0.7);
     expect(m.load).toBe(1);
     expect(m.hp).toBeCloseTo(1.3);
@@ -39,7 +42,7 @@ describe('field mutations', () => {
     expect(rollReward(5, 0, () => 0)).toBeNull();
     expect(rollReward(5, 1, () => 0)).toEqual({ kind: 'gold', amount: 9 });
     expect(rollReward(5, 3, () => 0)!.amount).toBe(27);
-    expect(rollReward(5, 2, () => 0.4)).toEqual({ kind: 'heal', amount: 0.3 });
+    expect(rollReward(5, 2, () => 0.25)).toEqual({ kind: 'heal', amount: 0.3 });
   });
 
   it('adds the overload mutation to every wire load', () => {
