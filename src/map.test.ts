@@ -16,19 +16,19 @@ function seeded(seed: number): () => number {
 }
 
 describe('zone map', () => {
-  it('has 3~4 nodes per row, a boss at the top, and every node reachable from the first row', () => {
+  it('has 2~3 nodes per row, a boss at the top, and every node reachable from the first row', () => {
     for (let seed = 1; seed <= 50; seed++) {
       for (let zone = 0; zone < ZONES; zone++) {
         const map = makeZone(zone, seeded(seed));
         expect(ZONE_BOSSES[zone]).toContain(map.boss);
         for (let row = 0; row < ZONE_ROWS; row++) {
           const line = map.nodes.filter((n) => n.row === row);
-          expect(line.length).toBeGreaterThanOrEqual(3);
-          expect(line.length).toBeLessThanOrEqual(4);
+          expect(line.length).toBeGreaterThanOrEqual(2);
+          expect(line.length).toBeLessThanOrEqual(3);
           for (const n of line) expect(n.next.length).toBeGreaterThan(0);
         }
         expect(map.nodes.filter((n) => n.kind === 'boss')).toHaveLength(1);
-        // 첫 줄은 모두 전투, 둘째 줄은 전투·정예, MAINT_ROW 줄에 정비, 보스 앞 줄에 휴식.
+        // 첫 두 줄은 모두 전투, MAINT_ROW 줄에 정비, 보스 앞 줄에 휴식.
         expect(map.nodes.filter((n) => n.row === 0).every((n) => n.kind === 'fight')).toBe(true);
         expect(map.nodes.filter((n) => n.row === 1).every((n) => n.kind === 'fight')).toBe(true);
         // 정예는 지금 지도에 나오지 않는다. 변이는 전투 칸에만, 보상은 변이가 있을 때만.

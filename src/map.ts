@@ -27,10 +27,10 @@ export interface ZoneMap {
   nodes: MapNode[];
 }
 
-// 칸 수를 늘렸다(사용자 요청, 임시): 구역마다 7줄 × 줄마다 3~4칸 + 보스.
+// 구역마다 5줄 × 줄마다 2~3칸 + 보스(임시). 7줄 × 3~4칸으로 늘렸다가 재화가 충분해져 되돌렸다(사용자 결정).
 export const ZONES = 3;
-export const ZONE_ROWS = 7;
-export const LANES = 4;
+export const ZONE_ROWS = 5;
+export const LANES = 3;
 
 export const NODE_NAME: Record<NodeKind, string> = { fight: '전투', elite: '정예', maint: '정비', rest: '휴식', boss: '보스' };
 export const NODE_ICON: Record<NodeKind, string> = { fight: '⚔', elite: '✦', maint: '⚙', rest: '♥', boss: '♛' };
@@ -39,8 +39,7 @@ export const NODE_ICON: Record<NodeKind, string> = { fight: '⚔', elite: '✦',
 export const ZONE_BOSSES: BossKind[][] = [['core'], ['crusher', 'fortress'], ['mother']];
 
 // 칸의 난이도 = 예전 웨이브 번호(적 체력·피해·수 계산에 그대로 쓴다).
-// 줄이 늘어도 구역의 난이도 폭은 그대로: 1구역 1~6(보스 6), 2구역 8~13, 3구역 15~20(보스 20).
-// 줄 수가 난이도 단계보다 많아 이웃한 두 줄이 같은 난이도일 수 있다.
+// 줄 수와 상관없이 구역의 난이도 폭은 그대로: 1구역 1~6(보스 6), 2구역 8~13, 3구역 15~20(보스 20).
 export const nodeLevel = (zone: number, row: number) => zone * 7 + 1 + Math.round((row * 5) / ZONE_ROWS);
 
 // 정예(임시): 적 체력 ×1.3, 적 수 ×1.4, 통과 골드 ×3.
@@ -56,7 +55,7 @@ const MIDDLE: [NodeKind, number][] = [
   ['rest', 0.15],
 ];
 // 정비 칸이 반드시 하나 있는 줄.
-export const MAINT_ROW = 3;
+export const MAINT_ROW = 2;
 
 function pickKind(rng: () => number, table: [NodeKind, number][]): NodeKind {
   const total = table.reduce((s, [, w]) => s + w, 0);
@@ -68,8 +67,8 @@ function pickKind(rng: () => number, table: [NodeKind, number][]): NodeKind {
   return table[0][0];
 }
 
-// 구역 지도 만들기. 줄마다 3~4칸, 칸은 다음 줄의 옆 칸(열 차이 1 이하)으로 이어진다.
-// 4열 중 빠지는 열이 많아야 하나라, 어느 칸이든 다음 줄에 이어질 칸이 있고 들어오는 칸도 있다.
+// 구역 지도 만들기. 줄마다 2~3칸, 칸은 다음 줄의 옆 칸(열 차이 1 이하)으로 이어진다.
+// 3열 중 빠지는 열이 많아야 하나라, 어느 칸이든 다음 줄에 이어질 칸이 있고 들어오는 칸도 있다.
 // MAINT_ROW 줄에는 정비가, 보스 바로 앞 줄에는 휴식이 적어도 하나 있다.
 export function makeZone(zone: number, rng: () => number = Math.random): ZoneMap {
   const nodes: MapNode[] = [];
