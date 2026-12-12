@@ -310,6 +310,16 @@ describe('bosses', () => {
     expect(Object.values(BOSS_OF_WAVE)).not.toContain('diver');
   });
 
+  it('a boss test on a non-boss wave does not end when the wave time runs out', () => {
+    const { d, step, boss } = setup('diver');
+    let cleared = false;
+    d.onClear = () => (cleared = true);
+    step(50);
+    expect(cleared).toBe(false);
+    expect(d.active).toBe(true);
+    expect(boss()).toBeTruthy();
+  });
+
   it('diver: cannot be targeted while diving, leaps once, rises from a warned circle, then a firing-only break', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);

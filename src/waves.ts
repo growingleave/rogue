@@ -313,6 +313,8 @@ export class WaveDirector implements Director {
   startBossTest(kind: BossKind, wave: number, game: Game): void {
     this.test = kind;
     this.start(wave, game);
+    // 보스 웨이브가 아닌 웨이브(심해 포식자의 13)로 시험해도 보스전으로 친다: 시간이 다 돼도 끝나지 않는다(버그 수정).
+    this.boss = kind;
     this.plan = [{ kind, t: 0.3 }];
     // 보스가 맵 가운데에 나오므로 플레이어는 그 아래쪽에서 시작한다(보스가 화면 안에 보이게).
     this.resize(game);
