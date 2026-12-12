@@ -49,6 +49,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 // 맵 크기(화면보다 크다). 카메라가 플레이어를 따라간다.
 export const WORLD_W = 2400;
 export const WORLD_H = 1600;
+// 보스전 맵 크기 배율(사용자 요청: 보스전은 맵을 줄인다, 수치 임시).
+// 좁을수록 힘든 보스는 덜 줄인다: 파쇄 전차(긴 돌진·불길·충격파)가 가장 넓고, 분열 모체(분열체가 늘어남), 포격 요새, 거대 코어(탄막) 순.
+export const BOSS_ARENA: Record<BossKind, number> = { core: 0.6, fortress: 0.65, mother: 0.7, crusher: 0.8, clone: 0.7 };
 
 export const LAST_WAVE = 20;
 export const isBossWave = (n: number) => n > 0 && n % 5 === 0;
@@ -177,8 +180,10 @@ export class WaveDirector implements Director {
   }
 
   resize(game: Game): void {
-    // 좁은 전장 변이면 맵이 작아진다.
-    game.setWorld(Math.round(WORLD_W * game.field.world), Math.round(WORLD_H * game.field.world));
+    // 좁은 전장 변이면 맵이 작아진다. 보스전은 보스마다 정한 만큼 작아진다.
+    const boss = this.test ?? this.boss;
+    const s = game.field.world * (boss ? BOSS_ARENA[boss] : 1);
+    game.setWorld(Math.round(WORLD_W * s), Math.round(WORLD_H * s));
     if (this.decor.length === 0) this.decor = makeDecor(WORLD_W, WORLD_H);
   }
 

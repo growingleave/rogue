@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ELITE, MAINT_ROW, ZONES, ZONE_BOSSES, ZONE_ROWS, choices, makeZone, nodeLevel } from './map';
-import { BOSS_HP_BUFF, ENEMIES, WaveDirector, bossHpBuff, hpScale } from './waves';
+import { BOSS_ARENA, BOSS_HP_BUFF, ENEMIES, WORLD_H, WORLD_W, WaveDirector, bossHpBuff, hpScale } from './waves';
 import { Game } from './game';
 import { Board } from './board';
 import { NO_MODS, fieldMods } from './mutations';
@@ -117,6 +117,21 @@ describe('map fights', () => {
     g.setField(NO_MODS);
     expect(g.worldW).toBe(wide);
     expect(g.speedFactor(foe)).toBe(1);
+  });
+
+  it('shrinks the map for boss fights, the crusher least', () => {
+    const d = new WaveDirector(seeded(3));
+    const g = new Game(canvas, input, new Board(3, 3), d);
+    d.startFight(3, g, { title: '전투' });
+    expect([g.worldW, g.worldH]).toEqual([WORLD_W, WORLD_H]);
+    for (const boss of ['core', 'crusher', 'fortress', 'mother'] as const) {
+      d.startFight(6, g, { boss, title: '보스' });
+      expect(g.worldW).toBe(Math.round(WORLD_W * BOSS_ARENA[boss]));
+      expect(BOSS_ARENA[boss]).toBeLessThan(1);
+      if (boss !== 'crusher') expect(BOSS_ARENA[boss]).toBeLessThan(BOSS_ARENA.crusher);
+    }
+    d.startFight(7, g, { title: '전투' });
+    expect(g.worldW).toBe(WORLD_W);
   });
 
   it('skips the current fight with the hidden developer command', () => {
