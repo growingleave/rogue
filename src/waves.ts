@@ -616,17 +616,17 @@ export class WaveDirector implements Director {
     g.textAlign = 'right';
     g.font = 'bold 14px system-ui, sans-serif';
     g.fillStyle = '#ffd76a';
-    if (!this.test && !this.crowd) g.fillText(`골드 ${this.gold()}`, game.w - 12, 22);
+    if (!this.test && !this.crowd) g.fillText(`골드 ${this.gold()}`, game.sw - 12, 22);
     this.minimap(g, game);
     this.bosses.hud(g, game);
   }
 
   // 오른쪽 위 작은 지도: 맵 전체, 지금 보이는 곳, 적과 플레이어.
   private minimap(g: CanvasRenderingContext2D, game: Game): void {
-    const mw = Math.min(130, game.w * 0.3);
+    const mw = Math.min(130, game.sw * 0.3);
     const k = mw / game.worldW;
     const mh = game.worldH * k;
-    const x0 = game.w - mw - 10;
+    const x0 = game.sw - mw - 10;
     const y0 = 50;
     g.fillStyle = 'rgba(5, 13, 26, 0.75)';
     g.fillRect(x0, y0, mw, mh);

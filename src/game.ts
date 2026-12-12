@@ -98,6 +98,8 @@ import {
 } from './tuning';
 
 export const PLAYER_RADIUS = 12;
+// 화면이 낮거나 좁으면(폰 가로 화면) 카메라를 뒤로 빼서 적어도 이만큼(월드 px)은 보이게 한다(임시).
+export const MIN_VIEW = 560;
 const SPREAD = 0.2;
 export const DPS_WINDOW = 5;
 const INVULN_TIME = 0.6;
@@ -406,8 +408,13 @@ export class Game {
   // 웨이브 사이 정비 시간: 적이 없으니 공격을 쏘지 않고 이동만 한다.
   calm = false;
   // 화면(보이는 영역) 크기와 맵 크기. 맵이 화면보다 크면 카메라가 플레이어를 따라간다.
+  // w·h는 화면에 보이는 월드 크기(작은 화면에서는 zoom만큼 넓게 본다).
   w = 0;
   h = 0;
+  zoom = 1;
+  // 글자·체력바 등 화면 위 표시(hud)는 줌과 상관없이 화면 px로 그린다. sw·sh는 그 화면 크기.
+  sw = 0;
+  sh = 0;
   worldW = 0;
   worldH = 0;
   cam = { x: 0, y: 0 };
@@ -621,11 +628,14 @@ export class Game {
   resize(): void {
     const rect = this.canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    this.w = rect.width;
-    this.h = rect.height;
+    this.zoom = rect.width > 0 && rect.height > 0 ? Math.min(1, rect.width / MIN_VIEW, rect.height / MIN_VIEW) : 1;
+    this.w = rect.width / this.zoom;
+    this.h = rect.height / this.zoom;
     this.canvas.width = Math.round(rect.width * dpr);
     this.canvas.height = Math.round(rect.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.sw = rect.width;
+    this.sh = rect.height;
+    this.ctx.setTransform(dpr * this.zoom, 0, 0, dpr * this.zoom, 0, 0);
     this.director.resize?.(this);
     if (!this.worldSet) {
       this.worldW = this.w;
@@ -2394,6 +2404,10 @@ export class Game {
     }
     this.vfx.drawScreen(g, this.w, this.h);
 
+    // 조이스틱과 hud는 화면 px 그대로 그린다.
+    const dpr = window.devicePixelRatio || 1;
+    g.save();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const joy = this.input.joy;
     if (joy) {
       g.strokeStyle = 'rgba(232, 251, 255, 0.35)';
@@ -2412,5 +2426,6 @@ export class Game {
     }
 
     this.director.hud?.(g, this);
+    g.restore();
   }
 }

@@ -1339,9 +1339,9 @@ export class BossFight {
       const hp = m ? m.hp : rest.reduce((s, f) => s + Math.max(0, f.hp), 0);
       const max = m ? m.maxHp : rest.reduce((s, f) => s + f.maxHp, 0);
       const kind = this.family ?? 'core';
-      const w = Math.min(360, game.w - 40);
-      const x = (game.w - w) / 2;
-      const y = game.h - 24;
+      const w = Math.min(360, game.sw - 40);
+      const x = (game.sw - w) / 2;
+      const y = game.sh - 24;
       g.fillStyle = 'rgba(255, 255, 255, 0.12)';
       g.fillRect(x, y, w, 10);
       g.fillStyle = '#ff3b3b';
@@ -1353,7 +1353,7 @@ export class BossFight {
       g.font = '12px system-ui, sans-serif';
       const rage = rest.some((f) => this.brains.get(f.id)?.enraged);
       const label = kind === 'mother' ? (m ? '쓰러지면 분열' : `분열체 ${rest.length}${rage ? ' · 폭주' : ''}`) : `${b?.phase ?? 1}단계`;
-      g.fillText(`${BOSSES[kind].name} · ${label}`, game.w / 2, y - 6);
+      g.fillText(`${BOSSES[kind].name} · ${label}`, game.sw / 2, y - 6);
     }
     if (this.banner > 0 && this.main) {
       const b = this.brains.get(this.main.id);
@@ -1361,10 +1361,10 @@ export class BossFight {
       g.textAlign = 'center';
       g.font = 'bold 30px system-ui, sans-serif';
       g.fillStyle = '#ff6b6b';
-      g.fillText(BOSSES[b?.kind ?? 'core'].name, game.w / 2, game.h * 0.3);
+      g.fillText(BOSSES[b?.kind ?? 'core'].name, game.sw / 2, game.sh * 0.3);
       g.font = '13px system-ui, sans-serif';
       g.fillStyle = '#ffd0d0';
-      g.fillText(BOSSES[b?.kind ?? 'core'].desc, game.w / 2, game.h * 0.3 + 24);
+      g.fillText(BOSSES[b?.kind ?? 'core'].desc, game.sw / 2, game.sh * 0.3 + 24);
       g.globalAlpha = 1;
     }
   }

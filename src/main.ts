@@ -42,15 +42,22 @@ $('home').addEventListener('click', () => {
 });
 if (location.hash === '#game') startGame();
 
-// 폰 화면: 파츠 판을 아래로 내려 숨기고 전투 화면을 넓게 본다. 다시 누르면 올라온다.
+// 폰 화면: 파츠 판을 숨기고 전투 화면을 넓게 본다. 다시 누르면 보인다.
 $('fold').addEventListener('click', () => {
   const folded = document.body.classList.toggle('folded');
-  $('fold').textContent = folded ? '판 올리기 ▲' : '판 내리기 ▼';
+  $('fold').textContent = folded ? '판 보이기' : '판 숨기기';
   $('fold').setAttribute('aria-expanded', String(!folded));
 });
 
 function enter(mode: 'test' | 'game'): void {
   $('title').hidden = true;
+  // 폰: 주소창 없이 전체 화면 + 가로로 고정해 본다(지원하는 브라우저만, 안 되면 그냥 넘어간다).
+  if (matchMedia('(pointer: coarse)').matches && document.documentElement.requestFullscreen) {
+    document.documentElement
+      .requestFullscreen()
+      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
+      .catch(() => {});
+  }
   document.body.classList.add(`mode-${mode}`);
 }
 

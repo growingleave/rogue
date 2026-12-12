@@ -726,7 +726,7 @@ select {
   width: min(280px, 100%);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait) {
   .layout {
     flex-direction: column;
   }
@@ -871,7 +871,8 @@ select {
   }
 
   .mode-game.phase-fight .arena-wrap {
-    height: 68vh;
+    flex: 1;
+    height: auto;
   }
 
   .mode-game.phase-fight .board-wrap {
@@ -1300,7 +1301,7 @@ select {
   text-align: center;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 600px) and (orientation: portrait) {
   .mode-game.phase-map .arena-wrap {
     height: 56vh;
   }
@@ -1634,4 +1635,244 @@ select {
   z-index: 2;
   padding: 8px 0 14px;
   background: var(--bg);
+}
+
+/* 게임 모드 전투 중에는 파츠 판을 숨기고 전투 화면이 전체를 쓴다(사용자 요청: 판이 화면을 많이 가림). */
+.mode-game.phase-fight .side {
+  display: none;
+}
+
+/* 폰 가로 화면(기준 화면, 사용자 요청): 판을 왼쪽, 설명·보유 파츠를 오른쪽에 나란히 둔다. 높이가 낮아 세로로 쌓지 않는다. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .side {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas: 'board tool' 'board info' 'board tabs' 'board pal';
+    align-content: start;
+    gap: 5px 8px;
+    width: min(620px, 64vw);
+    padding: 6px 8px;
+    overflow: hidden;
+  }
+
+  .toolbar {
+    grid-area: tool;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .toolbar h1,
+  .note {
+    display: none;
+  }
+
+  .toolbar select {
+    flex: 1 1 40%;
+    min-width: 70px;
+  }
+
+  .toolbar select,
+  .tool {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 13px;
+  }
+
+  .hint {
+    display: none;
+  }
+
+  .board-row {
+    grid-area: board;
+    width: auto;
+    gap: 4px;
+  }
+
+  .board-row.has-syn > .board-wrap,
+  .board-wrap {
+    width: auto;
+    max-width: none;
+    height: min(calc(100dvh - 14px), 33vw);
+  }
+
+  .syn-side {
+    width: 46px;
+  }
+
+  .syn-item .syn-name {
+    font-size: 10px;
+  }
+
+  .syn-item .syn-count {
+    font-size: 12px;
+  }
+
+  .cell .icon {
+    font-size: 20px;
+  }
+
+  .cell .name {
+    font-size: 9px;
+  }
+
+  .cell.kind-input .name {
+    display: none;
+  }
+
+  .info {
+    grid-area: info;
+    height: auto;
+    max-height: 32dvh;
+    padding: 4px 7px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .info.with-load {
+    height: auto;
+    max-height: 48dvh;
+  }
+
+  .tabs {
+    grid-area: tabs;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+    gap: 2px;
+  }
+
+  .tabs button {
+    height: 26px;
+    padding: 0;
+    font-size: 12px;
+    white-space: nowrap;
+    border-radius: 6px;
+  }
+
+  .palette {
+    grid-area: pal;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-content: start;
+    gap: 4px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .tile {
+    height: 40px;
+  }
+
+  .tile .icon {
+    font-size: 16px;
+  }
+
+  .tile .name {
+    font-size: 10px;
+  }
+
+  /* 상점·지도·결과 화면은 판 왼쪽 좁은 칸에 들어간다. */
+  .shop,
+  .map,
+  .result {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .shop-head {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    font-size: 14px;
+  }
+
+  .shop-head > * {
+    white-space: nowrap;
+  }
+
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .card {
+    padding: 5px 6px;
+    gap: 2px;
+  }
+
+  .card-stats {
+    font-size: 11px;
+  }
+
+  .buy {
+    height: 28px;
+  }
+
+  .shop-actions .tool {
+    height: 32px;
+    font-size: 12px;
+  }
+
+  .shop-tip {
+    display: none;
+  }
+
+  .next-wave {
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .title-box .sub {
+    margin-bottom: 10px;
+  }
+
+  .title-box .what {
+    margin: 4px 0 10px;
+    font-size: 12px;
+  }
+
+  .big {
+    height: 44px;
+  }
+
+  /* 테스트 모드: 판 접기로 판을 옆으로 치우고 전투 화면을 넓게 본다. */
+  .fold {
+    display: inline-block;
+  }
+
+  .folded .side {
+    display: flex;
+    width: auto;
+    padding: 6px;
+  }
+
+  .folded .side > :not(.toolbar),
+  .folded .toolbar > :not(.fold) {
+    display: none !important;
+  }
+}
+
+/* 폰을 세로로 들면 가로로 돌리라고 알린다(가로 화면이 기준). */
+.rotate {
+  display: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 18px;
+    text-align: center;
+  }
+
+  .rotate .rotate-icon {
+    font-size: 54px;
+  }
 }
