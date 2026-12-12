@@ -1,6 +1,7 @@
 // 보스 4종과 보스가 쓰는 바닥 위험(예고 원, 충격파, 불길, 레이저). 모든 수치는 임시값.
 // 체력 단계: 66%·33% 이하로 내려가면 다음 단계로 바뀌며 패턴이 강해진다(분열 모체는 단계 대신 죽으면 분열).
 import { PLAYER_RADIUS, type Foe, type Game } from './game';
+import { PLAYER_SPEED } from './tuning';
 
 export type BossKind = 'core' | 'crusher' | 'fortress' | 'mother' | 'clone' | 'diver';
 
@@ -24,7 +25,7 @@ export const BOSSES: Record<BossKind, BossDef> = {
   mother: { name: '분열 모체', hp: 400, speed: 45, r: 38, contact: 22, gold: 40, color: '#5fd35a', sides: 12, desc: '쓰러지면 분열체 둘로, 분열체는 다시 둘로 갈라진다.' },
   // 잠수 보스(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 2구역 보스 수준(웨이브 13)으로 맞춘다.
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
-  diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 사라졌다가, 발밑에서 튀어나와 탄을 뿌린다.' },
+  diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
 };
 
@@ -79,7 +80,7 @@ const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '연속
 const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8f6b'];
 
 // 심해 포식자(모든 수치 임시). 기본 동작(사용자 설명): 점프해서 물에 들어가고(착지 피해 + 물 흩뿌림),
-// 따라오지 않고 완전히 사라졌다가, 플레이어 발밑에 예고 원을 띄우고 튀어나온다.
+// 검은 그림자로 플레이어보다 빠르게 다가오다가, 그림자 중심이 플레이어에 닿으면 튀어나온다.
 // 1단계: 기본 동작 1번 → 튀어나오며 원형 탄 → 딜타임.
 // 2단계: 기본 동작을 3번 연달아. 들어간 곳(착지)·나온 곳(튀어나온 곳)에 감속 웅덩이. 마지막에 원형 탄 두 번.
 // 3단계(사용자 선택: 소용돌이): 2단계 패턴과 번갈아, 맵 가운데로 점프해 들어가 플레이어를 끌어당기는 소용돌이 + 회전 탄막 4줄,
@@ -87,9 +88,12 @@ const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8
 // 딜타임: 물 위에 떠서 가끔 탄 하나만 쏜다(사용자 요청).
 const DIVE = {
   // 물에 들어간 뒤 사라져 있는 시간(1단계, 2단계부터), 튀어나온 뒤 다시 점프하기 전 잠깐.
-  // 사용자 요청으로 짧게: 사라져 있는 시간과 튀어나오기 예고.
+  // 물에 들어간 자리에서 그림자가 멈춰 있는 시간(1단계, 2단계부터). 그 뒤 그림자가 쫓아온다.
   hide: 0.7,
   hideFast: 0.35,
+  // 그림자 속도: 플레이어(PLAYER_SPEED 220)보다 빠르게 ×1.25. 이만큼 쫓아도 못 닿으면 그 자리에서 튀어오른다.
+  shadowSpeed: PLAYER_SPEED * 1.25,
+  chaseMax: 4,
   pop: 0.35,
   // 점프는 플레이어가 있던 자리까지 날아간다(사용자 요청).
   leapWarn: 0.75,
@@ -99,7 +103,6 @@ const DIVE = {
   splash: 10,
   splashSpeed: 150,
   splashDmg: 8,
-  riseWarn: 0.7,
   riseR: 115,
   riseDmg: 18,
   burst: 18,
@@ -759,7 +762,7 @@ export class BossFight {
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
   }
 
-  // 심해 포식자. 상태: rest(딜타임) → leap(점프해 들어감) → hidden(사라짐, 움직이지 않음) → rise(발밑 예고 원)
+  // 심해 포식자. 상태: rest(딜타임) → leap(점프해 들어감) → hidden(그림자, 잠깐 멈춤) → chase(그림자가 쫓아옴) → rise(튀어나옴)
   // → 2단계부터 pop(잠깐 물 위) → leap … 3번 → burst(원형 탄) → rest. 3단계는 rest 뒤 번갈아 가운데로 leap → vortex → big.
   private diver(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number): { angle: number; speed: number } {
     const p = game.player;
@@ -835,16 +838,25 @@ export class BossFight {
         b.t = b.phase >= 2 ? DIVE.hideFast : DIVE.hide;
         return still;
       }
-      case 'hidden': {
-        // 따라오지 않는다. 시간이 되면 플레이어 발밑에 예고 원을 띄우고 그 아래로 옮겨 간다(보이지 않음).
+      case 'hidden':
+        // 물에 들어간 자리에서 잠깐 멈춰 있다가(검은 그림자) 쫓기 시작한다.
         if (b.t > 0) return still;
-        const x = clampX(p.x);
-        const y = clampY(p.y);
-        f.x = x;
-        f.y = y;
+        b.state = 'chase';
+        b.t = DIVE.chaseMax;
+        return still;
+      case 'chase': {
+        // 검은 그림자가 플레이어보다 빠르게 다가오다, 그림자 중심이 플레이어에 닿으면 튀어오른다(사용자 요청).
+        // 너무 오래 못 닿으면 그 자리에서 튀어오른다.
+        const d = Math.hypot(p.x - f.x, p.y - f.y);
+        if (d > PLAYER_RADIUS && b.t > 0) return { angle: toward, speed: Math.min(DIVE.shadowSpeed * game.speedFactor(f), d / dt) };
+        if (d <= PLAYER_RADIUS + DIVE.shadowSpeed * dt) {
+          f.x = clampX(p.x);
+          f.y = clampY(p.y);
+        }
+        // 튀어오르기 피해는 바로(예고 없이) 들어간다.
+        this.hazards.push({ kind: 'zone', x: f.x, y: f.y, r: DIVE.riseR, warn: 0.01, full: 0.01, dmg: DIVE.riseDmg * dmg });
         b.state = 'rise';
-        b.t = DIVE.riseWarn;
-        this.hazards.push({ kind: 'zone', x, y, r: DIVE.riseR, warn: DIVE.riseWarn, full: DIVE.riseWarn, dmg: DIVE.riseDmg * dmg });
+        b.t = 0;
         return still;
       }
       case 'rise':
@@ -1247,8 +1259,20 @@ export class BossFight {
     const b = this.brains.get(f.id);
     if (!b) return;
     const def = BOSSES[b.kind];
-    // 잠수 중: 완전히 사라진다(사용자 요청: 따라오지 말고 사라졌다가 발밑에서 튀어나옴).
-    if (f.submerged) return;
+    // 잠수 중: 몸은 보이지 않고, 들어간 뒤 쫓아오는 동안은 검은 그림자만 보인다(사용자 요청).
+    if (f.submerged) {
+      if (b.state === 'hidden' || b.state === 'chase') {
+        g.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        g.beginPath();
+        g.ellipse(f.x, f.y, f.r * 1.1, f.r * 0.8, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        g.beginPath();
+        g.ellipse(f.x, f.y, f.r * 1.4, f.r * 1.05, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      return;
+    }
     let color = b.kind === 'clone' ? ROLE_COLOR[b.role] : def.color;
     if (b.enraged && Math.floor(game.time * 8) % 2) color = '#ff4040';
     if (b.state === 'wind' && Math.floor(game.time * 14) % 2) color = '#ffffff';

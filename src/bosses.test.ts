@@ -320,7 +320,7 @@ describe('bosses', () => {
     expect(boss()).toBeTruthy();
   });
 
-  it('diver: jumps in, vanishes without following, pops out under the player, then a firing-only break', () => {
+  it('diver: jumps in, waits as a shadow, chases faster than the player, pops out on touch, then a firing-only break', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);
     const b = boss();
@@ -328,35 +328,41 @@ describe('bosses', () => {
     const live = () => (game as unknown as { live(): unknown[] }).live().includes(b);
     const seen: string[] = [];
     let hiddenLive = false;
-    let moved = false;
+    let hideMoved = false;
     let hideAt: { x: number; y: number } | null = null;
     for (let i = 0; i < 12 * 60; i++) {
       const was = br.state;
-      // 사라진 동안 플레이어가 움직여도 따라오지 않는다.
-      if (br.state === 'hidden') game.player.x += 1;
       step(1 / 60);
       if (br.state !== was) seen.push(br.state);
       if (br.state === 'hidden' && was !== 'hidden') hideAt = { x: b.x, y: b.y };
-      if (br.state === 'hidden' && hideAt && (b.x !== hideAt.x || b.y !== hideAt.y)) moved = true;
+      if (br.state === 'hidden' && hideAt && (b.x !== hideAt.x || b.y !== hideAt.y)) hideMoved = true;
       if (b.submerged && live()) hiddenLive = true;
     }
     expect(hiddenLive).toBe(false);
-    expect(moved).toBe(false);
-    expect(seen.slice(0, 5)).toEqual(['leap', 'hidden', 'rise', 'burst', 'rest']);
+    expect(hideMoved).toBe(false);
+    expect(seen.slice(0, 6)).toEqual(['leap', 'hidden', 'chase', 'rise', 'burst', 'rest']);
     expect(d.bosses.hazards.some((h) => h.kind === 'puddle')).toBe(false);
   });
 
-  it('diver pops out under the player inside the warned circle', () => {
+  it('diver shadow catches a player running away at full speed and pops out right under them', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);
     const b = boss();
     const br = d.bosses.brains.get(b.id)!;
-    for (let i = 0; i < 10 * 60 && br.state !== 'rise'; i++) step(1 / 60);
-    const z = d.bosses.hazards.find((h) => h.kind === 'zone') as { x: number; y: number };
-    expect(Math.hypot(z.x - game.player.x, z.y - game.player.y)).toBeLessThan(1);
-    for (let i = 0; i < 3 * 60 && br.state === 'rise'; i++) step(1 / 60);
+    for (let i = 0; i < 5 * 60 && br.state !== 'chase'; i++) step(1 / 60);
+    expect(br.state).toBe('chase');
+    // 그림자에서 멀어지는 쪽으로 플레이어 속도로 달린다.
+    let t = 0;
+    for (; t < 4 && br.state === 'chase'; t += 1 / 60) {
+      const a = Math.atan2(game.player.y - b.y, game.player.x - b.x);
+      game.player.x = Math.min(Math.max(game.player.x + Math.cos(a) * 220 / 60, 20), game.worldW - 20);
+      game.player.y = Math.min(Math.max(game.player.y + Math.sin(a) * 220 / 60, 20), game.worldH - 20);
+      step(1 / 60);
+    }
+    expect(br.state).not.toBe('chase');
+    step(0.1);
     expect(b.submerged).toBe(false);
-    expect(Math.hypot(b.x - z.x, b.y - z.y)).toBeLessThan(1);
+    expect(Math.hypot(b.x - game.player.x, b.y - game.player.y)).toBeLessThan(40);
   });
 
   it('diver phase 2 does it three times and leaves slowing puddles where it goes in and comes out', () => {
@@ -373,7 +379,7 @@ describe('bosses', () => {
       step(1 / 60);
       for (const h of d.bosses.hazards) if (h.kind === 'puddle') made.add(h);
       if (br.state === 'leap' && was !== 'leap') leaps++;
-      if (br.state === 'rise' && was !== 'rise') rises++;
+      if (br.state === 'chase' && was !== 'chase') rises++;
     }
     expect(br.phase).toBe(2);
     expect(leaps).toBe(3);
@@ -422,7 +428,7 @@ describe('bosses', () => {
     }
     expect(shells.size).toBe(5);
     expect(shotTimes[1] - shotTimes[0]).toBeGreaterThan(0.4);
-    const before = d.bosses.hazards.filter((h) => h.kind === 'puddle').length;
+    const before = new Set(d.bosses.hazards.filter((h) => h.kind === 'puddle'));
     let hurt = 0;
     const real = game.hurtPlayer.bind(game);
     game.hurtPlayer = (n: number) => {
@@ -431,7 +437,8 @@ describe('bosses', () => {
     };
     step(1.2);
     expect(d.bosses.hazards.filter((h) => h.kind === 'shell')).toHaveLength(0);
-    expect(d.bosses.hazards.filter((h) => h.kind === 'puddle').length).toBeGreaterThanOrEqual(before + 1);
+    // 떨어진 포탄마다 새 웅덩이.
+    expect(d.bosses.hazards.filter((h) => h.kind === 'puddle' && !before.has(h)).length).toBeGreaterThanOrEqual(1);
     expect(hurt).toBeGreaterThan(0);
   });
 
