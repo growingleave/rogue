@@ -50,8 +50,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 export const WORLD_W = 2400;
 export const WORLD_H = 1600;
 // 보스전 맵 크기 배율(사용자 요청: 보스전은 맵을 줄인다, 수치 임시).
-// 좁을수록 힘든 보스는 덜 줄인다: 파쇄 전차(긴 돌진·불길·충격파)와 심해 포식자(도약·웅덩이·소용돌이)가 가장 넓고, 분열 모체(분열체가 늘어남), 포격 요새, 거대 코어(탄막) 순.
-export const BOSS_ARENA: Record<BossKind, number> = { core: 0.6, fortress: 0.65, mother: 0.7, crusher: 0.8, clone: 0.7, diver: 0.8 };
+// 좁을수록 힘든 보스는 덜 줄인다: 파쇄 전차(긴 돌진·불길·충격파)가 가장 넓고, 심해 포식자는 사용자 요청으로 ×0.65, 분열 모체(분열체가 늘어남), 포격 요새, 거대 코어(탄막) 순.
+export const BOSS_ARENA: Record<BossKind, number> = { core: 0.6, fortress: 0.65, mother: 0.7, crusher: 0.8, clone: 0.7, diver: 0.65 };
 
 export const LAST_WAVE = 20;
 export const isBossWave = (n: number) => n > 0 && n % 5 === 0;

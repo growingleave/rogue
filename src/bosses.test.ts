@@ -390,6 +390,51 @@ describe('bosses', () => {
     expect(game.slowMul).toBeLessThan(1);
   });
 
+  it('diver jumps all the way to where the player stands', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const br = d.bosses.brains.get(boss().id)!;
+    for (let i = 0; i < 5 * 60 && br.state !== 'leap'; i++) step(1 / 60);
+    const z = d.bosses.hazards.find((h) => h.kind === 'zone') as { x: number; y: number };
+    expect(Math.hypot(z.x - game.player.x, z.y - game.player.y)).toBeLessThan(1);
+  });
+
+  it('diver phase 2 fires 5 shells one by one after the third pop-out; each lands, hurts and leaves a puddle', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const b = boss();
+    b.hp = b.maxHp * 0.6;
+    const br = d.bosses.brains.get(b.id)!;
+    for (let i = 0; i < 15 * 60 && br.state !== 'shell'; i++) step(1 / 60);
+    expect(br.state).toBe('shell');
+    const shells = new Set<object>();
+    const shotTimes: number[] = [];
+    for (let i = 0; i < 6 * 60 && br.state === 'shell'; i++) {
+      step(1 / 60);
+      for (const h of d.bosses.hazards) {
+        if (h.kind === 'shell' && !shells.has(h)) {
+          shells.add(h);
+          shotTimes.push(game.time);
+          // 보스 자리에서 날아간다.
+          expect(Math.hypot((h as { sx: number }).sx - b.x, (h as { sy: number }).sy - b.y)).toBeLessThan(1);
+        }
+      }
+    }
+    expect(shells.size).toBe(5);
+    expect(shotTimes[1] - shotTimes[0]).toBeGreaterThan(0.4);
+    const before = d.bosses.hazards.filter((h) => h.kind === 'puddle').length;
+    let hurt = 0;
+    const real = game.hurtPlayer.bind(game);
+    game.hurtPlayer = (n: number) => {
+      hurt += n;
+      real(n);
+    };
+    step(1.2);
+    expect(d.bosses.hazards.filter((h) => h.kind === 'shell')).toHaveLength(0);
+    expect(d.bosses.hazards.filter((h) => h.kind === 'puddle').length).toBeGreaterThanOrEqual(before + 1);
+    expect(hurt).toBeGreaterThan(0);
+  });
+
   it('diver phase 3 alternates a center vortex that pulls the player in, then a big leap with a wave', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);

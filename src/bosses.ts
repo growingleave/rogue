@@ -87,18 +87,20 @@ const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8
 // 딜타임: 물 위에 떠서 가끔 탄 하나만 쏜다(사용자 요청).
 const DIVE = {
   // 물에 들어간 뒤 사라져 있는 시간(1단계, 2단계부터), 튀어나온 뒤 다시 점프하기 전 잠깐.
-  hide: 1.2,
-  hideFast: 0.6,
+  // 사용자 요청으로 짧게: 사라져 있는 시간과 튀어나오기 예고.
+  hide: 0.7,
+  hideFast: 0.35,
   pop: 0.35,
+  // 점프는 플레이어가 있던 자리까지 날아간다(사용자 요청).
   leapWarn: 0.75,
-  leapLen: 260,
-  leapR: 70,
+  // 들어가기·나오기 범위를 넓혔다(사용자 요청: 70 → 95, 90 → 115).
+  leapR: 95,
   leapDmg: 16,
   splash: 10,
   splashSpeed: 150,
   splashDmg: 8,
-  riseWarn: 1.0,
-  riseR: 90,
+  riseWarn: 0.7,
+  riseR: 115,
   riseDmg: 18,
   burst: 18,
   burstSpeed: 160,
@@ -111,8 +113,9 @@ const DIVE = {
   puddleLife: 7,
   puddleSlow: 0.55,
   vortexTime: 5,
-  vortexR: 420,
-  vortexPull: 70,
+  // 소용돌이를 넓고 세게(사용자 요청: 420 → 650, 초당 70 → 115px. 플레이어 이동 속도 220보다는 느리다).
+  vortexR: 650,
+  vortexPull: 115,
   vortexShot: 0.16,
   vortexArms: 4,
   vortexSpin: 1.5,
@@ -123,6 +126,14 @@ const DIVE = {
   waveMax: 460,
   waveSpeed: 240,
   waveDmg: 14,
+  // 2단계부터 연속 3번 뒤 튀어나오면 포격 5발(사용자 요청). 보스에서 목표까지 날아가고, 떨어지면 피해 + 감속 웅덩이.
+  // 한 발마다 보스가 부풀었다가 쏘면서 줄어든다.
+  shells: 5,
+  shellGap: 0.55,
+  shellSwell: 0.3,
+  shellFlight: 0.9,
+  shellR: 75,
+  shellDmg: 16,
 };
 const WATER = '#6fc8ff';
 
@@ -136,6 +147,8 @@ type Hazard =
   // 감속 웅덩이와 소용돌이(심해 포식자).
   | { kind: 'puddle'; x: number; y: number; r: number; life: number; slow: number }
   | { kind: 'vortex'; x: number; y: number; r: number; life: number; pull: number; dmg: number }
+  // 포격탄: (sx, sy)에서 (x, y)로 포물선을 그리며 날아가 떨어지면 피해 + 감속 웅덩이.
+  | { kind: 'shell'; sx: number; sy: number; x: number; y: number; r: number; t: number; full: number; dmg: number }
   | {
       kind: 'beam';
       owner: number;
@@ -183,6 +196,8 @@ interface Brain {
   fz: { next: 'dash' | 'leap'; mode: number; t: number; cd: number; burst: number; burstCd: number } | null;
   // 분열체 돌진 길이(예고선)와 도약 목표.
   len: number;
+  // 심해 포식자가 포격을 마지막으로 쏜 시각(부풀었다 줄어드는 효과).
+  shot?: number;
 }
 
 export class BossFight {
@@ -768,11 +783,8 @@ export class BossFight {
       b.len = DIVE.leapWarn;
       this.hazards.push({ kind: 'zone', x, y, r: DIVE.leapR, warn: DIVE.leapWarn, full: DIVE.leapWarn, dmg: DIVE.leapDmg * dmg });
     };
-    // 플레이어 쪽(앞쪽)으로 점프.
-    const leapForward = () => {
-      const len = Math.min(DIVE.leapLen, Math.hypot(p.x - f.x, p.y - f.y) + 60);
-      leap(clampX(f.x + Math.cos(toward) * len), clampY(f.y + Math.sin(toward) * len));
-    };
+    // 플레이어가 있는 자리까지 점프.
+    const leapForward = () => leap(clampX(p.x), clampY(p.y));
     const still = { angle: 0, speed: 0 };
     b.t -= dt;
     switch (b.state) {
@@ -849,7 +861,6 @@ export class BossFight {
         }
         splash(DIVE.burst, DIVE.burstSpeed, DIVE.burstDmg);
         b.state = 'burst';
-        b.cd3 = b.phase >= 2 ? 1 : 0;
         b.t = 0.45;
         return still;
       case 'pop':
@@ -857,16 +868,36 @@ export class BossFight {
         return still;
       case 'burst':
         if (b.t > 0) return still;
-        if (b.cd3 > 0) {
-          b.cd3--;
-          splash(DIVE.burst, DIVE.burstSpeed * 0.8, DIVE.burstDmg);
-          b.t = 0.45;
+        if (b.phase >= 2) {
+          // 포격 5발: 한 발마다 부풀었다가(shellSwell) 쏜다.
+          b.state = 'shell';
+          b.cd3 = DIVE.shells;
+          b.cd = DIVE.shellSwell;
           return still;
         }
         b.state = 'rest';
         b.t = DIVE.rest;
         b.cd = 0.6;
         return still;
+      case 'shell': {
+        b.cd -= dt;
+        if (b.cd > 0) return still;
+        // 플레이어가 움직이던 쪽을 조금 앞질러 노린다.
+        const lp = this.lastPlayer;
+        const x = clampX(p.x + lp.vx * DIVE.shellFlight * 0.6);
+        const y = clampY(p.y + lp.vy * DIVE.shellFlight * 0.6);
+        this.hazards.push({ kind: 'shell', sx: f.x, sy: f.y, x, y, r: DIVE.shellR, t: DIVE.shellFlight, full: DIVE.shellFlight, dmg: DIVE.shellDmg * dmg });
+        b.shot = game.time;
+        b.cd3--;
+        if (b.cd3 > 0) {
+          b.cd = DIVE.shellGap;
+          return still;
+        }
+        b.state = 'rest';
+        b.t = DIVE.rest;
+        b.cd = 0.8;
+        return still;
+      }
       case 'vortex':
         // 물속에서 회전 탄막 4줄.
         b.spin += DIVE.vortexSpin * dt;
@@ -994,6 +1025,15 @@ export class BossFight {
           if (Math.hypot(p.x - h.x, p.y - h.y) <= h.r + PLAYER_RADIUS * 0.6) game.hurtPlayer(h.dmg);
           if (h.life <= 0) continue;
           break;
+        case 'shell':
+          h.t -= dt;
+          if (h.t <= 0) {
+            game.blasts.push({ x: h.x, y: h.y, radius: h.r, life: 0.3, color: 'rgb(110, 190, 255)' });
+            if (Math.hypot(p.x - h.x, p.y - h.y) <= h.r + PLAYER_RADIUS * 0.5) game.hurtPlayer(h.dmg);
+            out.push({ kind: 'puddle', x: h.x, y: h.y, r: DIVE.puddleR, life: DIVE.puddleLife, slow: DIVE.puddleSlow });
+            continue;
+          }
+          break;
         case 'puddle':
           h.life -= dt;
           if (Math.hypot(p.x - h.x, p.y - h.y) <= h.r + PLAYER_RADIUS * 0.5) game.slowPlayer(h.slow);
@@ -1075,6 +1115,35 @@ export class BossFight {
           g.arc(h.x, h.y, h.r, 0, Math.PI * 2);
           g.fill();
           break;
+        case 'shell': {
+          // 떨어질 자리 예고 원(포격 요새처럼 안쪽이 차오름)과, 보스에서 날아가는 포탄(포물선).
+          const k = 1 - h.t / h.full;
+          g.fillStyle = `rgba(80, 160, 255, ${0.08 + 0.12 * k})`;
+          g.strokeStyle = `rgba(140, 200, 255, ${0.5 + 0.4 * blink})`;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+          g.fillStyle = 'rgba(110, 190, 255, 0.3)';
+          g.beginPath();
+          g.arc(h.x, h.y, h.r * k, 0, Math.PI * 2);
+          g.fill();
+          const bx = h.sx + (h.x - h.sx) * k;
+          const by = h.sy + (h.y - h.sy) * k - Math.sin(Math.PI * k) * (80 + 0.25 * Math.hypot(h.x - h.sx, h.y - h.sy));
+          g.fillStyle = 'rgba(0, 0, 0, 0.3)';
+          g.beginPath();
+          g.arc(h.sx + (h.x - h.sx) * k, h.sy + (h.y - h.sy) * k, 7, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#bfe6ff';
+          g.strokeStyle = '#3fb6ff';
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(bx, by, 10, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+          break;
+        }
         case 'puddle': {
           const a = Math.min(1, h.life);
           g.fillStyle = `rgba(70, 160, 255, ${0.22 * a})`;
@@ -1196,6 +1265,12 @@ export class BossFight {
     }
     // 도약 중: 그림자를 남기고 떠오른다.
     let r = f.r;
+    // 심해 포식자 포격: 쏘기 전에 부풀었다가 쏘면서 줄어든다.
+    if (b.kind === 'diver') {
+      const swell = b.state === 'shell' ? Math.max(0, 1 - b.cd / DIVE.shellSwell) : 0;
+      const after = b.shot !== undefined ? Math.max(0, 1 - (game.time - b.shot) / 0.15) : 0;
+      r *= 1 + 0.25 * Math.max(swell, after);
+    }
     if (b.state === 'leap') {
       g.fillStyle = 'rgba(0, 0, 0, 0.35)';
       g.beginPath();
