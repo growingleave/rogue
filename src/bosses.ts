@@ -18,14 +18,15 @@ export interface BossDef {
   desc: string;
 }
 
+// 체력: 최종 보스(분열 모체)를 뺀 보스는 사용자 요청으로 ×1.5(임시, 코어 500·전차 520·요새 600·포식자 440에서).
 export const BOSSES: Record<BossKind, BossDef> = {
-  core: { name: '거대 코어', hp: 500, speed: 38, r: 34, contact: 25, gold: 40, color: '#ff3b3b', sides: 8, desc: '나선 탄막, 빈틈 있는 원형 탄막, 졸개 소환.' },
-  crusher: { name: '파쇄 전차', hp: 520, speed: 60, r: 32, contact: 28, gold: 40, color: '#ff8a3b', sides: 3, desc: '돌진, 떨다가 강화 돌진과 충격파, 연속 돌진, 불길, 파편.' },
-  fortress: { name: '포격 요새', hp: 600, speed: 14, r: 40, contact: 25, gold: 40, color: '#c77dff', sides: 6, desc: '예측 포격, 두 줄 회전 레이저, 사수 소환.' },
+  core: { name: '거대 코어', hp: 750, speed: 38, r: 34, contact: 25, gold: 40, color: '#ff3b3b', sides: 8, desc: '나선 탄막, 빈틈 있는 원형 탄막, 졸개 소환.' },
+  crusher: { name: '파쇄 전차', hp: 780, speed: 60, r: 32, contact: 28, gold: 40, color: '#ff8a3b', sides: 3, desc: '돌진, 떨다가 강화 돌진과 충격파, 연속 돌진, 불길, 파편.' },
+  fortress: { name: '포격 요새', hp: 900, speed: 14, r: 40, contact: 25, gold: 40, color: '#c77dff', sides: 6, desc: '예측 포격, 두 줄 회전 레이저, 사수 소환.' },
   mother: { name: '분열 모체', hp: 400, speed: 45, r: 38, contact: 22, gold: 40, color: '#5fd35a', sides: 12, desc: '쓰러지면 분열체 둘로, 분열체는 다시 둘로 갈라진다.' },
   // 잠수 보스(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 2구역 보스 수준(웨이브 13)으로 맞춘다.
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
-  diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
+  diver: { name: '심해 포식자', hp: 660, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
 };
 
