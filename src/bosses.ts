@@ -80,7 +80,7 @@ const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '연속
 const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8f6b'];
 
 // 심해 포식자(모든 수치 임시). 기본 동작(사용자 설명): 점프해서 물에 들어가고(착지 피해 + 물 흩뿌림),
-// 검은 그림자로 플레이어보다 빠르게 다가오다가, 그림자 중심이 플레이어에 닿으면 튀어나온다.
+// 검은 그림자로 플레이어보다 빠르게 다가오다가, 그림자 중심이 플레이어에 닿으면 멈추고 예고 원을 띄운 뒤 튀어나온다.
 // 1단계: 기본 동작 1번 → 튀어나오며 원형 탄 → 딜타임.
 // 2단계: 기본 동작을 3번 연달아. 들어간 곳(착지)·나온 곳(튀어나온 곳)에 감속 웅덩이. 마지막에 원형 탄 두 번.
 // 3단계(사용자 선택: 소용돌이): 2단계 패턴과 번갈아, 맵 가운데로 점프해 들어가 플레이어를 끌어당기는 소용돌이 + 회전 탄막 4줄,
@@ -104,6 +104,8 @@ const DIVE = {
   splashSpeed: 150,
   splashDmg: 8,
   riseR: 115,
+  // 그림자가 닿은 뒤 튀어나오기까지 예고. 플레이어가 이 시간 동안 걸으면(220 × 0.6 = 132px) 반지름 115 밖으로 나갈 수 있다.
+  popWarn: 0.6,
   riseDmg: 18,
   burst: 18,
   burstSpeed: 160,
@@ -762,7 +764,7 @@ export class BossFight {
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
   }
 
-  // 심해 포식자. 상태: rest(딜타임) → leap(점프해 들어감) → hidden(그림자, 잠깐 멈춤) → chase(그림자가 쫓아옴) → rise(튀어나옴)
+  // 심해 포식자. 상태: rest(딜타임) → leap(점프해 들어감) → hidden(그림자, 잠깐 멈춤) → chase(그림자가 쫓아옴) → rise(닿은 자리 예고 원 → 튀어나옴)
   // → 2단계부터 pop(잠깐 물 위) → leap … 3번 → burst(원형 탄) → rest. 3단계는 rest 뒤 번갈아 가운데로 leap → vortex → big.
   private diver(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number): { angle: number; speed: number } {
     const p = game.player;
@@ -853,10 +855,10 @@ export class BossFight {
           f.x = clampX(p.x);
           f.y = clampY(p.y);
         }
-        // 튀어오르기 피해는 바로(예고 없이) 들어간다.
-        this.hazards.push({ kind: 'zone', x: f.x, y: f.y, r: DIVE.riseR, warn: 0.01, full: 0.01, dmg: DIVE.riseDmg * dmg });
+        // 닿으면 그 자리에 멈추고 예고 원을 띄운 뒤 튀어나온다(사용자 요청: 피할 수 있게).
+        this.hazards.push({ kind: 'zone', x: f.x, y: f.y, r: DIVE.riseR, warn: DIVE.popWarn, full: DIVE.popWarn, dmg: DIVE.riseDmg * dmg });
         b.state = 'rise';
-        b.t = 0;
+        b.t = DIVE.popWarn;
         return still;
       }
       case 'rise':

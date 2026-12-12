@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { BOSSES, BOSS_OF_WAVE, BOSS_TESTS, beamDist, isBossKind, type BossKind } from './bosses';
-import { Game } from './game';
+import { Game, PLAYER_RADIUS } from './game';
 import { BOSS_HP_BUFF, CROWD_LEVELS, CROWD_SIZE, ENEMIES, WaveDirector, hpScale } from './waves';
 
 (globalThis as unknown as { window: object }).window ??= { devicePixelRatio: 1 };
@@ -344,7 +344,7 @@ describe('bosses', () => {
     expect(d.bosses.hazards.some((h) => h.kind === 'puddle')).toBe(false);
   });
 
-  it('diver shadow catches a player running away at full speed and pops out right under them', () => {
+  it('diver shadow catches a player running away, stops with a warning, and the pop-out can be dodged by walking away', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);
     const b = boss();
@@ -359,10 +359,28 @@ describe('bosses', () => {
       game.player.y = Math.min(Math.max(game.player.y + Math.sin(a) * 220 / 60, 20), game.worldH - 20);
       step(1 / 60);
     }
-    expect(br.state).not.toBe('chase');
-    step(0.1);
+    expect(br.state).toBe('rise');
+    // 닿은 자리에 예고 원이 뜨고, 그 자리에서 멈춘다.
+    const z = d.bosses.hazards.find((h) => h.kind === 'zone') as { x: number; y: number; r: number; warn: number };
+    expect(Math.hypot(z.x - game.player.x, z.y - game.player.y)).toBeLessThan(PLAYER_RADIUS + 5);
+    expect(z.warn).toBeGreaterThan(0.5);
+    // 예고 동안 한쪽으로 걸으면 피할 수 있다.
+    let hurt = 0;
+    const real = game.hurtPlayer.bind(game);
+    game.hurtPlayer = (n: number) => {
+      hurt += n;
+      real(n);
+    };
+    game.enemyBullets = [];
+    const away = game.player.x > game.worldW / 2 ? -1 : 1;
+    for (let i = 0; i < 60 && br.state === 'rise'; i++) {
+      game.player.x += (away * 220) / 60;
+      step(1 / 60);
+    }
+    expect(Math.hypot(b.x - z.x, b.y - z.y)).toBeLessThan(1);
     expect(b.submerged).toBe(false);
-    expect(Math.hypot(b.x - game.player.x, b.y - game.player.y)).toBeLessThan(40);
+    expect(Math.hypot(game.player.x - z.x, game.player.y - z.y)).toBeGreaterThan(z.r);
+    expect(hurt).toBe(0);
   });
 
   it('diver phase 2 does it three times and leaves slowing puddles where it goes in and comes out', () => {
