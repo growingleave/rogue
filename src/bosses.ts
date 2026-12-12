@@ -24,7 +24,7 @@ export const BOSSES: Record<BossKind, BossDef> = {
   mother: { name: '분열 모체', hp: 400, speed: 45, r: 38, contact: 22, gold: 40, color: '#5fd35a', sides: 12, desc: '쓰러지면 분열체 둘로, 분열체는 다시 둘로 갈라진다.' },
   // 잠수 보스(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 2구역 보스 수준(웨이브 13)으로 맞춘다.
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
-  diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '잠수했다가 뛰어오르고, 예고 원에서 솟아올라 탄을 뿌린다.' },
+  diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 40, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 사라졌다가, 발밑에서 튀어나와 탄을 뿌린다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
 };
 
@@ -78,18 +78,18 @@ const LAST_CLONE_HP = 300;
 const ROLE_NAME = ['탄막', '돌진', '나선 탄막', '조준 산탄', '연속 돌진', '도약 내려찍기'];
 const ROLE_COLOR = ['#8fe3c8', '#d8f07a', '#6fd0ff', '#a6a8ff', '#ffc46b', '#ff8f6b'];
 
-// 심해 포식자(모든 수치 임시).
-// 기본(1단계): 잠수해 다가가다 앞으로 뛰어올라 착지 피해 + 물 흩뿌림, 그대로 다시 잠수 → 예고 원을 보여 주고 솟아오름 → 탄 뿌리기 → 딜타임.
-// 2단계: 뛰어올랐다 들어가기를 3번, 들어간 곳·나온 곳에 감속 웅덩이. 솟아오른 뒤 탄을 두 번 뿌린다.
-// 3단계(사용자 선택: 소용돌이): 2단계 패턴과 번갈아, 맵 가운데에 잠수해 플레이어를 끌어당기는 소용돌이 + 회전 탄막 4줄,
-// 끝나면 가운데서 크게 뛰어올라 퍼지는 물결.
+// 심해 포식자(모든 수치 임시). 기본 동작(사용자 설명): 점프해서 물에 들어가고(착지 피해 + 물 흩뿌림),
+// 따라오지 않고 완전히 사라졌다가, 플레이어 발밑에 예고 원을 띄우고 튀어나온다.
+// 1단계: 기본 동작 1번 → 튀어나오며 원형 탄 → 딜타임.
+// 2단계: 기본 동작을 3번 연달아. 들어간 곳(착지)·나온 곳(튀어나온 곳)에 감속 웅덩이. 마지막에 원형 탄 두 번.
+// 3단계(사용자 선택: 소용돌이): 2단계 패턴과 번갈아, 맵 가운데로 점프해 들어가 플레이어를 끌어당기는 소용돌이 + 회전 탄막 4줄,
+// 끝나면 가운데서 크게 튀어나와 퍼지는 물결.
 // 딜타임: 물 위에 떠서 가끔 탄 하나만 쏜다(사용자 요청).
 const DIVE = {
-  swim: 1.4,
-  swimSpeed: 150,
-  // 연속 도약 사이 짧은 잠수, 솟아오르기 전 잠수.
-  swimShort: 0.5,
-  swimRise: 0.9,
+  // 물에 들어간 뒤 사라져 있는 시간(1단계, 2단계부터), 튀어나온 뒤 다시 점프하기 전 잠깐.
+  hide: 1.2,
+  hideFast: 0.6,
+  pop: 0.35,
   leapWarn: 0.75,
   leapLen: 260,
   leapR: 70,
@@ -744,8 +744,8 @@ export class BossFight {
     return { angle: Math.atan2(p.y - f.y, p.x - f.x), speed: BOSSES.clone.speed * game.speedFactor(f) * 0.9 };
   }
 
-  // 심해 포식자. 상태: rest(딜타임) → swim(잠수해 다가감) → leap(뛰어오름, 착지하면 다시 잠수, 2단계부터 3번)
-  // → swim → rise(예고 원, 물속) → burst(솟아올라 탄) → rest. 3단계는 rest 뒤 번갈아 tocenter → vortex → big(가운데서 크게 뛰어오름).
+  // 심해 포식자. 상태: rest(딜타임) → leap(점프해 들어감) → hidden(사라짐, 움직이지 않음) → rise(발밑 예고 원)
+  // → 2단계부터 pop(잠깐 물 위) → leap … 3번 → burst(원형 탄) → rest. 3단계는 rest 뒤 번갈아 가운데로 leap → vortex → big.
   private diver(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number): { angle: number; speed: number } {
     const p = game.player;
     const m = f.r + 30;
@@ -758,9 +758,20 @@ export class BossFight {
     const puddle = (x: number, y: number, r = DIVE.puddleR) => {
       if (b.phase >= 2) this.hazards.push({ kind: 'puddle', x, y, r, life: DIVE.puddleLife, slow: DIVE.puddleSlow });
     };
-    const dive = () => {
-      f.submerged = true;
-      game.blasts.push({ x: f.x, y: f.y, radius: f.r + 16, life: 0.3, color: 'rgb(110, 190, 255)' });
+    // 점프해서 물에 들어간다: 착지 자리를 예고하고 그리로 날아간다.
+    const leap = (x: number, y: number) => {
+      f.submerged = false;
+      b.dir = Math.atan2(y - f.y, x - f.x);
+      b.path = [{ x, y }];
+      b.state = 'leap';
+      b.t = DIVE.leapWarn;
+      b.len = DIVE.leapWarn;
+      this.hazards.push({ kind: 'zone', x, y, r: DIVE.leapR, warn: DIVE.leapWarn, full: DIVE.leapWarn, dmg: DIVE.leapDmg * dmg });
+    };
+    // 플레이어 쪽(앞쪽)으로 점프.
+    const leapForward = () => {
+      const len = Math.min(DIVE.leapLen, Math.hypot(p.x - f.x, p.y - f.y) + 60);
+      leap(clampX(f.x + Math.cos(toward) * len), clampY(f.y + Math.sin(toward) * len));
     };
     const still = { angle: 0, speed: 0 };
     b.t -= dt;
@@ -774,43 +785,15 @@ export class BossFight {
           b.cd = DIVE.restShot;
         }
         if (b.t > 0) return { angle: toward, speed: BOSSES.diver.speed * game.speedFactor(f) };
-        dive();
         if (b.phase >= 3 && b.quick === 0) {
+          // 소용돌이: 맵 가운데로 점프해 들어간다.
           b.quick = 1;
-          b.state = 'tocenter';
-          b.t = 3;
+          leap(game.worldW / 2, game.worldH / 2);
         } else {
           b.quick = 0;
-          b.state = 'swim';
           b.count = b.phase >= 2 ? DIVE.leaps2 : 1;
-          b.t = DIVE.swim;
+          leapForward();
         }
-        return still;
-      }
-      case 'swim': {
-        if (b.t > 0) return { angle: toward, speed: DIVE.swimSpeed * game.speedFactor(f) };
-        if (b.count > 0) {
-          // 앞으로(플레이어 쪽으로) 뛰어오른다. 들어간 자리에 웅덩이(2단계부터).
-          b.dir = toward;
-          const len = Math.min(DIVE.leapLen, Math.hypot(p.x - f.x, p.y - f.y) + 60);
-          const x = clampX(f.x + Math.cos(toward) * len);
-          const y = clampY(f.y + Math.sin(toward) * len);
-          puddle(f.x, f.y);
-          f.submerged = false;
-          b.path = [{ x, y }];
-          b.state = 'leap';
-          b.t = DIVE.leapWarn;
-          b.len = DIVE.leapWarn;
-          this.hazards.push({ kind: 'zone', x, y, r: DIVE.leapR, warn: DIVE.leapWarn, full: DIVE.leapWarn, dmg: DIVE.leapDmg * dmg });
-          return still;
-        }
-        // 예고 원을 보여 주고 그 자리에서 솟아오른다(물속에서 그 자리로 옮겨 간다).
-        const x = clampX(p.x);
-        const y = clampY(p.y);
-        b.path = [{ x, y }];
-        b.state = 'rise';
-        b.t = DIVE.riseWarn;
-        this.hazards.push({ kind: 'zone', x, y, r: DIVE.riseR, warn: DIVE.riseWarn, full: DIVE.riseWarn, dmg: DIVE.riseDmg * dmg });
         return still;
       }
       case 'leap': {
@@ -823,37 +806,59 @@ export class BossFight {
           f.x = q.x;
           f.y = q.y;
         }
-        // 착지: 물 흩뿌림, 나온 자리에 웅덩이(2단계부터), 그대로 다시 잠수.
+        // 착지: 물 흩뿌림, 들어간 자리에 웅덩이(2단계부터), 그대로 물에 들어가 사라진다.
         splash(DIVE.splash, DIVE.splashSpeed, DIVE.splashDmg);
         puddle(f.x, f.y);
-        b.count--;
         b.path = [];
-        dive();
-        b.state = 'swim';
-        b.t = b.count > 0 ? DIVE.swimShort : DIVE.swimRise;
+        f.submerged = true;
+        game.blasts.push({ x: f.x, y: f.y, radius: f.r + 16, life: 0.3, color: 'rgb(110, 190, 255)' });
+        if (b.quick === 1) {
+          b.state = 'vortex';
+          b.t = DIVE.vortexTime;
+          b.cd = 0;
+          this.hazards.push({ kind: 'vortex', x: f.x, y: f.y, r: DIVE.vortexR, life: DIVE.vortexTime, pull: DIVE.vortexPull, dmg: 10 * dmg });
+          return still;
+        }
+        b.state = 'hidden';
+        b.t = b.phase >= 2 ? DIVE.hideFast : DIVE.hide;
         return still;
       }
-      case 'rise': {
-        const q = b.path[0];
-        if (q) {
-          const d = Math.hypot(q.x - f.x, q.y - f.y);
-          if (b.t > 0) return { angle: Math.atan2(q.y - f.y, q.x - f.x), speed: d / Math.max(b.t, 1 / 60) };
-          f.x = q.x;
-          f.y = q.y;
-        }
+      case 'hidden': {
+        // 따라오지 않는다. 시간이 되면 플레이어 발밑에 예고 원을 띄우고 그 아래로 옮겨 간다(보이지 않음).
+        if (b.t > 0) return still;
+        const x = clampX(p.x);
+        const y = clampY(p.y);
+        f.x = x;
+        f.y = y;
+        b.state = 'rise';
+        b.t = DIVE.riseWarn;
+        this.hazards.push({ kind: 'zone', x, y, r: DIVE.riseR, warn: DIVE.riseWarn, full: DIVE.riseWarn, dmg: DIVE.riseDmg * dmg });
+        return still;
+      }
+      case 'rise':
+        if (b.t > 0) return still;
+        // 튀어나온다. 나온 자리에 웅덩이(2단계부터).
         f.submerged = false;
-        b.path = [];
         puddle(f.x, f.y);
+        b.count--;
+        if (b.count > 0) {
+          splash(DIVE.splash, DIVE.splashSpeed, DIVE.splashDmg);
+          b.state = 'pop';
+          b.t = DIVE.pop;
+          return still;
+        }
         splash(DIVE.burst, DIVE.burstSpeed, DIVE.burstDmg);
         b.state = 'burst';
-        b.count = b.phase >= 2 ? 1 : 0;
+        b.cd3 = b.phase >= 2 ? 1 : 0;
         b.t = 0.45;
         return still;
-      }
+      case 'pop':
+        if (b.t <= 0) leapForward();
+        return still;
       case 'burst':
         if (b.t > 0) return still;
-        if (b.count > 0) {
-          b.count--;
+        if (b.cd3 > 0) {
+          b.cd3--;
           splash(DIVE.burst, DIVE.burstSpeed * 0.8, DIVE.burstDmg);
           b.t = 0.45;
           return still;
@@ -862,19 +867,6 @@ export class BossFight {
         b.t = DIVE.rest;
         b.cd = 0.6;
         return still;
-      case 'tocenter': {
-        const cx = game.worldW / 2;
-        const cy = game.worldH / 2;
-        const d = Math.hypot(cx - f.x, cy - f.y);
-        if (d > 8 && b.t > 0) return { angle: Math.atan2(cy - f.y, cx - f.x), speed: Math.min(320, d / dt) };
-        f.x = cx;
-        f.y = cy;
-        b.state = 'vortex';
-        b.t = DIVE.vortexTime;
-        b.cd = 0;
-        this.hazards.push({ kind: 'vortex', x: cx, y: cy, r: DIVE.vortexR, life: DIVE.vortexTime, pull: DIVE.vortexPull, dmg: 10 * dmg });
-        return still;
-      }
       case 'vortex':
         // 물속에서 회전 탄막 4줄.
         b.spin += DIVE.vortexSpin * dt;
@@ -890,7 +882,7 @@ export class BossFight {
         return still;
       case 'big':
         if (b.t > 0) return still;
-        // 가운데서 크게 뛰어올라 퍼지는 물결과 큰 웅덩이.
+        // 가운데서 크게 튀어나와 퍼지는 물결과 큰 웅덩이.
         f.submerged = false;
         this.hazards.push({ kind: 'ring', x: f.x, y: f.y, r: f.r, max: DIVE.waveMax, speed: DIVE.waveSpeed, dmg: DIVE.waveDmg * dmg, hit: false });
         splash(16, DIVE.splashSpeed, DIVE.splashDmg);
@@ -1186,24 +1178,8 @@ export class BossFight {
     const b = this.brains.get(f.id);
     if (!b) return;
     const def = BOSSES[b.kind];
-    if (f.submerged) {
-      // 잠수 중: 물결과 지느러미만 보인다.
-      const k = (game.time * 1.6) % 1;
-      g.strokeStyle = `rgba(140, 210, 255, ${0.55 * (1 - k)})`;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(f.x, f.y, f.r * (0.6 + 0.8 * k), 0, Math.PI * 2);
-      g.stroke();
-      const a = Math.atan2(game.player.y - f.y, game.player.x - f.x);
-      g.fillStyle = 'rgba(63, 182, 255, 0.85)';
-      g.beginPath();
-      g.moveTo(f.x + Math.cos(a) * 14, f.y + Math.sin(a) * 14);
-      g.lineTo(f.x + Math.cos(a + 2.5) * 12, f.y + Math.sin(a + 2.5) * 12 - 10);
-      g.lineTo(f.x + Math.cos(a - 2.5) * 12, f.y + Math.sin(a - 2.5) * 12);
-      g.closePath();
-      g.fill();
-      return;
-    }
+    // 잠수 중: 완전히 사라진다(사용자 요청: 따라오지 말고 사라졌다가 발밑에서 튀어나옴).
+    if (f.submerged) return;
     let color = b.kind === 'clone' ? ROLE_COLOR[b.role] : def.color;
     if (b.enraged && Math.floor(game.time * 8) % 2) color = '#ff4040';
     if (b.state === 'wind' && Math.floor(game.time * 14) % 2) color = '#ffffff';

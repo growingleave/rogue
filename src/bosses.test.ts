@@ -320,7 +320,7 @@ describe('bosses', () => {
     expect(boss()).toBeTruthy();
   });
 
-  it('diver: cannot be targeted while diving, leaps once, rises from a warned circle, then a firing-only break', () => {
+  it('diver: jumps in, vanishes without following, pops out under the player, then a firing-only break', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);
     const b = boss();
@@ -328,38 +328,59 @@ describe('bosses', () => {
     const live = () => (game as unknown as { live(): unknown[] }).live().includes(b);
     const seen: string[] = [];
     let hiddenLive = false;
-    let leaps = 0;
+    let moved = false;
+    let hideAt: { x: number; y: number } | null = null;
     for (let i = 0; i < 12 * 60; i++) {
       const was = br.state;
+      // 사라진 동안 플레이어가 움직여도 따라오지 않는다.
+      if (br.state === 'hidden') game.player.x += 1;
       step(1 / 60);
       if (br.state !== was) seen.push(br.state);
-      if (br.state === 'leap' && was !== 'leap') leaps++;
+      if (br.state === 'hidden' && was !== 'hidden') hideAt = { x: b.x, y: b.y };
+      if (br.state === 'hidden' && hideAt && (b.x !== hideAt.x || b.y !== hideAt.y)) moved = true;
       if (b.submerged && live()) hiddenLive = true;
     }
     expect(hiddenLive).toBe(false);
-    expect(seen.slice(0, 5)).toEqual(['swim', 'leap', 'swim', 'rise', 'burst']);
-    expect(seen).toContain('rest');
-    // 1단계는 한 번에 한 번만 뛰어오르고 웅덩이가 없다.
-    expect(leaps).toBeLessThanOrEqual(2);
+    expect(moved).toBe(false);
+    expect(seen.slice(0, 5)).toEqual(['leap', 'hidden', 'rise', 'burst', 'rest']);
     expect(d.bosses.hazards.some((h) => h.kind === 'puddle')).toBe(false);
   });
 
-  it('diver phase 2 leaps three times and leaves slowing puddles where it dives and comes out', () => {
+  it('diver pops out under the player inside the warned circle', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    for (let i = 0; i < 10 * 60 && br.state !== 'rise'; i++) step(1 / 60);
+    const z = d.bosses.hazards.find((h) => h.kind === 'zone') as { x: number; y: number };
+    expect(Math.hypot(z.x - game.player.x, z.y - game.player.y)).toBeLessThan(1);
+    for (let i = 0; i < 3 * 60 && br.state === 'rise'; i++) step(1 / 60);
+    expect(b.submerged).toBe(false);
+    expect(Math.hypot(b.x - z.x, b.y - z.y)).toBeLessThan(1);
+  });
+
+  it('diver phase 2 does it three times and leaves slowing puddles where it goes in and comes out', () => {
     const { game, d, step, boss } = setup('diver');
     step(1.5);
     const b = boss();
     b.hp = b.maxHp * 0.6;
     const br = d.bosses.brains.get(b.id)!;
     let leaps = 0;
-    for (let i = 0; i < 10 * 60 && br.state !== 'rise'; i++) {
+    let rises = 0;
+    const made = new Set<object>();
+    for (let i = 0; i < 15 * 60 && br.state !== 'burst'; i++) {
       const was = br.state;
       step(1 / 60);
+      for (const h of d.bosses.hazards) if (h.kind === 'puddle') made.add(h);
       if (br.state === 'leap' && was !== 'leap') leaps++;
+      if (br.state === 'rise' && was !== 'rise') rises++;
     }
     expect(br.phase).toBe(2);
     expect(leaps).toBe(3);
+    expect(rises).toBe(3);
+    // 들어간 곳 3 + 나온 곳 3(웅덩이는 7초라 처음 것은 끝날 즈음 사라질 수 있다).
+    expect(made.size).toBe(6);
     const puddles = d.bosses.hazards.filter((h) => h.kind === 'puddle');
-    expect(puddles.length).toBe(6);
     // 웅덩이에 서 있으면 느려진다.
     const q = puddles[puddles.length - 1] as { x: number; y: number };
     game.player.x = q.x;

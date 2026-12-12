@@ -636,6 +636,8 @@ export class WaveDirector implements Director {
     g.strokeStyle = 'rgba(232, 244, 255, 0.45)';
     g.strokeRect(x0 + game.cam.x * k, y0 + game.cam.y * k, game.w * k, game.h * k);
     for (const f of game.foes) {
+      // 잠수한 보스는 작은 지도에서도 사라진다.
+      if (f.submerged) continue;
       const boss = isBossKind(f.kind);
       g.fillStyle = boss ? '#ff3b3b' : '#ff7a6a';
       const s = boss ? 4 : 2;
