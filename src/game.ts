@@ -166,6 +166,8 @@ export interface Foe {
   heatSource?: string;
   fixedTick?: number;
   burnInferno?: boolean;
+  // 잠수 중(보스): 조준·명중·지속 피해·범위 피해를 받지 않는다.
+  submerged?: boolean;
   // 시너지 붕괴: rotUntil까지 걸린 상태이상 1종마다 받는 피해 +rot. 감전 상태가 끝나는 시각.
   rot?: number;
   rotUntil?: number;
@@ -185,6 +187,8 @@ interface EnemyBullet {
   damage: number;
   life: number;
   grazed: boolean;
+  // 없으면 기본 주황. 물 탄은 파랑.
+  color?: string;
 }
 
 // 판에 무엇이 나오는지 정한다: 테스트 허수아비(DummyField), 웨이브(WaveDirector), 수치 측정용 배치.
@@ -554,8 +558,17 @@ export class Game {
     if (this.hp <= 0) this.onDeath();
   }
 
-  shootAtPlayer(x: number, y: number, angle: number, speed: number, damage: number, r = 5): void {
+  // 플레이어 감속(보스 장판). 잠깐만 걸고, 계속 밟고 있으면 계속 다시 건다.
+  slowUntil = 0;
+  slowMul = 1;
+  slowPlayer(mul: number, time = 0.1): void {
+    this.slowMul = this.slowUntil > this.time ? Math.min(this.slowMul, mul) : mul;
+    this.slowUntil = this.time + time;
+  }
+
+  shootAtPlayer(x: number, y: number, angle: number, speed: number, damage: number, r = 5, color?: string): void {
     this.enemyBullets.push({
+      color,
       x,
       y,
       vx: Math.cos(angle) * speed,
@@ -573,6 +586,7 @@ export class Game {
 
   // 플레이어 쪽 공격과 적·적 탄을 모두 지운다(웨이브가 끝날 때).
   clearField(): void {
+    this.slowUntil = 0;
     this.foes = [];
     this.enemyBullets = [];
     this.projectiles = [];
@@ -599,8 +613,9 @@ export class Game {
     this.updateCamera();
   }
 
+  // 맞힐 수 있는 적: 살아 있고 잠수 중이 아닌 적.
   private live(): Foe[] {
-    return this.foes.filter((f) => !f.dead);
+    return this.foes.filter((f) => !f.dead && !f.submerged);
   }
 
   resize(): void {
@@ -683,8 +698,9 @@ export class Game {
     const m = this.input.move();
     const x0 = this.player.x;
     const y0 = this.player.y;
-    this.player.x += m.x * PLAYER_SPEED * dt;
-    this.player.y += m.y * PLAYER_SPEED * dt;
+    const slow = this.slowUntil > this.time ? this.slowMul : 1;
+    this.player.x += m.x * PLAYER_SPEED * slow * dt;
+    this.player.y += m.y * PLAYER_SPEED * slow * dt;
     this.clampPlayer();
     const moved = Math.hypot(this.player.x - x0, this.player.y - y0);
     this.walking = moved > 0;
@@ -856,7 +872,7 @@ export class Game {
     let best: Foe | null = null;
     let bestD = range;
     for (const d of this.foes) {
-      if (d.dead || skip.includes(d.id)) continue;
+      if (d.dead || d.submerged || skip.includes(d.id)) continue;
       const dist = Math.hypot(d.x - x, d.y - y);
       if (dist < bestD) {
         bestD = dist;
@@ -1584,7 +1600,7 @@ export class Game {
   // 감전망: 그물에 걸린 적마다 가까운 다른 그물 적(NET_LINKS명, NET_RANGE 안)과 줄로 잇는다.
   // NET_TICK초마다 줄에 닿은 적(이어진 적 포함)에게 한 번씩 피해. 혼자면 줄이 없다.
   private updateNets(dt: number): void {
-    const caught = this.foes.filter((f) => !f.dead && (f.netUntil ?? 0) > this.time);
+    const caught = this.foes.filter((f) => !f.dead && !f.submerged && (f.netUntil ?? 0) > this.time);
     const links = this.nearLinks(caught, NET_RANGE, NET_LINKS);
     this.nets = links.map(([p, q]) => [[p.x, p.y], [q.x, q.y]]);
     if (links.length === 0) {
@@ -1691,7 +1707,7 @@ export class Game {
       }
       p.life -= dt;
       const hit = this.foes.find(
-        (d) => !d.dead && !p.hit.includes(d.id) && Math.hypot(d.x - p.x, d.y - p.y) <= d.r + p.size,
+        (d) => !d.dead && !d.submerged && !p.hit.includes(d.id) && Math.hypot(d.x - p.x, d.y - p.y) <= d.r + p.size,
       );
       if (hit) {
         const damage = p.damage * boost;
@@ -2124,12 +2140,13 @@ export class Game {
     g.strokeStyle = 'rgba(143, 211, 255, 0.9)';
     g.lineWidth = 2;
     for (const d of this.foes) {
-      if (d.dead || d.shield <= 0) continue;
+      if (d.dead || d.submerged || d.shield <= 0) continue;
       g.beginPath();
       g.arc(d.x, d.y, d.r + 4, 0, Math.PI * 2);
       g.stroke();
     }
     for (const d of this.foes) {
+      if (d.submerged) continue;
       if (d.poison.length > 0) {
         g.fillStyle = '#9be36a';
         for (let i = 0; i < d.poison.length; i++) g.fillRect(d.x - d.r + i * 5, d.y + d.r + 3, 3, 3);
@@ -2344,8 +2361,8 @@ export class Game {
       g.fill();
     }
 
-    g.fillStyle = '#ff7a4a';
     for (const b of this.enemyBullets) {
+      g.fillStyle = b.color ?? '#ff7a4a';
       g.beginPath();
       g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       g.fill();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
-import { BOSSES, BOSS_OF_WAVE, beamDist, isBossKind, type BossKind } from './bosses';
+import { BOSSES, BOSS_OF_WAVE, BOSS_TESTS, beamDist, isBossKind, type BossKind } from './bosses';
 import { Game } from './game';
 import { BOSS_HP_BUFF, CROWD_LEVELS, CROWD_SIZE, ENEMIES, WaveDirector, hpScale } from './waves';
 
@@ -22,7 +22,7 @@ function setup(kind: BossKind) {
   game.showDamage = false;
   game.resetPlayer();
   game.onDeath = () => (game.hp = game.maxHp);
-  const wave = Number(Object.keys(BOSS_OF_WAVE).find((w) => BOSS_OF_WAVE[+w] === kind));
+  const wave = BOSS_TESTS.find(([k]) => k === kind)![1];
   d.startBossTest(kind, wave, game);
   const step = (s: number) => {
     for (let i = 0; i < s * 60; i++) game.update(1 / 60);
@@ -38,7 +38,7 @@ describe('bosses', () => {
     expect(isBossKind('grunt')).toBe(false);
   });
 
-  for (const kind of ['core', 'crusher', 'fortress', 'mother'] as BossKind[]) {
+  for (const kind of ['core', 'crusher', 'fortress', 'mother', 'diver'] as BossKind[]) {
     it(`${kind} spawns in a boss test and attacks the player`, () => {
       const { game, step, boss } = setup(kind);
       step(1.5);
@@ -303,6 +303,80 @@ describe('bosses', () => {
     for (const c of clones()) kill(c);
     step(0.1);
     expect(cleared).toBe(1);
+  });
+
+  it('diver is only in the boss test for now, at zone 2 level', () => {
+    expect(BOSS_TESTS).toContainEqual(['diver', 13]);
+    expect(Object.values(BOSS_OF_WAVE)).not.toContain('diver');
+  });
+
+  it('diver: cannot be targeted while diving, leaps once, rises from a warned circle, then a firing-only break', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    const live = () => (game as unknown as { live(): unknown[] }).live().includes(b);
+    const seen: string[] = [];
+    let hiddenLive = false;
+    let leaps = 0;
+    for (let i = 0; i < 12 * 60; i++) {
+      const was = br.state;
+      step(1 / 60);
+      if (br.state !== was) seen.push(br.state);
+      if (br.state === 'leap' && was !== 'leap') leaps++;
+      if (b.submerged && live()) hiddenLive = true;
+    }
+    expect(hiddenLive).toBe(false);
+    expect(seen.slice(0, 5)).toEqual(['swim', 'leap', 'swim', 'rise', 'burst']);
+    expect(seen).toContain('rest');
+    // 1단계는 한 번에 한 번만 뛰어오르고 웅덩이가 없다.
+    expect(leaps).toBeLessThanOrEqual(2);
+    expect(d.bosses.hazards.some((h) => h.kind === 'puddle')).toBe(false);
+  });
+
+  it('diver phase 2 leaps three times and leaves slowing puddles where it dives and comes out', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const b = boss();
+    b.hp = b.maxHp * 0.6;
+    const br = d.bosses.brains.get(b.id)!;
+    let leaps = 0;
+    for (let i = 0; i < 10 * 60 && br.state !== 'rise'; i++) {
+      const was = br.state;
+      step(1 / 60);
+      if (br.state === 'leap' && was !== 'leap') leaps++;
+    }
+    expect(br.phase).toBe(2);
+    expect(leaps).toBe(3);
+    const puddles = d.bosses.hazards.filter((h) => h.kind === 'puddle');
+    expect(puddles.length).toBe(6);
+    // 웅덩이에 서 있으면 느려진다.
+    const q = puddles[puddles.length - 1] as { x: number; y: number };
+    game.player.x = q.x;
+    game.player.y = q.y;
+    step(1 / 60);
+    expect(game.slowUntil).toBeGreaterThan(game.time);
+    expect(game.slowMul).toBeLessThan(1);
+  });
+
+  it('diver phase 3 alternates a center vortex that pulls the player in, then a big leap with a wave', () => {
+    const { game, d, step, boss } = setup('diver');
+    step(1.5);
+    const b = boss();
+    b.hp = b.maxHp * 0.3;
+    const br = d.bosses.brains.get(b.id)!;
+    for (let i = 0; i < 20 * 60 && br.state !== 'vortex'; i++) step(1 / 60);
+    expect(br.state).toBe('vortex');
+    expect(b.submerged).toBe(true);
+    const cx = game.worldW / 2;
+    const cy = game.worldH / 2;
+    game.player.x = cx + 250;
+    game.player.y = cy;
+    step(1);
+    expect(game.player.x).toBeLessThan(cx + 250 - 40);
+    for (let i = 0; i < 10 * 60 && br.state !== 'rest'; i++) step(1 / 60);
+    expect(b.submerged).toBe(false);
+    expect(d.bosses.hazards.some((h) => h.kind === 'ring')).toBe(true);
   });
 
   it('measures distance to a beam segment', () => {

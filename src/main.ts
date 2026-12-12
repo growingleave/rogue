@@ -9,7 +9,7 @@ import { renderReward } from './rewardui';
 import { MUTATIONS, NO_MODS, fieldMods } from './mutations';
 import { FREE_REROLLS, MAXHP_UP, SHOP_LEVEL_GOLD, type Reward } from './rewards';
 import { ENCHANT, ENCHANT_IDS, splitEnchant, withEnchant, type EnchantId } from './parts';
-import { BOSSES, BOSS_OF_WAVE, type BossKind } from './bosses';
+import { BOSSES, BOSS_TESTS, type BossKind } from './bosses';
 import { BOARD_SIZE } from './tuning';
 import { mountUI, type UIRoots } from './ui';
 import { CROWD_LEVELS, ENEMIES, WaveDirector, hpScale } from './waves';
@@ -63,13 +63,14 @@ function startTest(): void {
   mountUI(roots, board, g);
   running = () => true;
   watchSize();
+  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, board } });
 
   $('tally-reset').addEventListener('click', () => g.resetTally());
 
   // 보스 시험: 고른 보스와 바로 싸운다. 체력이 0이 되면 다시 채워 계속 싸우고, 잡으면 허수아비로 돌아간다.
   const pick = $('boss-test') as HTMLSelectElement;
   pick.replaceChildren(new Option('보스·무리 시험', ''));
-  for (const [wave, kind] of Object.entries(BOSS_OF_WAVE)) pick.append(new Option(`${BOSSES[kind].name} (웨이브 ${wave})`, kind));
+  for (const [kind, wave] of BOSS_TESTS) pick.append(new Option(`${BOSSES[kind].name} (웨이브 ${wave})`, kind));
   CROWD_LEVELS.forEach((_, i) => pick.append(new Option(`무리 시험 ${i + 1}단계`, `crowd-${i + 1}`)));
   pick.append(new Option('허수아비로 돌아가기', 'dummy'));
   let downs = 0;
@@ -94,7 +95,7 @@ function startTest(): void {
       return;
     }
     const kind = v as BossKind;
-    const wave = Number(Object.keys(BOSS_OF_WAVE).find((w) => BOSS_OF_WAVE[+w] === kind));
+    const wave = BOSS_TESTS.find(([k]) => k === kind)![1];
     const d = new WaveDirector();
     downs = 0;
     d.onClear = () => {
