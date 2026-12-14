@@ -403,4 +403,21 @@ describe('fire damage over time', () => {
     run(game, 1);
     expect(lost(d) - before).toBeCloseTo(10, 0);
   });
+  it('hitting the same enemy with several pellets at once leaves one ember floor and one explosion', () => {
+    // 산탄 3발이 같은 적(A)을 동시에 맞힌다. B는 A 옆(폭발 반경 안)에 있어 폭발로만 맞는다.
+    const volley = (effect: string) => {
+      const { game } = setup([[1, 0, 'in-timer'], [1, 1, 'shotgun'], [1, 2, effect]], [[1, 1], [1, 2]], [{ x: 260, y: 300, hp: 1e6 }, { x: 260, y: 345, hp: 1e6 }]);
+      const [a, b] = game.foes.length ? game.foes : (run(game, 1 / 60), game.foes);
+      for (let i = 0; i < 600 && lost(a) === 0; i++) game.update(1 / 60);
+      run(game, 0.05);
+      return { game, a, b };
+    };
+    const ex = volley('explode');
+    // 공격 피해 10 × 0.55(산탄) × 폭발 0.35 = 1.925. 세 발이 모두 터졌다면 그 3배.
+    expect(lost(ex.b)).toBeGreaterThan(0);
+    expect(lost(ex.b)).toBeLessThan(1.925 * 1.5);
+    const em = volley('ember');
+    const floors = (em.game as unknown as { embers: { foe?: number }[] }).embers.filter((e) => e.foe === em.a.id);
+    expect(floors).toHaveLength(1);
+  });
 });

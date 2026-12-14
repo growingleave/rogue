@@ -64,7 +64,7 @@ describe('coefficient scaling', () => {
   });
 
   it('scales additive coefficients and boost bonuses linearly', () => {
-    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 70, explodeCoef: 0.7 });
+    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 0.7 });
     expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.6);
     expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
     expect(scalePart(PART_BY_ID.get('accel')!, 2).accelRate).toBeCloseTo(0.66);

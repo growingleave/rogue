@@ -56,6 +56,7 @@ import {
   BRANCH_LENGTH,
   BURN_TIME,
   EMBER_RADIUS,
+  EXPLODE_GAP,
   EMBER_TIME,
   LASER_LENGTH,
   LASER_TICKS,
@@ -160,6 +161,8 @@ export interface Foe {
   // 약화: 이 시각까지 이 적이 주는 피해가 weak 비율만큼 준다(보스는 절반).
   weak?: number;
   weakUntil?: number;
+  // 폭발: 이 적을 맞혀 터진 마지막 시각. 연타로 맞아도 EXPLODE_GAP초에 한 번만 터진다(사용자 요청).
+  explodedAt?: number;
   // 시너지 불바다: 화염 게이지(heat, 초), 점화가 끝나는 시각, 폭발에 쓸 공격 피해와 출처,
   // 점화 중 지속 화염 피해의 고정 피해 간격 타이머, 지금 화상이 불바다 공격에서 왔는지.
   heat?: number;
@@ -324,6 +327,8 @@ interface Ember {
   // 불바다 공격이 남긴 잔불이면 화염 게이지를 올린다(heatDamage는 폭발에 쓸 공격 피해).
   inferno: boolean;
   heatDamage: number;
+  // 이 바닥을 남긴 적. 적 한 명당 바닥은 하나만 남는다(사용자 요청: 연타로 맞아도).
+  foe?: number;
 }
 
 // 잠깐 보이는 선(낙뢰, 감전)과 부채꼴(휘두르기).
@@ -1391,7 +1396,10 @@ export class Game {
       }
     }
     if (a.emberCoef > 0) {
+      // 적 한 명당 잔불 바닥은 하나만: 다시 맞으면 그 적의 예전 바닥을 지우고 새 자리에 깐다.
+      this.embers = this.embers.filter((e) => e.foe !== d.id);
       this.embers.push({
+        foe: d.id,
         source: h.source,
         x: h.x,
         y: h.y,
@@ -1402,7 +1410,11 @@ export class Game {
         heatDamage: base,
       });
     }
-    this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
+    // 폭발: 같은 적을 연타해도 그 적에게서는 EXPLODE_GAP초에 한 번만 터진다.
+    if (h.explodeRadius > 0 && a.explodeCoef > 0 && this.time - (d.explodedAt ?? -Infinity) >= EXPLODE_GAP) {
+      d.explodedAt = this.time;
+      this.explode(h.x, h.y, h.explodeRadius, base * a.explodeCoef, h.source);
+    }
     if (h.splitCount > 0 && !h.child) {
       this.volley++;
       // 갈라진 작은 탄은 형태를 따른다: 부메랑이면 잠깐 날아갔다 돌아오고, 궤도면 위성처럼 플레이어 주위를 돈다.

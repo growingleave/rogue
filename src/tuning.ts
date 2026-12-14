@@ -60,9 +60,11 @@ export const REPEAT_DELAY = 0.12;
 export const POISON_TIME = 4;
 export const POISON_STACKS = 5;
 export const MARK_TIME = 3;
+// 폭발: 같은 적을 연타해도 그 적에게서는 이 시간(초)에 한 번만 터진다(사용자 요청, 임시).
+export const EXPLODE_GAP = 0.5;
 export const EMBER_TIME = 2;
-// 잔불 바닥 반경: 40 → 30(사용자 요청으로 군중 피해를 줄이고 계수를 올림, 임시).
-export const EMBER_RADIUS = 30;
+// 잔불 바닥 반경(임시). 적 한 명당 바닥은 하나만 남는다.
+export const EMBER_RADIUS = 40;
 export const SLOW_TIME = 2;
 export const SHOCK_RANGE = 130;
 export const BOUNCE_RANGE = 300;
