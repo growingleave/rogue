@@ -62,7 +62,8 @@ import {
   ARC_STRIKE,
 } from './tuning';
 
-export type PartKind = 'input' | 'effect' | 'boost';
+// skill: 캐릭터 스킬 칸(캐릭터마다 하나, 상점에 나오지 않고 팔거나 강화할 수 없다).
+export type PartKind = 'input' | 'effect' | 'boost' | 'skill';
 export type Form =
   | 'projectile'
   | 'laser'
@@ -77,7 +78,7 @@ export type Form =
   | 'mine';
 export type Trigger = 'timer' | 'move' | 'still' | 'hits' | 'damage' | 'kill' | 'hurt' | 'graze';
 // 파츠 목록 탭: 입력, 형태, 성격, 명중, 독립.
-export type PartGroup = 'input' | 'form' | 'trait' | 'hit' | 'boost';
+export type PartGroup = 'input' | 'form' | 'trait' | 'hit' | 'boost' | 'skill';
 export type RangeShape = 'plus' | 'x' | 'ring' | 'row' | 'col' | 'right';
 
 export const FORM_NAME: Record<Form, string> = {
@@ -236,6 +237,10 @@ export interface PartDef {
 export type Grade = 2 | 1 | -1;
 
 export const PARTS: PartDef[] = [
+  // 캐릭터 스킬 칸. 공격력 10·쿨타임 1은 계산 기준(스킬 실제 수치는 skills.ts가 해석한다).
+  { id: 'sk-turret', name: '포탑', kind: 'skill', icon: '▣', damage: 10, cooldown: 1, desc: '' },
+  { id: 'sk-parry', name: '패링', kind: 'skill', icon: '⛉', damage: 10, cooldown: 1, desc: '' },
+  { id: 'sk-charge', name: '충전', kind: 'skill', icon: '⚡', damage: 10, cooldown: 1, desc: '' },
   {
     id: 'in-timer',
     name: '타이머',
@@ -966,10 +971,11 @@ export function partGroup(p: PartDef): PartGroup {
   return p.hit ? 'hit' : 'trait';
 }
 
-export const gradable = (p: PartDef) => p.coefScale === undefined;
+export const gradable = (p: PartDef) => p.coefScale === undefined && p.kind !== 'skill';
 
 // 잠시 빼 둔 파츠: 상점·파츠 목록에 나오지 않는다(코드와 기존 배치는 남겨 둔다).
-export const HIDDEN_PARTS = new Set(['swing']);
+// 터렛 형태는 포탑 캐릭터의 스킬로 옮겼다(사용자 구상). 스킬 칸은 캐릭터를 고를 때만 생긴다.
+export const HIDDEN_PARTS = new Set(['swing', 'turret', 'sk-turret', 'sk-parry', 'sk-charge']);
 
 // 시험 중인 파츠: 테스트 모드 파츠 목록에만 나오고, 게임 모드(상점·인벤토리)에는 나오지 않는다.
 // 화염방사·전류는 시너지(불바다·뇌전)에 필요해 게임 모드에도 넣었다(사용자 요청).

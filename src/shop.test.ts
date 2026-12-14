@@ -35,8 +35,9 @@ describe('graded parts', () => {
   it('has no grades for scaler parts and no projectile part any more', () => {
     expect(PART_BY_ID.has('scale-up+')).toBe(false);
     expect(PART_BY_ID.has('projectile')).toBe(false);
-    // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기)와 시험 중 파츠는 목록에서 빠진다.
-    expect(ALL_PARTS.length).toBe((PARTS.length - 1 - TEST_ONLY_PARTS.size) * 4 - 2 * 3);
+    // 증폭기·반전기는 등급이 없고, 숨긴 파츠(휘두르기·터렛·스킬 칸 3개)와 시험 중 파츠는 목록에서 빠진다.
+    expect(ALL_PARTS.length).toBe((PARTS.length - 5 - TEST_ONLY_PARTS.size) * 4 - 2 * 3);
+    expect(ALL_PARTS.some((p) => p.kind === 'skill' || p.id === 'turret')).toBe(false);
     expect(ALL_PARTS.some((p) => p.base === 'swing' || p.id === 'swing')).toBe(false);
     expect(PART_BY_ID.has('swing')).toBe(true);
   });

@@ -209,6 +209,11 @@ select {
   background: var(--boost);
 }
 
+.kind-skill {
+  background: rgba(255, 214, 90, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 214, 90, 0.6);
+}
+
 .cell.off .icon,
 .cell.off .name {
   opacity: 0.35;
@@ -1909,4 +1914,148 @@ select {
 .cell-buy {
   cursor: default;
   opacity: 0.85;
+}
+
+/* 캐릭터·시작 방향 고르기 */
+.pick-screen {
+  z-index: 25;
+}
+
+.pick-box {
+  width: min(780px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 18px;
+  text-align: center;
+}
+
+.pick-box h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.pick-sub {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pick-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(18, 42, 70, 0.85);
+  color: var(--text);
+  text-align: center;
+  transition: transform 0.15s, opacity 0.3s;
+}
+
+.pick-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--cyan);
+}
+
+.pick-art {
+  width: 96px;
+  height: 96px;
+  background-size: 400% 200%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+}
+
+.pick-tag {
+  font-size: 11px;
+  color: #ffd76a;
+}
+
+.pick-name {
+  font-size: 18px;
+}
+
+.pick-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pick-row.decided .pick-card:not(.chosen) {
+  opacity: 0.25;
+  transform: scale(0.96);
+}
+
+.pick-card.chosen {
+  border-color: #fff;
+  animation: pick-flash 0.75s ease-out;
+}
+
+@keyframes pick-flash {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9); background: rgba(255, 255, 255, 0.85); transform: scale(1); }
+  25% { box-shadow: 0 0 30px 10px rgba(255, 230, 140, 0.9); background: rgba(255, 230, 140, 0.55); transform: scale(1.06); }
+  60% { box-shadow: 0 0 18px 4px rgba(79, 227, 255, 0.7); background: rgba(79, 227, 255, 0.25); transform: scale(1.04); }
+  100% { box-shadow: 0 0 10px 2px rgba(79, 227, 255, 0.5); background: rgba(18, 42, 70, 0.85); transform: scale(1.03); }
+}
+
+@media (max-height: 500px) {
+  .pick-box h2 { font-size: 18px; }
+  .pick-sub { margin-bottom: 8px; }
+  .pick-art { width: 64px; height: 64px; }
+  .pick-card { padding: 8px 8px; gap: 3px; }
+  .pick-desc { font-size: 11px; }
+}
+
+/* 스킬 버튼: 전투 중에만 보인다. 테두리가 쿨타임만큼 어둡다. */
+.skill-btn {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 6;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 214, 90, 0.5);
+  background:
+    conic-gradient(rgba(5, 13, 26, 0.75) calc(var(--wait, 0) * 360deg), transparent 0),
+    rgba(255, 214, 90, 0.18);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.skill-btn.ready {
+  border-color: #ffd76a;
+  box-shadow: 0 0 12px rgba(255, 214, 90, 0.6);
+}
+
+.skill-btn.cancel {
+  border-color: var(--danger);
+}
+
+.skill-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.skill-text {
+  font-size: 12px;
+  color: #ffd76a;
+}
+
+body:not(.phase-fight) .skill-btn {
+  display: none;
 }

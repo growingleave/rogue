@@ -1,4 +1,4 @@
-import { activate, intervalOf, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
+import { activate, intervalOf, isSource, loadMul, type Board, type Cell, type LoadStat, type SynergyRun } from './board';
 import type { Game } from './game';
 import { ALL_PARTS, FORM_NAME, HIDDEN_PARTS, PARTS, PART_BY_ID, partGroup, statLines, synergiesOf, synergyMembers, type PartDef, type PartGroup, type StatKey, type StatLine, type Synergy } from './parts';
 import { sellPrice, type Run } from './shop';
@@ -46,6 +46,7 @@ const KIND_NAME: Record<PartDef['kind'], string> = {
   input: '입력 파츠',
   effect: '효과 파츠',
   boost: '독립 파츠',
+  skill: '캐릭터 스킬',
 };
 
 export const TABS: { group: PartGroup; label: string }[] = [
@@ -195,6 +196,8 @@ export interface UIOptions {
   // 잠긴 판 칸 사기(게임 모드 상점). cellPrice가 null이면 지금은 살 수 없다.
   buyCell?: (r: number, c: number) => boolean;
   cellPrice?: () => number | null;
+  // 판의 스킬 칸을 눌렀을 때 보여 줄 지금 스킬 수치.
+  skillInfo?: () => string[];
 }
 
 export interface UIController {
@@ -354,7 +357,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const part = board.get(cell.r, cell.c);
     let mode: Drag['mode'] = 'tap';
     if (locked) mode = 'tap';
-    else if (wiring) mode = part?.kind === 'input' ? 'wire' : 'tap';
+    else if (wiring) mode = isSource(part) ? 'wire' : 'tap';
     else if (!selected && part) mode = 'move';
     drag = { pointerId: e.pointerId, start: cell, last: cell, mode, dragged: false, path: [] };
     grid.setPointerCapture(e.pointerId);
@@ -430,7 +433,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   // 배선 중 탭: 입력 파츠를 고르고, 와이어 끝에 붙은 칸을 눌러 잇는다. 마지막 칸을 다시 누르면 한 칸 줄어든다.
   function wireTap(cell: Cell): void {
     const part = board.get(cell.r, cell.c);
-    if (part?.kind === 'input') {
+    if (isSource(part)) {
       if (wireFrom && same(wireFrom, cell)) board.setWire(cell, []);
       else wireFrom = cell;
       return refresh();
@@ -525,6 +528,10 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (selected) {
       // 한 번 놓으면 빈손으로 돌아간다. 방금 놓은 파츠의 범위와 수치는 다음 조작 전까지 보여준다.
       // 게임 모드에서는 보유 파츠를 하나 쓰고, 그 칸에 있던 파츠는 보유로 돌아간다.
+      if (part?.kind === 'skill') {
+        showText('스킬 칸은 빼거나 바꿀 수 없다. 옮기는 것만 된다.');
+        return;
+      }
       if (run) {
         if (!run.take(selected)) {
           selected = null;
@@ -549,6 +556,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   function removePicked(): void {
     if (!picked || locked) return;
     const part = board.get(picked.r, picked.c);
+    if (part?.kind === 'skill') return showText('스킬 칸은 뺄 수 없다. 옮기는 것만 된다.');
     if (run && part) run.put(part.id);
     board.set(picked.r, picked.c, null);
     picked = null;
@@ -571,7 +579,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   function refresh(): void {
     if (picked && !board.get(picked.r, picked.c)) picked = null;
-    if (wireFrom && board.get(wireFrom.r, wireFrom.c)?.kind !== 'input') wireFrom = null;
+    if (wireFrom && !isSource(board.get(wireFrom.r, wireFrom.c))) wireFrom = null;
     const candidates = wiring ? wireCandidates() : [];
     // 한 와이어에 공격력 배율 파츠가 둘 이상이면 가장 큰 것만 걸린다. 걸리지 않는 칸에 알림을 붙인다.
     const ignored = board.ignoredMuls();
@@ -685,8 +693,11 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
         extra.unshift({ text: '배율 중복: 이 와이어에 더 큰 공격력 배율 파츠가 있어 이 파츠의 배율은 걸리지 않는다', tone: 'bad' });
       }
       const hint = locked ? '웨이브 중에는 판을 바꿀 수 없다.' : '';
+      if (part.kind === 'skill') return showPart(part, opts.skillInfo?.() ?? [], hint);
       const pickedSyn = part.kind === 'input' ? board.synergiesOn(picked) : [board.synergyAt(picked)];
-      showPart(part, extra, hint, board.isOff(picked), pickedSyn);
+      const owner = board.wireOwner(picked);
+      const onSkill = !!owner && board.get(...(owner.split(',').map(Number) as [number, number]))?.kind === 'skill';
+      showPart(part, extra, hint, board.isOff(picked) ? (onSkill && part.form ? 'skill' : true) : false, pickedSyn);
       if (part.kind === 'input') {
         const now = document.createElement('div');
         now.className = 'now-stats';
@@ -895,7 +906,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   }
 
   // off: 와이어에 이미 형태 파츠가 있어 효과가 없는 파츠. 맨 위에 알리고 수치 색을 뺀다.
-  function showPart(part: PartDef, extra: (string | StatLine)[], hint: string, off = false, syns: (SynergyRun | null)[] = []): void {
+  function showPart(part: PartDef, extra: (string | StatLine)[], hint: string, off: boolean | 'skill' = false, syns: (SynergyRun | null)[] = []): void {
     const title = document.createElement('div');
     title.className = 'info-title';
     title.append(span('info-name', part.name), span('info-kind', KIND_NAME[part.kind]));
@@ -903,7 +914,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const notes: StatLine[] = extra.map((x) => (typeof x === 'string' ? { text: x, tone: 'plain' } : x));
     const stats = off ? statLines(part).map((l): StatLine => ({ ...l, tone: 'plain' })) : statLines(part);
     const lead: StatLine[] = off
-      ? [{ text: '효과 없음: 와이어의 첫 번째 형태 파츠만 작동', tone: 'bad' }]
+      ? [{ text: off === 'skill' ? '효과 없음: 형태 파츠는 스킬에 적용되지 않는다' : '효과 없음: 와이어의 첫 번째 형태 파츠만 작동', tone: 'bad' }]
       : [];
     for (const line of [...lead, ...stats, ...notes]) {
       const li = document.createElement('li');

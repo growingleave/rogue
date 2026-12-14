@@ -57,7 +57,7 @@ export interface AttackSpec {
 }
 
 // 더하는 계수: 와이어의 효과 파츠 값을 모두 더한다.
-const ADD_SPEC = [
+export const ADD_SPEC = [
   'explodeRadius',
   'explodeCoef',
   'splitCount',
@@ -166,6 +166,10 @@ const RANGE_OFFSETS: Record<Exclude<RangeShape, 'row' | 'col'>, Cell[]> = {
 };
 
 export const cellKey = (p: Cell) => `${p.r},${p.c}`;
+// 와이어의 출발점이 되는 파츠: 입력 파츠와 캐릭터 스킬 파츠.
+export const isSource = (p: PartDef | null | undefined) => p?.kind === 'input' || p?.kind === 'skill';
+// 스킬 칸의 와이어 길이 한도(사용자 결정: 고정 3칸, 부하 없음).
+export const SKILL_WIRE = 3;
 const sameCell = (a: Cell, b: Cell) => a.r === b.r && a.c === b.c;
 const adjacent = (a: Cell, b: Cell) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
 
@@ -248,12 +252,12 @@ export class Board {
   set(r: number, c: number, id: string | null): void {
     if (!this.inBounds(r, c)) return;
     const here = { r, c };
-    if (this.get(r, c)?.kind === 'input') {
+    if (isSource(this.get(r, c))) {
       this.wires.delete(cellKey(here));
       this.loadStats.delete(cellKey(here));
     }
     this.cells[r * this.cols + c] = id;
-    if (id && PART_BY_ID.get(id)?.kind === 'input') {
+    if (id && isSource(PART_BY_ID.get(id))) {
       this.cutWiresAt(here);
       this.wires.set(cellKey(here), []);
     }
@@ -299,13 +303,29 @@ export class Board {
       .map(({ r, c }) => ({ r, c }));
   }
 
+  // 캐릭터 스킬 칸(판에 하나). 없으면 null.
+  skillCell(): Cell | null {
+    const e = this.entries().find((x) => x.part.kind === 'skill');
+    return e ? { r: e.r, c: e.c } : null;
+  }
+
+  // 스킬 칸 와이어인지(형태 파츠는 효과 없음, 부하 없음).
+  private skillWire(path: Cell[]): boolean {
+    for (const [k, p] of this.wires) {
+      if (p !== path) continue;
+      const [r, c] = k.split(',').map(Number);
+      return this.get(r, c)?.kind === 'skill';
+    }
+    return false;
+  }
+
   wire(input: Cell): Cell[] {
     return this.wires.get(cellKey(input)) ?? [];
   }
 
   // 이 칸을 쓰는 와이어의 입력 파츠 키. 입력 파츠 칸 자체도 그 와이어의 것으로 본다.
   wireOwner(cell: Cell): string | null {
-    if (this.get(cell.r, cell.c)?.kind === 'input') return cellKey(cell);
+    if (isSource(this.get(cell.r, cell.c))) return cellKey(cell);
     for (const [k, path] of this.wires) if (path.some((p) => sameCell(p, cell))) return k;
     return null;
   }
@@ -319,7 +339,9 @@ export class Board {
   }
 
   canWire(input: Cell, path: Cell[]): boolean {
-    if (this.get(input.r, input.c)?.kind !== 'input') return false;
+    const src = this.get(input.r, input.c);
+    if (!isSource(src)) return false;
+    if (src!.kind === 'skill' && path.length > SKILL_WIRE) return false;
     const me = cellKey(input);
     const seen = new Set<string>([me]);
     let prev = input;
@@ -371,11 +393,13 @@ export class Board {
   // 와이어의 효과 파츠를 순서대로. 형태 파츠는 와이어에서 첫 번째만 작동하고, 뒤의 형태 파츠는 효과 없음(off)이다.
   private wireEffects(path: Cell[]): { cell: Cell; off: boolean }[] {
     let hasForm = false;
+    // 스킬 칸 와이어: 형태 파츠는 스킬에 적용되지 않는다(사용자 결정).
+    const skill = this.skillWire(path);
     return path
       .filter((p) => this.get(p.r, p.c)?.kind === 'effect')
       .map((cell) => {
         const isForm = !!this.get(cell.r, cell.c)!.form;
-        const off = isForm && hasForm;
+        const off = isForm && (hasForm || skill);
         if (isForm) hasForm = true;
         return { cell, off };
       });
@@ -519,6 +543,7 @@ export class Board {
   // 와이어 부하: 작동하는 효과 파츠 개수와 입력의 적정 개수로 정해지는 배수(공격력 또는 공격 속도에 건다).
   // 무거운 파츠(무게 2)는 2개로 센다. 효과 없는 형태 파츠·빈 칸·독립 파츠는 세지 않는다.
   loadOf(input: Cell): { count: number; fit: number; mul: number; stat: LoadStat } {
+    if (this.get(input.r, input.c)?.kind === 'skill') return { count: 0, fit: 0, mul: 1, stat: 'damage' };
     const fit = this.fitOf(input);
     const count = this.wireEffects(this.wire(input))
       .filter((e) => !e.off)
@@ -737,7 +762,7 @@ export function activate(board: Board, input: Cell): Activation | null {
 // 최종 쿨타임(초). 이동할 때 입력은 이 값 × 이동속도만큼 움직일 때마다 발동한다.
 export function intervalOf(board: Board, input: Cell): number {
   const part = board.get(input.r, input.c);
-  if (part?.kind !== 'input') return Infinity;
+  if (!isSource(part)) return Infinity;
   // 아이작식 공격 속도(사용자 결정): 초당 발동 = (1 + 고정 증가 합) × 입력 계수(1 / 쿨타임) × 배율(가속·냉각기, 감소) × 부하.
   // 고정 증가(속사 +0.8)끼리는 더하고, 배율 아이템과 감소는 곱한다. 아래는 쿨타임으로 계산한다.
   // 가속 인챈트: 고정 증가에 더한다.
@@ -753,5 +778,5 @@ export function intervalOf(board: Board, input: Cell): number {
   // −80%면 0.2배(쿨타임 ×5). 공격력에 걸 때와 초당 피해가 같게 변한다.
   const load = board.loadOf(input);
   if (load.stat === 'rate') mul /= load.mul;
-  return (part.cooldown ?? 1) * mul;
+  return (part!.cooldown ?? 1) * mul;
 }

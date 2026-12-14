@@ -296,6 +296,8 @@ export class Run {
 
   // 판의 칸이나 보유 목록에서 파츠 하나를 다른 id로 바꾼다.
   swap(from: string, to: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
+    // 캐릭터 스킬 칸은 강화·변환·인챈트할 수 없다.
+    if (PART_BY_ID.get(from)?.kind === 'skill') return false;
     if (where === 'inv') {
       if (!this.take(from)) return false;
       this.put(to);
@@ -347,7 +349,7 @@ export class Run {
   // 판이나 보유 목록의 파츠를 판다(정비 칸). 판에서 팔면 그 칸의 와이어도 함께 사라진다.
   sellAt(id: string, board: Board, where: 'inv' | { r: number; c: number }): boolean {
     if (where === 'inv') return this.sell(id);
-    if (board.get(where.r, where.c)?.id !== id) return false;
+    if (board.get(where.r, where.c)?.id !== id || PART_BY_ID.get(id)?.kind === 'skill') return false;
     board.set(where.r, where.c, null);
     this.gold += sellPrice(id);
     return true;

@@ -215,8 +215,9 @@ export function ownedParts(run: Run, board: Board): { id: string; where: Where; 
   const items: { id: string; where: Where; place: string }[] = [];
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
-      const id = board.get(r, c)?.id;
-      if (id) items.push({ id, where: { r, c }, place: '판' });
+      const part = board.get(r, c);
+      // 캐릭터 스킬 칸은 정비·보상 대상이 아니다.
+      if (part && part.kind !== 'skill') items.push({ id: part.id, where: { r, c }, place: '판' });
     }
   }
   for (const id of run.inventory.keys()) items.push({ id, where: 'inv', place: '보유' });

@@ -15,6 +15,9 @@ import { mountUI, type UIRoots } from './ui';
 import { CROWD_LEVELS, ENEMIES, WaveDirector, hpScale } from './waves';
 import { NODE_NAME, REST_HEAL, ZONES, makeZone, nodeLevel } from './map';
 import { renderMap } from './mapui';
+import { CHARACTERS, SkillRunner, skillLines } from './skills';
+import { pickCards } from './pickui';
+import { mountSkillButton } from './skillui';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -32,15 +35,17 @@ const input = new Input(canvas);
 // 매 프레임 전투를 진행할지. 상점·결과 화면에서는 멈춘다.
 let running = () => false;
 let game: Game | null = null;
+// 스킬 버튼 표시(게임 모드).
+let skillHud: (() => void) | null = null;
 
 $('start-test').addEventListener('click', startTest);
-$('start-game').addEventListener('click', startGame);
+$('start-game').addEventListener('click', () => void startGame());
 $('home').addEventListener('click', () => {
   if (document.body.classList.contains('mode-game') && !confirm('처음 화면으로 가면 지금 게임이 사라진다. 갈까?')) return;
   location.hash = '';
   location.reload();
 });
-if (location.hash === '#game') startGame();
+if (location.hash === '#game') void startGame();
 
 // 폰 화면: 파츠 판을 숨기고 전투 화면을 넓게 본다. 다시 누르면 보인다.
 $('fold').addEventListener('click', () => {
@@ -124,9 +129,15 @@ function startTest(): void {
   };
 }
 
-function startGame(): void {
+async function startGame(): Promise<void> {
   enter('game');
   location.hash = 'game';
+  // 캐릭터 고르기 → 시작 방향 고르기(사용자 결정: 첫 능력 강화는 게임 시작에 고른다. 4구역이 없어서). 그림은 지금 모두 같다.
+  const pickRoot = $('pick');
+  const ci = await pickCards(pickRoot, '캐릭터 고르기', '캐릭터마다 스킬 하나가 판의 칸으로 들어간다.', CHARACTERS.map((c) => ({ name: c.name, desc: c.desc, tag: '스킬', art: true })));
+  const char = CHARACTERS[ci];
+  const si = await pickCards(pickRoot, `${char.name}: 시작 방향 고르기`, '처음 한 번 고른다. 이 게임 동안 바뀌지 않는다.', char.starts.map((s) => ({ name: s.name, desc: s.desc, tag: char.name })));
+  const start = char.starts[si];
   $('note').textContent = '게임 모드: 갈림길 지도에서 다음 칸을 골라 나아간다. 전투 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
 
   const run = new Run();
@@ -135,12 +146,18 @@ function startGame(): void {
   board.set(2, 1, 'in-timer');
   board.set(2, 2, 'rapid');
   board.setWire({ r: 2, c: 1 }, [{ r: 2, c: 2 }]);
+  // 스킬 칸(임시 자리). 옮길 수는 있지만 빼거나 팔 수 없다.
+  board.set(1, 1, char.skill);
 
   const director = new WaveDirector();
   director.useStand = false;
   director.gold = () => run.gold;
   const g = new Game(canvas, input, board, director);
   game = g;
+  g.skill = new SkillRunner(char.id, start.id, board);
+  const skillBtn = $('skill-btn') as HTMLButtonElement;
+  skillBtn.hidden = false;
+  skillHud = mountSkillButton(skillBtn, canvas, g, () => phase === 'fight');
   const shop = $('shop');
   const mapRoot = $('map');
   const result = $('result');
@@ -166,6 +183,7 @@ function startGame(): void {
     run,
     buyCell: (r, c) => phase === 'shop' && run.buyCell(board, r, c),
     cellPrice: () => (phase === 'shop' ? run.cellPrice() : null),
+    skillInfo: () => skillLines(board, char.id, start.id),
     onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
 
@@ -510,6 +528,7 @@ function frame(now: number): void {
   last = now;
   if (game) {
     if (running()) game.update(dt);
+    skillHud?.();
     game.render();
   }
   requestAnimationFrame(frame);
