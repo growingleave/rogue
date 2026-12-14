@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Board } from './board';
 import { Game, type Director, type Foe } from './game';
+import { PART_BY_ID } from './parts';
 // 와이어 부하(적정 개수 버프·과부하)는 load.test.ts에서 따로 확인한다. 여기서는 다른 계산만 보도록 끈다.
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 import { MAX_TURRETS, MINI_STRIKE_DIST, ORBIT_RADIUS, SPLIT_ORBIT_RADIUS, STRIKE_RADIUS } from './tuning';
@@ -413,9 +414,9 @@ describe('fire damage over time', () => {
       return { game, a, b };
     };
     const ex = volley('explode');
-    // 공격 피해 10 × 0.55(산탄) × 폭발 0.35 = 1.925. 세 발이 모두 터졌다면 그 3배.
+    // 공격 피해 10 × 0.55(산탄) × 폭발 계수. 세 발이 모두 터졌다면 그 3배.
     expect(lost(ex.b)).toBeGreaterThan(0);
-    expect(lost(ex.b)).toBeLessThan(1.925 * 1.5);
+    expect(lost(ex.b)).toBeLessThan(10 * 0.55 * PART_BY_ID.get('explode')!.mod!.explodeCoef! * 1.5);
     const em = volley('ember');
     const floors = (em.game as unknown as { embers: { foe?: number }[] }).embers.filter((e) => e.foe === em.a.id);
     expect(floors).toHaveLength(1);

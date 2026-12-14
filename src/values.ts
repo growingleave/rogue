@@ -98,10 +98,10 @@ export const PART_VALUE: Record<string, number> = {
   'junk+': -0.51,
   'junk++': -0.51,
   'junk-': -0.616,
-  'explode': 0.927,
-  'explode+': 1.149,
-  'explode++': 1.324,
-  'explode-': 0.586,
+  'explode': 0.787,
+  'explode+': 0.969,
+  'explode++': 1.099,
+  'explode-': 0.497,
   'split': 0.224,
   'split+': 0.412,
   'split++': 0.679,
@@ -138,10 +138,10 @@ export const PART_VALUE: Record<string, number> = {
   'crit+': 0.107,
   'crit++': 0.168,
   'crit-': 0.064,
-  'ember': 0.976,
-  'ember+': 1.125,
-  'ember++': 1.249,
-  'ember-': 0.746,
+  'ember': 0.841,
+  'ember+': 0.966,
+  'ember++': 1.047,
+  'ember-': 0.601,
   'freeze': 0.35, // 가정: 적을 늦추는 방어 가치
   'freeze+': 0.42, // 가정: 적을 늦추는 방어 가치
   'freeze++': 0.49, // 가정: 적을 늦추는 방어 가치
@@ -222,6 +222,6 @@ export const PART_VALUE: Record<string, number> = {
   'fire-cat+': 0.335, // 화상 옆에 두었을 때
   'fire-cat++': 0.4, // 화상 옆에 두었을 때
   'fire-cat-': 0.225, // 화상 옆에 두었을 때
-  'scale-up': 0.437, // 가장 좋은 경우: explode에 걸었을 때
+  'scale-up': 0.418, // 가장 좋은 경우: explode에 걸었을 때
   'scale-flip': 0.063, // 가장 좋은 경우: shotgun에 걸었을 때
 };
