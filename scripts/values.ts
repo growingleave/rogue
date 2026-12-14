@@ -2,7 +2,8 @@
 // 실행: npm run values  →  src/values.ts를 다시 만든다. 상점 가격은 이 값에서 나온다(src/shop.ts).
 import { writeFileSync } from 'node:fs';
 import { ALL_PARTS, type PartDef } from '../src/parts';
-import { FOE_COUNT, SECONDS, dps, supplier, timerWith } from './bench';
+import type { Board } from '../src/board';
+import { FOE_COUNT, SECONDS, at, dps, supplier, timerWith } from './bench';
 
 const base = dps(timerWith());
 const rows: { id: string; value: number; note: string }[] = [];
@@ -58,10 +59,16 @@ function valueOf(p: PartDef): { value: number; note: string } {
     let best = -Infinity;
     let bestName = '';
     for (const id of ['sniper', 'shotgun', 'rapid', 'overdrive', 'explode', 'burn', 'power']) {
-      const ref = dps(timerWith(id));
+      // 증폭기·반전기는 오른쪽 1칸만 맡는다: 타이머(0,1) → 효과(1,1), 배율 파츠는 효과의 왼쪽(1,0).
+      const wired = (b: Board) => {
+        b.set(0, 1, 'in-timer');
+        b.set(1, 1, id);
+        b.setWire(at(0, 1), [at(1, 1)]);
+      };
+      const ref = dps(wired);
       const withIt = dps((b) => {
-        timerWith(id)(b);
-        b.set(p.range === 'x' ? 0 : 2, p.range === 'x' ? 2 : 1, p.id);
+        wired(b);
+        b.set(1, 0, p.id);
       });
       if (withIt / ref - 1 > best) {
         best = withIt / ref - 1;
