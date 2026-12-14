@@ -202,7 +202,7 @@ describe('orbit', () => {
 
   it('with pierce, keeps circling through enemies at normal damage, hitting each only once', () => {
     const { game, board } = setup(
-      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'pierce']],
+      [[1, 0, 'in-timer'], [1, 1, 'orbit'], [1, 2, 'pierce+']],
       [[1, 1], [1, 2]],
       [ring(0), ring(Math.PI / 2)],
     );

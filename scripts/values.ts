@@ -3,7 +3,19 @@
 import { writeFileSync } from 'node:fs';
 import { ALL_PARTS, type PartDef } from '../src/parts';
 import type { Board } from '../src/board';
-import { FOE_COUNT, SECONDS, at, dps, supplier, timerWith } from './bench';
+import { FOE_COUNT, SECONDS, at, dps as dpsIn, setBenchMode, supplier, timerWith, type Setup } from './bench';
+
+// 군중(적 14마리)과 단일 대상(죽지 않는 큰 적 하나)의 평균. 군중만 재면 여러 마리를 때리는 파츠(형태·폭발 등)가
+// 크게 부풀어 나와서 단일 대상도 함께 잰다(사용자 지적).
+function dps(setup: Setup, moving?: boolean): number {
+  let sum = 0;
+  for (const m of ['crowd', 'single'] as const) {
+    setBenchMode(m);
+    sum += dpsIn(setup, moving);
+  }
+  setBenchMode('crowd');
+  return sum / 2;
+}
 
 const base = dps(timerWith());
 const rows: { id: string; value: number; note: string }[] = [];
@@ -98,7 +110,7 @@ writeFileSync(
   `// scripts/values.ts가 만든 파일. 직접 고치지 말고 npm run values로 다시 만든다.
 // 효과·독립 파츠: 타이머 와이어에 붙였을 때 DPS 증가율(0.5 = +50%).
 // 입력 파츠: 혼자 쓸 때의 DPS를 타이머 하나의 DPS로 나눈 값.
-// 기준: 타이머 하나 DPS ${base.toFixed(1)}. 체력 25~120짜리 적 ${FOE_COUNT}마리가 계속 걸어오는 곳에서 ${SECONDS}초,\n// 계속 움직일 때와 멈춰 설 때의 평균(이동·정지 입력은 그 상황에서만).
+// 기준: 타이머 하나 DPS ${base.toFixed(1)}. 체력 25~120짜리 적 ${FOE_COUNT}마리가 계속 걸어오는 곳과 죽지 않는 큰 적 하나가 쫓아오는 곳의 평균, 각 ${SECONDS}초,\n// 계속 움직일 때와 멈춰 설 때의 평균(이동·정지 입력은 그 상황에서만).
 export const BASE_DPS = ${base.toFixed(2)};
 
 export const PART_VALUE: Record<string, number> = {

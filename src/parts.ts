@@ -345,7 +345,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '산',
     desc: '여러 발을 부채꼴로 쏜다.',
-    mod: { extraCount: 2, damageMul: 0.6 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 피해 ×0.6.
+    mod: { extraCount: 2, damageMul: 0.55 },
   },
   {
     id: 'rapid',
@@ -411,7 +412,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '연',
     desc: '잠깐 뒤 같은 공격을 한 번 더 한다.',
-    mod: { repeatCoef: 0.5 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 0.5.
+    mod: { repeatCoef: 0.4 },
   },
   {
     id: 'back',
@@ -462,7 +464,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '폭',
     desc: '맞은 곳에서 폭발한다.',
-    mod: { explodeRadius: 55, explodeCoef: 0.5 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 반경 55, 계수 0.5.
+    mod: { explodeRadius: 45, explodeCoef: 0.15 },
   },
   {
     id: 'split',
@@ -481,7 +484,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '화',
     desc: '맞은 적이 불탄다.',
-    mod: { burnCoef: 0.65 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 0.65.
+    mod: { burnCoef: 0.4 },
   },
   {
     id: 'pierce',
@@ -490,7 +494,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '관',
     desc: '탄이 적을 뚫고 지나간다. 레이저에는 효과가 없다.',
-    mod: { pierce: 2 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 2.
+    mod: { pierce: 1 },
   },
   {
     id: 'homing',
@@ -508,7 +513,8 @@ export const PARTS: PartDef[] = [
     icon: '독',
     hit: true,
     desc: '맞은 적이 중독된다. 여러 번 맞으면 겹친다.',
-    mod: { poisonCoef: 0.2 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 0.2.
+    mod: { poisonCoef: 0.12 },
   },
   {
     id: 'shock',
@@ -517,7 +523,8 @@ export const PARTS: PartDef[] = [
     icon: '감',
     hit: true,
     desc: '맞은 적 근처의 다른 적 여럿에게 피해가 튀고, 튄 적은 잠깐 기절한다(보스 제외).',
-    mod: { shockCoef: 0.5, shockCount: 3 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 계수 0.5.
+    mod: { shockCoef: 0.3, shockCount: 3 },
   },
   {
     id: 'bounce',
@@ -526,7 +533,8 @@ export const PARTS: PartDef[] = [
     icon: '튕',
     hit: true,
     desc: '맞으면 다음으로 가까운 적에게 튕겨 간다. 튕길수록 공격력이 줄어든다. 투사체·부메랑에만 효과가 있다. 부메랑은 튕김을 다 쓰면 돌아온다.',
-    mod: { bounce: 2 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 2.
+    mod: { bounce: 1 },
   },
   {
     id: 'mark',
@@ -553,7 +561,8 @@ export const PARTS: PartDef[] = [
     icon: '잔',
     hit: true,
     desc: '맞은 자리에 잠깐 불바닥이 남는다.',
-    mod: { emberCoef: 0.3 },
+    // 크게 튀어서 낮춤(사용자 요청, 임시: 군중·단일 대상 평균이 공격력 +3의 약 2배 이하가 되게). 예전: 0.3.
+    mod: { emberCoef: 0.1 },
   },
   {
     id: 'freeze',

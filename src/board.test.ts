@@ -64,7 +64,7 @@ describe('coefficient scaling', () => {
   });
 
   it('scales additive coefficients and boost bonuses linearly', () => {
-    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 110, explodeCoef: 1 });
+    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 90, explodeCoef: 0.3 });
     expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.6);
     expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
     expect(scalePart(PART_BY_ID.get('accel')!, 2).accelRate).toBeCloseTo(0.66);
@@ -99,7 +99,7 @@ describe('coefficient scaling', () => {
     b.setWire(at(0, 1), [at(1, 1)]);
     const a = activate(b, at(0, 1))!.attack;
     expect(a.count).toBe(1);
-    expect(a.damage).toBeCloseTo(14);
+    expect(a.damage).toBeCloseTo(10 * 1.45);
   });
 
   it('turns junk into an all-round upgrade when flipped', () => {
@@ -261,7 +261,7 @@ describe('statLines', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
     expect(lines).toEqual(['공격력 +4', '공격력 배율 ×1.8', '공격 속도 배율 ×0.63']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
-    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.5', tone: 'bad' });
+    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.15', tone: 'bad' });
   });
 });
 
@@ -286,10 +286,10 @@ describe('activate', () => {
     const a = activate(b, at(0, 0))!;
     expect(a.cells).toEqual([at(0, 0), at(0, 1), at(1, 1)]);
     expect(a.attack.count).toBe(3);
-    expect(a.attack.pierce).toBe(2);
+    expect(a.attack.pierce).toBe(1);
     expect(a.attack.explodeRadius).toBe(0);
     expect(a.attack.burnCoef).toBe(0);
-    expect(a.attack.damage).toBeCloseTo(10 * 0.6);
+    expect(a.attack.damage).toBeCloseTo(10 * 0.55);
   });
 
   it('uses the form part on the wire wherever it is', () => {
@@ -301,7 +301,7 @@ describe('activate', () => {
     const a = activate(b, at(0, 0))!.attack;
     expect(a.form).toBe('laser');
     expect(a.count).toBe(3);
-    expect(a.damage).toBeCloseTo(10 * 0.6);
+    expect(a.damage).toBeCloseTo(10 * 0.55);
   });
 
   it('gives the same attack whichever order shotgun and laser come in', () => {
@@ -328,7 +328,7 @@ describe('activate', () => {
     expect(b.isOff(at(0, 2))).toBe(true);
     expect(b.isOff(at(0, 1))).toBe(false);
     expect(b.effectIndex(at(0, 3))).toBe(1);
-    expect(a.burnCoef).toBeCloseTo(0.65);
+    expect(a.burnCoef).toBeCloseTo(0.4);
   });
 
   it('adds boost damage once per boost next to the input or a wired effect', () => {
@@ -416,7 +416,7 @@ describe('damage multipliers', () => {
     expect(combine([PART_BY_ID.get('power')!], 0, 7).damage).toBeCloseTo(9.1);
     expect(combine([PART_BY_ID.get('power')!], 0, 40).damage).toBeCloseTo(52);
     // 감소(×1 미만)와 형태 배율은 모두 곱한다.
-    expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(12 * 1.6 * 0.6);
+    expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(12 * 1.6 * 0.55);
     expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(15 * 1.5 * 1.6);
     // 공격력 배율을 올리는 파츠는 겹치지 않는다: 가장 큰 배율 하나만(저격 ×1.6 > 과출력 ×1.4). 고정 증가는 모두 더한다.
     expect(dmg(['sniper', 'overdrive'])).toBeCloseTo(14 * 1.6);

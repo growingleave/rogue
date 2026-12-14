@@ -12,6 +12,15 @@ const H = 600;
 export const FOE_COUNT = 14;
 const FOE_SPEED = 55;
 
+// 측정 환경 두 가지: crowd = 적 14마리가 몰려오는 곳(범위 공격이 여러 마리를 맞혀 크게 나온다),
+// single = 죽지 않는 큰 적 하나가 쫓아오는 곳(보스전처럼 한 마리만 때릴 때).
+export type BenchMode = 'crowd' | 'single';
+let mode: BenchMode = 'crowd';
+export const setBenchMode = (m: BenchMode) => {
+  mode = m;
+};
+const SINGLE = { r: 30, hp: 1e9, speed: 45 };
+
 // 웨이브와 비슷한 측정 환경: 화면 가장자리에서 체력 25~120짜리 적이 계속 나와, 좌우로 흔들리며 플레이어에게 걸어온다.
 // 항상 14마리가 있도록 채운다. 플레이어는 큰 원을 그리며 계속 움직이고(정지 입력만 멈춤), 맞아도 죽지 않는다.
 // 준 피해는 적 체력만큼만 센다(남는 피해는 버림).
@@ -23,7 +32,8 @@ class Bench implements Director {
     return this.seed / 2147483647;
   }
   update(dt: number, game: Game): void {
-    while (game.foes.filter((f) => !f.dead).length < FOE_COUNT) {
+    if (mode === 'single' && game.foes.length === 0) game.addFoe('bench', game.player.x + 320, game.player.y, SINGLE.r, SINGLE.hp);
+    while (mode === 'crowd' && game.foes.filter((f) => !f.dead).length < FOE_COUNT) {
       const side = Math.floor(this.rand() * 4);
       const u = this.rand();
       const x = side < 2 ? u * W : side === 2 ? 10 : W - 10;
@@ -36,8 +46,9 @@ class Bench implements Director {
       const d = Math.hypot(dx, dy);
       if (d > 40) {
         const a = Math.atan2(dy, dx) + Math.sin(game.time * 2 + f.id) * 0.9;
-        f.x += Math.cos(a) * FOE_SPEED * game.speedFactor(f) * dt;
-        f.y += Math.sin(a) * FOE_SPEED * game.speedFactor(f) * dt;
+        const speed = mode === 'single' ? SINGLE.speed : FOE_SPEED;
+        f.x += Math.cos(a) * speed * game.speedFactor(f) * dt;
+        f.y += Math.sin(a) * speed * game.speedFactor(f) * dt;
       }
     }
     const live = game.foes.filter((f) => !f.dead);

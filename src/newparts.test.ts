@@ -240,11 +240,11 @@ describe('synergy: inferno (flame + burn + ember)', () => {
     // 점화하는 순간 화염 폭발(공격 피해 × INFERNO_BLAST)이 한 번 들어간다.
     expect(lost(on.game.foes[0]) - before).toBeGreaterThanOrEqual(10 * INFERNO_BLAST);
     expect(on.game.foes[0].heat).toBe(0);
-    // 같은 시간 동안 시너지 없는 배치보다 훨씬 아프다. 시너지 없으면 게이지가 오르지 않는다.
+    // 같은 시간 동안 시너지 없는 배치보다 더 아프다(불바다를 낮춘 뒤 약 1.4배). 시너지 없으면 게이지가 오르지 않는다.
     run(on.game, INFERNO_TIME - 0.5);
     run(off.game, on.game.time);
     expect(off.game.foes[0].heat ?? 0).toBe(0);
-    expect(lost(on.game.foes[0])).toBeGreaterThan(lost(off.game.foes[0]) * 1.5);
+    expect(lost(on.game.foes[0])).toBeGreaterThan(lost(off.game.foes[0]) * 1.25);
     expect(on.game.weakFactor(on.game.foes[0])).toBe(1);
   });
 });
