@@ -1876,3 +1876,37 @@ select {
     font-size: 54px;
   }
 }
+
+/* 잠긴 판 칸: 상점에서 눌러 하나씩 산다. */
+.cell.closed {
+  background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 6px, transparent 6px 12px);
+  border-style: dashed;
+  border-color: rgba(79, 227, 255, 0.18);
+}
+
+.cell.closed .cell-price {
+  font-size: 13px;
+  white-space: nowrap;
+  color: #ffd76a;
+  opacity: 0.8;
+}
+
+.cell.closed.poor .cell-price {
+  color: var(--muted);
+  opacity: 0.5;
+}
+
+.cell.closed.buy-pick {
+  box-shadow: inset 0 0 0 2px #ffd76a;
+  background: rgba(255, 215, 106, 0.12);
+}
+
+.cell.closed.buy-pick .cell-price {
+  opacity: 1;
+  font-weight: 700;
+}
+
+.cell-buy {
+  cursor: default;
+  opacity: 0.85;
+}

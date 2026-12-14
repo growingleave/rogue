@@ -182,6 +182,8 @@ export class Board {
   loadExtra = 0;
   // 도박 인챈트: 이번 전투에서 칸마다 뽑은 장점 배율(전투 밖에서는 비어 있다).
   gamble = new Map<string, number>();
+  // 아직 사지 않은 칸(게임 모드). 닫힌 칸에는 파츠·와이어를 둘 수 없고 범위에도 들지 않는다.
+  private closed = new Set<string>();
 
   constructor(
     public rows = 4,
@@ -202,8 +204,39 @@ export class Board {
     this.cols = cols;
   }
 
+  // 쓸 수 있는 칸인지(판 안이고 열린 칸).
   inBounds(r: number, c: number): boolean {
+    return this.onGrid(r, c) && !this.closed.has(cellKey({ r, c }));
+  }
+
+  // 닫힌 칸까지 포함해 판 안인지.
+  onGrid(r: number, c: number): boolean {
     return r >= 0 && r < this.rows && c >= 0 && c < this.cols;
+  }
+
+  isClosed(r: number, c: number): boolean {
+    return this.closed.has(cellKey({ r, c }));
+  }
+
+  closedCount(): number {
+    return this.closed.size;
+  }
+
+  // open에 든 칸만 열고 나머지는 닫는다. 닫히는 칸의 파츠는 지운다.
+  openOnly(open: Cell[]): void {
+    const keep = new Set(open.map(cellKey));
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (keep.has(cellKey({ r, c }))) continue;
+        this.set(r, c, null);
+        this.cutWiresAt({ r, c });
+        this.closed.add(cellKey({ r, c }));
+      }
+    }
+  }
+
+  openCell(r: number, c: number): boolean {
+    return this.closed.delete(cellKey({ r, c }));
   }
 
   get(r: number, c: number): PartDef | null {
@@ -315,10 +348,10 @@ export class Board {
 
   rangeCells(cell: Cell, shape: RangeShape): Cell[] {
     if (shape === 'row') {
-      return Array.from({ length: this.cols }, (_, c) => ({ r: cell.r, c })).filter((p) => p.c !== cell.c);
+      return Array.from({ length: this.cols }, (_, c) => ({ r: cell.r, c })).filter((p) => p.c !== cell.c && this.inBounds(p.r, p.c));
     }
     if (shape === 'col') {
-      return Array.from({ length: this.rows }, (_, r) => ({ r, c: cell.c })).filter((p) => p.r !== cell.r);
+      return Array.from({ length: this.rows }, (_, r) => ({ r, c: cell.c })).filter((p) => p.r !== cell.r && this.inBounds(p.r, p.c));
     }
     return RANGE_OFFSETS[shape]
       .map((d) => ({ r: cell.r + d.r, c: cell.c + d.c }))
@@ -360,6 +393,20 @@ export class Board {
   }
 
   // 와이어에 이미 형태 파츠가 있어서 효과가 없는 형태 파츠인지.
+  // 같은 와이어에 공격력 배율 파츠가 둘 이상이라 배율이 걸리지 않는 칸들(키).
+  ignoredMuls(): Set<string> {
+    const out = new Set<string>();
+    for (const input of this.inputs()) {
+      const effects = this.effectsOn(input);
+      const parts = effects.map((e) => e.part);
+      const top = topMulIndex(parts);
+      parts.forEach((p, i) => {
+        if (i !== top && raisesMul(p)) out.add(cellKey(effects[i].cell));
+      });
+    }
+    return out;
+  }
+
   isOff(cell: Cell): boolean {
     return this.findOnWire(cell)?.off ?? false;
   }
@@ -593,6 +640,18 @@ export function loadMul(count: number, fit: number): number {
   return Math.max(LOAD_MIN, 1 - LOAD_PENALTY * 2 ** (k - 1));
 }
 
+// 공격력 배율을 올리는 효과 파츠(형태 파츠의 고유 배율은 뺀다).
+export const raisesMul = (p: PartDef) => !p.form && (p.mod?.damageMul ?? 1) > 1;
+
+// 와이어 효과 파츠 중 걸리는 배율 파츠의 번호(가장 큰 것, 같으면 앞의 것). 없으면 -1.
+export function topMulIndex(effects: PartDef[]): number {
+  let top = -1;
+  effects.forEach((e, i) => {
+    if (raisesMul(e) && (top < 0 || e.mod!.damageMul! > effects[top].mod!.damageMul!)) top = i;
+  });
+  return top;
+}
+
 export function combine(
   effects: PartDef[],
   boostBonus = 0,
@@ -606,9 +665,16 @@ export function combine(
   // 예: 공격력 +3이면 타이머 13, 이동 9.1, 처치 52.
   let add = 0;
   let mul = 1;
+  // 공격력 배율을 올리는 파츠(형태 제외)는 겹치지 않는다: 한 와이어에서 가장 큰 배율 하나만 걸린다(사용자 결정).
+  // 배율을 깎는 쪽(×1 미만)은 그대로 모두 곱한다.
+  const top = topMulIndex(effects);
+  effects.forEach((e, i) => {
+    if (i !== top && raisesMul(e)) return;
+    mul *= e.mod?.damageMul ?? 1;
+  });
   for (const m of [...effects.map((e) => e.mod ?? {}), extra]) {
     add += m.damageAdd ?? 0;
-    mul *= m.damageMul ?? 1;
+    if (m === extra) mul *= m.damageMul ?? 1;
     a.speed *= m.speedMul ?? 1;
     a.range *= m.rangeMul ?? 1;
     a.size *= m.sizeMul ?? 1;

@@ -7,7 +7,6 @@ import type { Board } from './board';
 export interface ShopHandlers {
   buy(i: number): void;
   reroll(): void;
-  expand(): void;
   lock(): void;
   levelUp(): void;
   repair(): void;
@@ -35,7 +34,7 @@ export interface Hp {
 }
 
 
-export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers): void {
+export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers, board: Board): void {
   const head = el('div', 'shop-head');
   head.append(
     el('strong', '', run.wave === 0 ? '출발 준비' : '상점'),
@@ -64,10 +63,8 @@ export function renderShop(root: HTMLElement, run: Run, hp: Hp, h: ShopHandlers)
   const reroll = el('button', 'tool', free ? `새로고침 무료(${run.freeRerolls}번)` : `새로고침 ${rerollPrice(run.rerolls)}골드`) as HTMLButtonElement;
   reroll.disabled = !free && run.gold < rerollPrice(run.rerolls);
   reroll.addEventListener('click', h.reroll);
-  const step = run.nextStep();
-  const expand = el('button', 'tool', step ? `판 확장 ${step.rows}x${step.cols} ${step.price}골드` : '판 최대 크기') as HTMLButtonElement;
-  expand.disabled = !step || run.gold < step.price;
-  expand.addEventListener('click', h.expand);
+  // 판 칸: 판의 잠긴 칸을 눌러 하나씩 산다(사용자 결정).
+  const expand = el('span', 'tool cell-buy', board.closedCount() ? `판 칸 ${run.cellPrice()}골드 · 잠긴 칸을 누른다` : '판 최대 크기');
   const lock = el('button', `tool${run.locked ? ' on' : ''}`, run.locked ? '🔒 상점 고정 중' : '🔓 상점 고정') as HTMLButtonElement;
   lock.title = '켜 두면 다음 상점에서도 안 산 파츠가 그대로 남는다';
   lock.addEventListener('click', h.lock);

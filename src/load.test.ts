@@ -31,8 +31,8 @@ describe('wire load', () => {
     const two = build(['sniper', 'burn', 'explode', 'overdrive', 'power']);
     const a = activate(one, at(0, 0))!.attack;
     expect(a.damage).toBeCloseTo(activate(two, at(0, 0))!.attack.damage);
-    // 공격력 +3을 더하고 과출력 ×1.8, 저격 ×2.2를 곱한다.
-    expect(a.damage).toBeCloseTo(13 * 1.8 * 2.2 * loadMul(5, 4));
+    // 공격력 +3, 과출력 +2, 저격 +2를 더하고, 배율은 겹치지 않아 가장 큰 저격 ×1.6만 곱한다.
+    expect(a.damage).toBeCloseTo(17 * 1.6 * loadMul(5, 4));
     expect(a.burnCoef).toBeCloseTo(0.65);
     expect(one.loadOf(at(0, 0))).toMatchObject({ count: 5, fit: 4 });
   });

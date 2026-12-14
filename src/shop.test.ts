@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from './board';
 import { ALL_PARTS, PARTS, PART_BY_ID, TEST_ONLY_PARTS, gradePart } from './parts';
-import { BOARD_STEPS, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice, convertOf, convertPrice, ENCHANT_PRICE, MAINT_ENCHANTS } from './shop';
+import { cellPrice, startBoard, PRICE_OVERRIDE, Run, SHOP_LEVELS, gradeOdds, partPrice, rerollPrice, sellPrice, repairPrice, upgradeOf, upgradePrice, convertOf, convertPrice, ENCHANT_PRICE, MAINT_ENCHANTS } from './shop';
 import { PART_VALUE } from './values';
 
 const seq = (...xs: number[]) => {
@@ -13,7 +13,7 @@ describe('graded parts', () => {
   it('grows only upsides for the upgraded grade, leaving downsides alone', () => {
     const od = gradePart(PART_BY_ID.get('overdrive')!, 1);
     expect(od.id).toBe('overdrive+');
-    expect(od.mod!.damageMul).toBeCloseTo(1 + 0.8 * 1.2);
+    expect(od.mod!.damageMul).toBeCloseTo(1 + 0.4 * 1.2);
     expect(od.mod!.rate).toBeCloseTo(-0.3);
   });
 
@@ -92,18 +92,30 @@ describe('Run', () => {
     expect(run.rerolls).toBe(0);
   });
 
-  it('expands the board step by step and keeps parts in place', () => {
+  it('starts with the middle 3x3 open and buys closed cells one by one, each costing more', () => {
     const run = new Run();
-    const board = new Board(3, 3);
-    board.set(1, 0, 'in-timer');
-    board.set(1, 1, 'rapid');
-    board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
+    const board = startBoard();
+    expect(board.closedCount()).toBe(16);
+    expect(board.inBounds(0, 0)).toBe(false);
+    board.set(0, 0, 'power');
+    expect(board.get(0, 0)).toBeNull();
+    board.set(2, 1, 'in-timer');
+    expect(board.setWire({ r: 2, c: 1 }, [{ r: 2, c: 0 }])).toBe(false);
+    run.gold = cellPrice(0) - 1;
+    expect(run.buyCell(board, 2, 0)).toBe(false);
     run.gold = 1000;
-    for (let i = 1; i < BOARD_STEPS.length; i++) expect(run.expand(board)).toBe(true);
-    expect(run.expand(board)).toBe(false);
-    expect([board.rows, board.cols]).toEqual([5, 5]);
-    expect(board.get(1, 1)?.id).toBe('rapid');
-    expect(board.wire({ r: 1, c: 0 })).toEqual([{ r: 1, c: 1 }]);
+    expect(run.buyCell(board, 2, 1)).toBe(false);
+    expect(run.buyCell(board, 2, 0)).toBe(true);
+    expect(run.gold).toBe(1000 - cellPrice(0));
+    expect(board.setWire({ r: 2, c: 1 }, [{ r: 2, c: 0 }])).toBe(true);
+    expect(run.cellPrice()).toBe(cellPrice(1));
+    expect(cellPrice(1)).toBeGreaterThan(cellPrice(0));
+    // 떨어진 칸도 원하는 대로 살 수 있다.
+    expect(run.buyCell(board, 0, 4)).toBe(true);
+    let total = cellPrice(0) + cellPrice(1);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (board.isClosed(r, c)) { total += run.cellPrice(); expect(run.buyCell(board, r, c)).toBe(true); }
+    expect(board.closedCount()).toBe(0);
+    expect(total).toBeGreaterThan(140);
   });
 
   it('sells inventory parts', () => {
@@ -176,7 +188,7 @@ describe('part upgrade at the maintenance node', () => {
     expect(PART_BY_ID.get('shotgun++')!.mod!.extraCount).toBe(4);
     expect(PART_BY_ID.get('omni++')!.mod!.omni).toBe(6);
     expect(PART_BY_ID.get('in-timer++')!.damage).toBe(14);
-    expect(PART_BY_ID.get('overdrive++')!.mod!.damageMul).toBeCloseTo(1 + 0.8 * 1.4);
+    expect(PART_BY_ID.get('overdrive++')!.mod!.damageMul).toBeCloseTo(1 + 0.4 * 1.4);
     expect(PART_BY_ID.get('overdrive++')!.mod!.rate).toBe(PART_BY_ID.get('overdrive')!.mod!.rate);
     expect(partPrice('rapid++')).toBeGreaterThanOrEqual(partPrice('rapid+'));
   });

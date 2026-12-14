@@ -44,7 +44,8 @@ export const nodeLevel = (zone: number, row: number) => zone * 7 + 1 + Math.roun
 
 // 정예(임시): 적 체력 ×1.3, 적 수 ×1.4, 통과 골드 ×3.
 // 지금은 지도에 나오지 않는다(사용자 결정: 데이터만 남기고 나중에 추가). 전투 칸 변이가 그 역할을 대신한다.
-export const ELITE = { hp: 1.3, budget: 1.4, gold: 3 };
+// 정예 골드 배율: 수입 줄이기로 3 → 2(사용자 요청, 임시).
+export const ELITE = { hp: 1.3, budget: 1.4, gold: 2 };
 // 휴식(임시): 최대 체력의 40% 회복. 구역을 넘어가면 체력을 모두 회복한다.
 export const REST_HEAL = 0.4;
 

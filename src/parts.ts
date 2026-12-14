@@ -336,7 +336,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '저',
     desc: '한 발이 강하고 빠르지만 느리게 쏜다.',
-    mod: { damageMul: 2.2, speedMul: 1.6, rangeMul: 1.3, rate: -0.5 },
+    // 배율 파츠는 공격력 +3과 비슷한 DPS가 되게 배율을 낮추고 고정 공격력을 넣었다(사용자 요청, 임시: ×2.2 → ×1.6 +2).
+    mod: { damageMul: 1.6, damageAdd: 2, speedMul: 1.6, rangeMul: 1.3, rate: -0.5 },
   },
   {
     id: 'shotgun',
@@ -376,7 +377,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '과',
     desc: '공격이 크게 강해지지만 느리게 쏜다.',
-    mod: { damageMul: 1.8, rate: -0.3 },
+    // 임시: ×1.8 → ×1.4 +2(사용자 요청).
+    mod: { damageMul: 1.4, damageAdd: 2, rate: -0.3 },
   },
   {
     id: 'long',
@@ -400,7 +402,8 @@ export const PARTS: PartDef[] = [
     kind: 'effect',
     icon: '차',
     desc: '오래 모아 크고 강하게 쏜다.',
-    mod: { rate: -0.8, damageMul: 2.5, sizeMul: 1.3 },
+    // 임시: ×2.5 → ×1.6 +4(사용자 요청).
+    mod: { rate: -0.8, damageMul: 1.6, damageAdd: 4, sizeMul: 1.3 },
   },
   {
     id: 'repeat',
@@ -432,8 +435,9 @@ export const PARTS: PartDef[] = [
     name: '무작위',
     kind: 'effect',
     icon: '무',
-    desc: '방향이 제멋대로 흔들리는 대신 매우 강하다. 유도를 붙이면 흔들린 탄이 적에게 휘어 간다.',
-    mod: { scatter: 0.6, damageMul: 2 },
+    desc: '방향이 제멋대로 흔들리지만 탄이 적 쪽으로 조금 휘어 가고 강해진다.',
+    // 흔들려 빗나가기만 해서 유도를 넣고 배율을 낮췄다(사용자 요청, 임시: ×2 → ×1.15 +1, 유도 2).
+    mod: { scatter: 0.6, damageMul: 1.15, damageAdd: 1, homing: 2 },
   },
   {
     id: 'accelshot',

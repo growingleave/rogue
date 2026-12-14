@@ -3,7 +3,7 @@ import { Board } from './board';
 import { DummyField } from './field';
 import { Game } from './game';
 import { Input } from './input';
-import { REPAIR, Run, rollOffer } from './shop';
+import { REPAIR, Run, rollOffer, startBoard } from './shop';
 import { renderMaint, renderShop, type Owned } from './shopui';
 import { renderReward } from './rewardui';
 import { MUTATIONS, NO_MODS, fieldMods } from './mutations';
@@ -130,11 +130,11 @@ function startGame(): void {
   $('note').textContent = '게임 모드: 갈림길 지도에서 다음 칸을 골라 나아간다. 전투 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
 
   const run = new Run();
-  // 시작 판: 3x3, 타이머 + 속사(임시).
-  const board = new Board(3, 3);
-  board.set(1, 0, 'in-timer');
-  board.set(1, 1, 'rapid');
-  board.setWire({ r: 1, c: 0 }, [{ r: 1, c: 1 }]);
+  // 시작 판: 5x5 중 가운데 3x3이 열림, 타이머 + 속사(임시).
+  const board = startBoard();
+  board.set(2, 1, 'in-timer');
+  board.set(2, 2, 'rapid');
+  board.setWire({ r: 2, c: 1 }, [{ r: 2, c: 2 }]);
 
   const director = new WaveDirector();
   director.useStand = false;
@@ -162,7 +162,11 @@ function startGame(): void {
   // 정비 칸에서 고른 인챈트(run.enchantOffers의 번호).
   let maintEnchant: number | null = null;
 
-  const ui = mountUI(roots, board, g, { run, onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
+  const ui = mountUI(roots, board, g, {
+    run,
+    buyCell: (r, c) => phase === 'shop' && run.buyCell(board, r, c),
+    cellPrice: () => (phase === 'shop' ? run.cellPrice() : null),
+    onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
 
   director.onGold = (n) => {
@@ -444,15 +448,9 @@ function startGame(): void {
         g.hp = Math.min(g.maxHp, g.hp + g.maxHp * REPAIR.heal);
         drawShop();
       },
-      expand: () => {
-        if (run.expand(board)) {
-          ui.rebuild();
-          drawShop();
-        }
-      },
       close: closeShop,
       preview: (id) => ui.preview(id),
-    });
+    }, board);
   }
 
   function refreshAll(): void {

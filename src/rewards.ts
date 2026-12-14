@@ -51,10 +51,11 @@ export function rewardText(r: Reward): string {
 // 보상 종류 확률(임시, 모두 같은 비율).
 export const REWARD_KINDS: RewardKind[] = ['gold', 'upgrade', 'heal', 'parts', 'pick', 'enchant', 'maxhp', 'reroll', 'shoplevel'];
 
-// 변이가 없으면 보상도 없다. 골드·회복은 변이가 많을수록 커진다(임시: 골드 (4 + 난이도) × 변이 수, 회복 15% × 변이 수).
+// 변이가 없으면 보상도 없다. 골드·회복은 변이가 많을수록 커진다(임시: 골드 (3 + 난이도/2) × 변이 수, 회복 15% × 변이 수).
+// 골드는 수입 줄이기로 (4 + 난이도)에서 낮췄다(사용자 요청).
 export function rollReward(level: number, mutations: number, rng: () => number): Reward | null {
   if (mutations <= 0) return null;
   const kind = REWARD_KINDS[Math.floor(rng() * REWARD_KINDS.length)];
-  const amount = kind === 'gold' ? Math.round((4 + level) * mutations) : kind === 'heal' ? 0.15 * mutations : 0;
+  const amount = kind === 'gold' ? Math.round((3 + level / 2) * mutations) : kind === 'heal' ? 0.15 * mutations : 0;
   return { kind, amount };
 }

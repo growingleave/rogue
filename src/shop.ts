@@ -1,5 +1,6 @@
 // 상점과 한 판의 상태(골드, 보유 파츠, 판 확장). 모든 수치는 임시값.
-import type { Board } from './board';
+import { Board } from './board';
+import { BOARD_SIZE } from './tuning';
 import { ENCHANT_IDS, PARTS, PART_BY_ID, baseId, gradable, inShop, keepEnchant, splitEnchant, withEnchant, type EnchantId, type Grade } from './parts';
 import { PART_VALUE } from './values';
 
@@ -31,22 +32,29 @@ export function partPrice(id: string): number {
 // 상점에서 판 파츠를 되팔면 받는 골드: 가격의 절반.
 export const sellPrice = (id: string) => Math.floor(partPrice(id) / 2);
 
-// 판 확장 순서와 가격. 3x3에서 시작해 5x5까지.
-export const BOARD_STEPS: { rows: number; cols: number; price: number }[] = [
-  { rows: 3, cols: 3, price: 0 },
-  { rows: 3, cols: 4, price: 15 },
-  { rows: 4, cols: 4, price: 25 },
-  { rows: 4, cols: 5, price: 40 },
-  { rows: 5, cols: 5, price: 60 },
-];
+// 판: 5x5 가운데 3x3이 열린 채 시작하고, 상점에서 닫힌 칸을 하나씩 골라 산다(사용자 결정).
+// 칸 가격(임시): 6골드에서 시작해 살 때마다 1골드씩 오른다. 16칸을 모두 사면 216골드(전에는 4단계 140골드).
+export const START_CELLS = { r: 1, c: 1, size: 3 };
+export const CELL_PRICE = { base: 6, step: 1 };
+export const cellPrice = (bought: number) => CELL_PRICE.base + CELL_PRICE.step * bought;
+
+// 게임 모드 시작 판(가운데 3x3만 열림).
+export function startBoard(): Board {
+  const board = new Board(BOARD_SIZE, BOARD_SIZE);
+  const open: { r: number; c: number }[] = [];
+  for (let r = 0; r < START_CELLS.size; r++) for (let c = 0; c < START_CELLS.size; c++) open.push({ r: START_CELLS.r + r, c: START_CELLS.c + c });
+  board.openOnly(open);
+  return board;
+}
 
 // 상점 레벨: 골드로 올리면 상점에 나오는 파츠 수가 늘어난다(임시: 레벨마다 1장, 최대 8장).
+// 가격은 사용자 요청으로 올렸다(12·22·35·50 → 15·28·45·65, 임시).
 export const SHOP_LEVELS: { offers: number; price: number }[] = [
   { offers: 4, price: 0 },
-  { offers: 5, price: 12 },
-  { offers: 6, price: 22 },
-  { offers: 7, price: 35 },
-  { offers: 8, price: 50 },
+  { offers: 5, price: 15 },
+  { offers: 6, price: 28 },
+  { offers: 7, price: 45 },
+  { offers: 8, price: 65 },
 ];
 
 export const rerollPrice = (rerolls: number) => 2 + rerolls;
@@ -71,12 +79,14 @@ export function upgradeOf(id: string): string | null {
   return p.grade === 1 ? `${baseId(p)}++` : `${p.id}+`;
 }
 
-// 강화 가격(임시): 원래 파츠 가격의 절반, 최소 3골드. + → ++는 ×1.5.
+// 강화 가격(임시): 원래 파츠 가격 ×0.8, 최소 4골드. + → ++는 ×1.6.
+// 모든 파츠를 ++로 만들기 쉬워 사용자 요청으로 올렸다(가격의 절반·최소 3, ++ ×1.5에서).
+export const UPGRADE_COST = { rate: 0.8, min: 4, second: 1.6 };
 export const upgradePrice = (id: string) => {
   const p = PART_BY_ID.get(id);
   if (!p) return 0;
-  const base = Math.max(3, Math.round(partPrice(baseId(p)) / 2));
-  return p.grade === 1 ? Math.round(base * 1.5) : base;
+  const base = Math.max(UPGRADE_COST.min, Math.round(partPrice(baseId(p)) * UPGRADE_COST.rate));
+  return p.grade === 1 ? Math.round(base * UPGRADE_COST.second) : base;
 };
 
 // 상점 수리(임시): 최대 체력의 10% 회복. 6골드에서 시작해 같은 상점에서 살 때마다 3골드씩 오른다.
@@ -111,9 +121,12 @@ export interface Offer {
   sold: boolean;
 }
 
+export const COEF_WEIGHT = 0.25;
+
 export function rollOffer(wave: number, rng: () => number): Offer {
   const pool = PARTS.filter(inShop);
-  const weights = pool.map((p) => (p.coefScale !== undefined ? 0.5 : 1));
+  // 계수 배율 파츠(증폭기·반전기)는 덜 나온다(사용자 요청으로 0.5 → 0.25, 임시).
+  const weights = pool.map((p) => (p.coefScale !== undefined ? COEF_WEIGHT : 1));
   const total = weights.reduce((a, b) => a + b, 0);
   let pick = rng() * total;
   let part = pool[0];
@@ -144,7 +157,8 @@ export const ENCHANT_PRICE = 15;
 export class Run {
   gold = START_GOLD;
   wave = 0;
-  step = 0;
+  // 산 판 칸 수.
+  cellsBought = 0;
   rerolls = 0;
   // 이번 상점에서 수리를 산 횟수.
   repairs = 0;
@@ -231,16 +245,17 @@ export class Run {
     return true;
   }
 
-  nextStep(): (typeof BOARD_STEPS)[number] | null {
-    return BOARD_STEPS[this.step + 1] ?? null;
+  cellPrice(): number {
+    return cellPrice(this.cellsBought);
   }
 
-  expand(board: Board): boolean {
-    const next = this.nextStep();
-    if (!next || this.gold < next.price) return false;
-    this.gold -= next.price;
-    this.step++;
-    board.resize(next.rows, next.cols);
+  // 닫힌 칸 하나를 산다.
+  buyCell(board: Board, r: number, c: number): boolean {
+    const price = this.cellPrice();
+    if (!board.onGrid(r, c) || !board.isClosed(r, c) || this.gold < price) return false;
+    this.gold -= price;
+    this.cellsBought++;
+    board.openCell(r, c);
     return true;
   }
 

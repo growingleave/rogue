@@ -40,8 +40,8 @@ describe('field mutations', () => {
 
   it('gives no reward without mutations, and more gold or healing with more mutations', () => {
     expect(rollReward(5, 0, () => 0)).toBeNull();
-    expect(rollReward(5, 1, () => 0)).toEqual({ kind: 'gold', amount: 9 });
-    expect(rollReward(5, 3, () => 0)!.amount).toBe(27);
+    expect(rollReward(5, 1, () => 0)).toEqual({ kind: 'gold', amount: 6 });
+    expect(rollReward(5, 3, () => 0)!.amount).toBe(17);
     expect(rollReward(5, 2, () => 0.25)).toEqual({ kind: 'heal', amount: 0.3 });
   });
 

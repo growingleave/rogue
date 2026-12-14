@@ -192,6 +192,9 @@ export interface UIRoots {
 export interface UIOptions {
   run?: Run;
   onChange?: () => void;
+  // 잠긴 판 칸 사기(게임 모드 상점). cellPrice가 null이면 지금은 살 수 없다.
+  buyCell?: (r: number, c: number) => boolean;
+  cellPrice?: () => number | null;
 }
 
 export interface UIController {
@@ -221,6 +224,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
   let wiring = false;
   let wireFrom: Cell | null = null;
   let picked: Cell | null = null;
+  // 사려고 한 번 누른 잠긴 칸. 한 번 더 누르면 산다.
+  let buyAt: Cell | null = null;
   let drag: Drag | null = null;
   // 범위 미리보기용: 마우스가 올라간 칸, 방금 파츠를 놓은 칸.
   let hover: Cell | null = null;
@@ -377,7 +382,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     clearDrop();
     if (!d.dragged) {
       onTap(d.start);
-    } else if (d.mode === 'move' && !board.get(d.last.r, d.last.c)) {
+    } else if (d.mode === 'move' && board.inBounds(d.last.r, d.last.c) && !board.get(d.last.r, d.last.c)) {
       board.move(d.start, d.last);
       picked = d.last;
       placedAt = null;
@@ -458,7 +463,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     d.dragged = !same(cell, d.start);
     clearDrop();
     if (d.dragged) {
-      cellEls[cell.r][cell.c].classList.add(board.get(cell.r, cell.c) ? 'drop-bad' : 'drop');
+      cellEls[cell.r][cell.c].classList.add(board.get(cell.r, cell.c) || !board.inBounds(cell.r, cell.c) ? 'drop-bad' : 'drop');
     }
     paintRange();
   }
@@ -497,6 +502,19 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   function onTap(cell: Cell): void {
     previewId = null;
+    if (board.isClosed(cell.r, cell.c)) {
+      if (locked || opts.cellPrice?.() == null) return;
+      if (buyAt && same(buyAt, cell)) {
+        if (!opts.buyCell?.(cell.r, cell.c)) return;
+        buyAt = null;
+        refresh();
+        opts.onChange?.();
+        return;
+      }
+      buyAt = cell;
+      return refresh();
+    }
+    buyAt = null;
     const part = board.get(cell.r, cell.c);
     if (locked) {
       picked = part && !(picked && same(picked, cell)) ? cell : null;
@@ -555,9 +573,19 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     if (picked && !board.get(picked.r, picked.c)) picked = null;
     if (wireFrom && board.get(wireFrom.r, wireFrom.c)?.kind !== 'input') wireFrom = null;
     const candidates = wiring ? wireCandidates() : [];
+    // 한 와이어에 공격력 배율 파츠가 둘 이상이면 가장 큰 것만 걸린다. 걸리지 않는 칸에 알림을 붙인다.
+    const ignored = board.ignoredMuls();
     for (let r = 0; r < board.rows; r++) {
       for (let c = 0; c < board.cols; c++) {
         const el = cellEls[r][c];
+        if (board.isClosed(r, c)) {
+          const price = locked ? null : (opts.cellPrice?.() ?? null);
+          const pick = !!buyAt && buyAt.r === r && buyAt.c === c;
+          el.className = `cell closed${pick ? ' buy-pick' : ''}${price !== null && run && run.gold < price ? ' poor' : ''}`;
+          el.replaceChildren();
+          if (price !== null) el.append(...(pick ? [span('cell-price', `${price}골드`), span('cell-price', '구매?')] : [span('cell-price', `+${price}`)]));
+          continue;
+        }
         const part = board.get(r, c);
         const isPicked = !!picked && picked.r === r && picked.c === c;
         const isSource = wiring && !!wireFrom && wireFrom.r === r && wireFrom.c === c;
@@ -572,6 +600,12 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
           const badge = weightBadge(part);
           if (badge) el.append(badge);
           if (off) el.append(span('off-tag', '효과 없음'));
+          else if (ignored.has(`${r},${c}`)) {
+            el.classList.add('mul-off');
+            const tag = span('off-tag', '배율 중복');
+            tag.title = '한 와이어에 공격력 배율 파츠가 둘 이상이면 가장 큰 배율 하나만 걸린다. 이 파츠는 배율을 뺀 나머지만 작동한다.';
+            el.append(tag);
+          }
           const syn = board.synergyAt({ r, c });
           if (syn && synergyShown(syn.syn) && syn.active) el.classList.add('syn-on');
           if (part.kind === 'input') {
@@ -646,6 +680,9 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
       const extra: (string | StatLine)[] = summary ? summary.extra : [];
       if (scale !== 1 && part.kind !== 'input' && part.coefScale === undefined) {
         extra.unshift(`배율 ×${Number(scale.toFixed(2))} 적용 중 (위 수치에 이미 반영됨)`);
+      }
+      if (board.ignoredMuls().has(`${picked.r},${picked.c}`)) {
+        extra.unshift({ text: '배율 중복: 이 와이어에 더 큰 공격력 배율 파츠가 있어 이 파츠의 배율은 걸리지 않는다', tone: 'bad' });
       }
       const hint = locked ? '웨이브 중에는 판을 바꿀 수 없다.' : '';
       const pickedSyn = part.kind === 'input' ? board.synergiesOn(picked) : [board.synergyAt(picked)];
@@ -903,7 +940,7 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
     const rect = grid.getBoundingClientRect();
     const c = Math.floor(((e.clientX - rect.left) / rect.width) * board.cols);
     const r = Math.floor(((e.clientY - rect.top) / rect.height) * board.rows);
-    return board.inBounds(r, c) ? { r, c } : null;
+    return board.onGrid(r, c) ? { r, c } : null;
   }
 
   function center(p: Cell): string {

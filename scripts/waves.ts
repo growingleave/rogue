@@ -1,7 +1,7 @@
 // 적 체력 곡선 점검: 웨이브마다 필요한 DPS와, 그때까지 모은 골드로 살 수 있는 기준 빌드의 DPS를 비교한다.
 // 실행: npm run waves
 import type { Board } from '../src/board';
-import { partPrice, BOARD_STEPS, START_GOLD } from '../src/shop';
+import { partPrice, cellPrice, START_GOLD } from '../src/shop';
 import { BOSSES, isBossKind } from '../src/bosses';
 import { ENEMIES, LAST_WAVE, clearBonus, hpScale, isBossWave, planWave, waveDuration } from '../src/waves';
 import { at, dps } from './bench';
@@ -68,7 +68,9 @@ const BUILDS: Build[] = [
 
 function costOf(b: Build): number {
   const parts = b.parts.reduce((s, [, , id]) => s + partPrice(id), 0) - partPrice('in-timer') - partPrice('rapid');
-  const board = BOARD_STEPS.slice(1, b.board + 1).reduce((s, x) => s + x.price, 0);
+  // 예전 판 확장 단계(3x4·4x4·4x5·5x5)만큼 칸을 산 값: 3·7·11·16칸.
+  const cells = [0, 3, 7, 11, 16][b.board];
+  const board = Array.from({ length: cells }, (_, i) => cellPrice(i)).reduce((s, x) => s + x, 0);
   return parts + board;
 }
 

@@ -30,9 +30,9 @@ export const PART_VALUE: Record<string, number> = {
   'in-graze': 0.9, // 가정: 초당 0.3번 일어남
   'in-graze+': 1.17, // 가정: 초당 0.3번 일어남
   'in-graze-': 0.675, // 가정: 초당 0.3번 일어남
-  'sniper': 0.416,
-  'sniper+': 1.011,
-  'sniper-': 0.109,
+  'sniper': 0.268, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'sniper+': 0.426, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'sniper-': 0.201, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
   'shotgun': 0.615,
   'shotgun+': 1.713,
   'shotgun-': -0.063,
@@ -45,18 +45,18 @@ export const PART_VALUE: Record<string, number> = {
   'power': 0.268,
   'power+': 0.426,
   'power-': 0.201,
-  'overdrive': 0.085,
-  'overdrive+': 0.412,
-  'overdrive-': -0.058,
+  'overdrive': 0.268, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'overdrive+': 0.426, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'overdrive-': 0.201, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
   'long': 0.106,
   'long+': 0.142,
   'long-': 0.053,
   'mini': 0.419,
   'mini+': 1.232,
   'mini-': 0.289,
-  'charge': 0.308,
-  'charge+': 0.981,
-  'charge-': -0.013,
+  'charge': 0.268, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'charge+': 0.426, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'charge-': 0.201, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
   'repeat': 0.653,
   'repeat+': 0.983,
   'repeat-': 0.477,
@@ -66,9 +66,9 @@ export const PART_VALUE: Record<string, number> = {
   'omni': 0.688,
   'omni+': 1.678,
   'omni-': 0.164,
-  'wild': -0.094,
-  'wild+': 0.292,
-  'wild-': -0.187,
+  'wild': 0.268, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'wild+': 0.426, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
+  'wild-': 0.201, // 임시: 공격력 +3과 DPS를 맞춰(사용자 요청) 공격력 값을 씀. npm run values로 다시 잰다.
   'accelshot': 0.064,
   'accelshot+': 0.094,
   'accelshot-': 0.046,

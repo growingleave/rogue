@@ -81,7 +81,10 @@ export const damageScale = (n: number) => 1 + 0.06 * (n - 1);
 export const waveBudget = (n: number) => Math.round(2.5 * (8 + 4 * n));
 export const waveDuration = (n: number) => Math.min(20 + 2 * n, 45);
 // 웨이브를 넘기면 받는 골드.
-export const clearBonus = (n: number) => 3 + n;
+// 웨이브 완료 골드. 뒤로 갈수록 골드가 넘쳐 과성장해서 늘어나는 폭을 절반으로 줄였다(사용자 요청, 임시: 3 + n → 3 + n/2).
+export const clearBonus = (n: number) => 3 + Math.round(n / 2);
+// 적 처치 골드 배율(사용자 요청으로 수입 줄이기, 임시).
+export const KILL_GOLD = 0.7;
 
 export interface Spawn {
   kind: EnemyKind | BossKind;
@@ -505,7 +508,7 @@ export class WaveDirector implements Director {
     this.states.delete(f.id);
     if (!st || !this.active) return;
     this.kills++;
-    const g = ENEMIES[st.kind].gold;
+    const g = ENEMIES[st.kind].gold * KILL_GOLD;
     const gold = Math.floor(g) + (this.rng() < g - Math.floor(g) ? 1 : 0);
     if (gold > 0 && !this.crowd) {
       this.onGold(gold);

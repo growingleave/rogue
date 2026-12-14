@@ -30,16 +30,18 @@ describe('ranges', () => {
 });
 
 describe('coefficient scaling', () => {
-  it('multiplies every shown change: +80% becomes +160% when doubled', () => {
+  it('multiplies every shown change: +40% becomes +80% when doubled', () => {
     const od = PART_BY_ID.get('overdrive')!;
     const doubled = scalePart(od, 2).mod!;
-    expect(doubled.damageMul).toBeCloseTo(2.6);
+    expect(doubled.damageMul).toBeCloseTo(1.8);
+    expect(doubled.damageAdd).toBeCloseTo(4);
     expect(doubled.rate).toBeCloseTo(-0.6);
     const flipped = scalePart(od, -1).mod!;
-    expect(flipped.damageMul).toBeCloseTo(0.2);
+    expect(flipped.damageMul).toBeCloseTo(0.6);
+    expect(flipped.damageAdd).toBeCloseTo(-2);
     expect(flipped.rate).toBeCloseTo(0.3);
     const halved = scalePart(od, 0.5).mod!;
-    expect(halved.damageMul).toBeCloseTo(1.4);
+    expect(halved.damageMul).toBeCloseTo(1.2);
     expect(halved.rate).toBeCloseTo(-0.15);
   });
 
@@ -74,17 +76,18 @@ describe('coefficient scaling', () => {
     b.set(1, 1, 'overdrive');
     b.setWire(at(0, 1), [at(1, 1)]);
     b.set(1, 0, 'scale-up');
-    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(26);
+    // 과출력 ×1.4 +2 → 2배: ×1.8 +4.
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo((10 + 4) * 1.8);
     expect(intervalOf(b, at(0, 1))).toBeCloseTo(1.6);
     b.set(1, 0, null);
     // 오른쪽이 아니면(아래·대각선) 효과가 없다.
     b.set(2, 1, 'scale-up');
     b.set(2, 2, 'scale-up');
-    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(18);
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo((10 + 2) * 1.4);
     b.set(2, 1, null);
     b.set(2, 2, null);
     b.set(1, 0, 'scale-flip');
-    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo(2);
+    expect(activate(b, at(0, 1))!.attack.damage).toBeCloseTo((10 - 2) * 0.6);
     expect(intervalOf(b, at(0, 1))).toBeCloseTo(1 / 1.3);
   });
 
@@ -224,7 +227,7 @@ describe('statLines', () => {
       { text: '5번', cls: 'speed' },
     ]);
     // 공격 속도 감소: "공격 속도"는 공격 속도 색, 값은 나쁨(빨강).
-    expect(statLines(PART_BY_ID.get('sniper')!)[1].marks).toEqual([
+    expect(statLines(PART_BY_ID.get('sniper')!)[2].marks).toEqual([
       { text: '공격 속도', cls: 'speed' },
       { text: '×0.67', cls: 'bad' },
     ]);
@@ -235,7 +238,8 @@ describe('statLines', () => {
   it('lists every modifier of an effect as a change, marking upsides good and downsides bad', () => {
     const tt = (id: string) => statLines(PART_BY_ID.get(id)!).map(({ text, tone }) => ({ text, tone }));
     expect(tt('sniper')).toEqual([
-      { text: '공격력 배율 ×2.2', tone: 'good' },
+      { text: '공격력 +2', tone: 'good' },
+      { text: '공격력 배율 ×1.6', tone: 'good' },
       { text: '공격 속도 배율 ×0.67', tone: 'bad' },
       { text: '탄속 +60%', tone: 'good' },
       { text: '사거리 +30%', tone: 'good' },
@@ -246,8 +250,8 @@ describe('statLines', () => {
     ]);
     expect(tt('power')).toEqual([{ text: '공격력 +3', tone: 'good' }]);
     // 능력치 이름은 능력치 색, 값은 좋음/나쁨 색.
-    expect(statLines(PART_BY_ID.get('sniper')!).map((l) => l.marks?.[0].cls)).toEqual(['power', 'speed', 'velocity', 'range']);
-    expect(statLines(PART_BY_ID.get('sniper')!)[2].marks![1]).toEqual({ text: '+60%', cls: 'good' });
+    expect(statLines(PART_BY_ID.get('sniper')!).map((l) => l.marks?.[0].cls)).toEqual(['power', 'power', 'speed', 'velocity', 'range']);
+    expect(statLines(PART_BY_ID.get('sniper')!)[3].marks![1]).toEqual({ text: '+60%', cls: 'good' });
     expect(tt('accel')).toContainEqual({ text: '범위 안 입력 파츠 공격 속도 배율 ×1.33', tone: 'good' });
     expect(statLines(PART_BY_ID.get('cooler')!).length).toBeGreaterThan(0);
     expect(statLines(PART_BY_ID.get('laser')!).find((l) => l.text.startsWith('무게'))?.tone).toBe('bad');
@@ -255,7 +259,7 @@ describe('statLines', () => {
 
   it('doubles every shown number under a doubling scaler', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
-    expect(lines).toEqual(['공격력 배율 ×2.6', '공격 속도 배율 ×0.63']);
+    expect(lines).toEqual(['공격력 +4', '공격력 배율 ×1.8', '공격 속도 배율 ×0.63']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
     expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.5', tone: 'bad' });
   });
@@ -335,7 +339,7 @@ describe('activate', () => {
     b.set(2, 0, 'boost');
     b.set(3, 3, 'boost');
     b.setWire(at(1, 0), [at(1, 1)]);
-    expect(activate(b, at(1, 0))!.attack.damage).toBeCloseTo(10 * 2.2 * 1.6);
+    expect(activate(b, at(1, 0))!.attack.damage).toBeCloseTo((10 + 2) * 1.6 * 1.6);
   });
 });
 
@@ -411,9 +415,23 @@ describe('damage multipliers', () => {
     // 입력 계수: 이동(7) 9.1, 처치(40) 52.
     expect(combine([PART_BY_ID.get('power')!], 0, 7).damage).toBeCloseTo(9.1);
     expect(combine([PART_BY_ID.get('power')!], 0, 40).damage).toBeCloseTo(52);
-    // 배율 아이템과 감소는 모두 곱한다.
-    expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(10 * 2.2 * 0.6);
-    expect(dmg(['sniper', 'overdrive'])).toBeCloseTo(10 * 2.2 * 1.8);
-    expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(13 * 1.5 * 2.2);
+    // 감소(×1 미만)와 형태 배율은 모두 곱한다.
+    expect(dmg(['sniper', 'shotgun'])).toBeCloseTo(12 * 1.6 * 0.6);
+    expect(dmg(['strike', 'sniper', 'power'])).toBeCloseTo(15 * 1.5 * 1.6);
+    // 공격력 배율을 올리는 파츠는 겹치지 않는다: 가장 큰 배율 하나만(저격 ×1.6 > 과출력 ×1.4). 고정 증가는 모두 더한다.
+    expect(dmg(['sniper', 'overdrive'])).toBeCloseTo(14 * 1.6);
+    expect(dmg(['overdrive', 'sniper', 'charge'])).toBeCloseTo(18 * 1.6);
+  });
+
+  it('marks the multiplier parts that do not apply because a bigger one is on the same wire', () => {
+    const b = new Board(1, 5);
+    b.set(0, 0, 'in-timer');
+    b.set(0, 1, 'overdrive');
+    b.set(0, 2, 'sniper');
+    b.set(0, 3, 'shotgun');
+    b.setWire(at(0, 0), [at(0, 1), at(0, 2), at(0, 3)]);
+    expect([...b.ignoredMuls()]).toEqual(['0,1']);
+    b.set(0, 2, null);
+    expect(b.ignoredMuls().size).toBe(0);
   });
 });
