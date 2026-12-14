@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { Board } from './board';
+import { Board, intervalOf } from './board';
 import { Game, type Director } from './game';
 import { ALL_PARTS } from './parts';
 import { Run } from './shop';
-import { SKILL, SkillRunner, skillStats, type CharId, type StartId } from './skills';
+import { SKILL, SkillRunner, UP, UPGRADES, skillStats, type CharId, type StartId, type UpId } from './skills';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 
 beforeAll(() => {
@@ -204,5 +204,227 @@ describe('charge', () => {
     expect(skill.gauge).toBeCloseTo(4 * SKILL.boost.gain);
     expect(skill.use(game, null)).toBe(true);
     expect(skill.rateMul()).toBeCloseTo(1 / (1 + 2 * SKILL.boost.per));
+  });
+});
+
+describe('skill upgrades', () => {
+  const up = (char: CharId, start: StartId, ids: UpId[], spots: { x: number; y: number; hp: number }[] = [], wire: [number, number, string][] = []) => {
+    const t = setup(char, start, spots, wire);
+    for (const id of ids) t.skill.addUpgrade(id);
+    return t;
+  };
+
+  it('offers 3 unowned upgrades of the character and every pool entry works on its own', () => {
+    const { skill } = up('parry', 'long', ['double']);
+    const offers = skill.offer(3, () => 0);
+    expect(offers.length).toBe(3);
+    expect(offers.some((u) => u.id === 'double')).toBe(false);
+    expect(offers.every((u) => UPGRADES.parry.includes(u))).toBe(true);
+    expect(UPGRADES.turret.length + UPGRADES.parry.length + UPGRADES.charge.length).toBe(26);
+  });
+
+  // ---- 포탑 ----
+  it('entrench, close call and escort speed up the board while turrets stand', () => {
+    const plain = up('turret', 'armored', []);
+    const ups = up('turret', 'armored', ['entrench', 'escort', 'closecall']);
+    for (const t of [plain, ups]) {
+      run(t.game, 0.05);
+      t.skill.use(t.game, { x: 220, y: 300 });
+      run(t.game, 5);
+    }
+    expect(plain.skill.rateMul(plain.game)).toBe(1);
+    // 진지 구축 최대 + 호위 거리 거의 최대(포탑이 바로 옆).
+    expect(ups.skill.rateMul(ups.game)).toBeCloseTo(1 / (1 + UP.entrench.max + UP.escort.rate), 2);
+  });
+
+  it('repair heals nearby turrets; graze repair heals on grazes', () => {
+    const { game, skill } = up('turret', 'armored', ['repair', 'grazefix']);
+    run(game, 0.05);
+    skill.use(game, { x: 260, y: 300 });
+    const t = skill.turrets[0];
+    t.hp = 10;
+    run(game, 1);
+    expect(t.hp).toBeCloseTo(10 + UP.repair.heal, 0);
+    const hp = t.hp;
+    game.player.x = 900;
+    game.shootAtPlayer(t.x - 60, t.y + 30, 0, 400, 5);
+    run(game, 0.3);
+    expect(t.hp).toBeCloseTo(hp + UP.grazefix.heal, 0);
+  });
+
+  it('rebuild cuts the cooldown when a turret breaks', () => {
+    const { game, skill } = up('turret', 'armored', ['rebuild']);
+    run(game, 0.05);
+    skill.use(game, { x: 300, y: 300 });
+    const before = skill.cooldown;
+    skill.turrets[0].hp = 1;
+    game.shootAtPlayer(skill.turrets[0].x - 30, 300, 0, 600, 10);
+    run(game, 0.1);
+    expect(skill.turrets.length).toBe(0);
+    expect(skill.cooldown).toBeLessThan(before - UP.rebuild.cut + 0.2);
+  });
+
+  it('aggro: enemies near a turret chase it instead of the player', () => {
+    const { game, skill } = up('turret', 'armored', ['aggro'], [{ x: 500, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    skill.use(game, { x: 420, y: 300 });
+    expect(game.chaseTarget(game.foes[0])).toBe(skill.turrets[0]);
+    game.foes[0].x = 900;
+    expect(game.chaseTarget(game.foes[0])).toBe(game.player);
+  });
+
+  it('light turret: shorter cooldown, less hp', () => {
+    const a = up('turret', 'armored', []);
+    const b = up('turret', 'armored', ['light']);
+    const s = a.skill.stats()!;
+    expect(b.skill.fullCooldown(s)).toBeCloseTo(a.skill.fullCooldown(s) * UP.light.cooldown);
+    expect(b.skill.turretHp(s)).toBeCloseTo(a.skill.turretHp(s) * UP.light.hp);
+  });
+
+  it('link line between two turrets hurts enemies on it', () => {
+    // 판에서 타이머를 빼서 연결선 피해만 잰다.
+    const { game, skill, board } = up('turret', 'armored', ['link'], [{ x: 330, y: 300, hp: 1e6 }]);
+    board.set(1, 0, null);
+    run(game, 0.05);
+    skill.use(game, { x: 330, y: 200 });
+    skill.charges = 1;
+    skill.use(game, { x: 330, y: 400 });
+    const hp0 = game.foes[0].hp;
+    run(game, 1);
+    expect(hp0 - game.foes[0].hp).toBeCloseTo(UP.link.dps, -1);
+  });
+
+  it('install shock pushes and stuns enemies', () => {
+    const { game, skill } = up('turret', 'armored', ['shockwave'], [{ x: 420, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    skill.use(game, { x: 400, y: 300 });
+    expect(game.foes[0].x).toBeGreaterThan(470);
+    expect(game.foes[0].stunUntil).toBeGreaterThan(game.time);
+  });
+
+  it('recall removes the nearest turret and refunds cooldown', () => {
+    const { game, skill } = up('turret', 'armored', ['recall']);
+    run(game, 0.05);
+    skill.use(game, { x: 300, y: 300 });
+    const cd = skill.cooldown;
+    expect(skill.recall(game)).toBe(true);
+    expect(skill.turrets.length).toBe(0);
+    expect(skill.cooldown).toBeCloseTo(Math.max(0, cd - skill.fullCooldown(skill.stats()!) * UP.recall.refund));
+  });
+
+  // ---- 패링 ----
+  it('double impact counts a parry as 2 hurts; momentum raises board damage', () => {
+    const { game, skill } = up('parry', 'long', ['double', 'momentum'], [{ x: 420, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    skill.use(game, null);
+    game.shootAtPlayer(230, 300, Math.PI, 600, 10);
+    run(game, 0.05);
+    expect(skill.momentumLeft).toBeGreaterThan(0);
+    const a = { damage: 10 } as never as import('./board').AttackSpec;
+    skill.modify(a);
+    expect(a.damage).toBeCloseTo(10 * (1 + UP.momentum.damage));
+  });
+
+  it('absorb turns blocked damage into a shield that soaks later hits', () => {
+    const { game, skill } = up('parry', 'long', ['absorb']);
+    run(game, 0.05);
+    skill.use(game, null);
+    game.shootAtPlayer(230, 300, Math.PI, 600, 20);
+    run(game, 0.05);
+    expect(skill.shield).toBeCloseTo(10);
+    run(game, 1);
+    game.hurtPlayer(6);
+    expect(game.hp).toBe(game.maxHp);
+    expect(skill.shield).toBeCloseTo(4);
+  });
+
+  it('auto parry blocks one hit every few seconds', () => {
+    const { game, skill } = up('parry', 'long', ['autoparry']);
+    run(game, 0.05);
+    game.hurtPlayer(10);
+    expect(game.hp).toBe(game.maxHp);
+    expect(skill.autoCd).toBeGreaterThan(0);
+    game.hurtPlayer(10);
+    expect(game.hp).toBe(game.maxHp - 10);
+  });
+
+  it('blade / beam wiring lets the skill wire reach 6 cells', () => {
+    const { board, skill } = up('parry', 'long', []);
+    const path = [at(0, 1), at(0, 2), at(0, 3), at(0, 4)];
+    expect(board.setWire(at(0, 0), path)).toBe(false);
+    skill.addUpgrade('bladewire');
+    expect(board.setWire(at(0, 0), path)).toBe(true);
+  });
+
+  it('combo: using it again soon hits harder', () => {
+    const { game, skill } = up('parry', 'blade', ['combo'], [{ x: 240, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    skill.use(game, null);
+    const first = 1e6 - game.foes[0].hp;
+    run(game, 2);
+    const hp = game.foes[0].hp;
+    skill.use(game, null);
+    expect(hp - game.foes[0].hp).toBeCloseTo(first * (1 + UP.combo.per));
+  });
+
+  // ---- 충전 ----
+  it('capacity raises the limit and release damage; fixed output adds damage per shot', () => {
+    const { game, skill } = up('charge', 'volley', ['capacity', 'fixed'], [{ x: 400, y: 300, hp: 1e6 }]);
+    expect(skill.limit(skill.stats()!)).toBe(SKILL.charge.limit + UP.capacity.limit);
+    run(game, 1.05);
+    skill.use(game, { x: 400, y: 300 });
+    run(game, 0.8);
+    expect(1e6 - game.foes[0].hp).toBeCloseTo(10 * (1 + UP.capacity.damage) + UP.fixed.shot, 0);
+  });
+
+  it('recoil pushes enemies and gives short invulnerability; cool shield gives a shield', () => {
+    const { game, skill } = up('charge', 'boost', ['recoil', 'coolshield'], [{ x: 250, y: 300, hp: 1e6 }]);
+    run(game, 2.05);
+    const n = skill.amount();
+    skill.use(game, null);
+    expect(game.invuln).toBeGreaterThan(0);
+    expect(game.foes[0].x).toBeGreaterThan(300);
+    expect(skill.shield).toBeCloseTo(n * UP.coolshield.per);
+  });
+
+  it('stacking boost raises board rate for the rest of the fight', () => {
+    const { game, skill } = up('charge', 'volley', ['stackboost']);
+    run(game, 1.05);
+    skill.use(game, null);
+    expect(skill.rateMul()).toBeCloseTo(1 / (1 + UP.stackboost.per));
+    skill.reset();
+    expect(skill.rateMul()).toBe(1);
+  });
+
+  it('recharge: kills add to the charge', () => {
+    const { game, skill } = up('charge', 'beam', ['recharge'], [{ x: 900, y: 300, hp: 1 }]);
+    run(game, 0.05);
+    const g0 = skill.gauge;
+    game.damage(game.foes[0], 5, '#fff', 'test', 'test');
+    expect(skill.gauge).toBeCloseTo(g0 + UP.recharge.gain);
+  });
+
+  it('efficient: rate load debuff is halved', () => {
+    const { board, skill } = up('charge', 'volley', []);
+    board.set(2, 0, 'power');
+    board.set(3, 0, 'power');
+    board.loadExtra = 10;
+    board.setWire(at(1, 0), [at(2, 0), at(3, 0)]);
+    board.setLoadStat(at(1, 0), 'rate');
+    const load = board.loadOf(at(1, 0)).mul;
+    const before = intervalOf(board, at(1, 0));
+    skill.addUpgrade('efficient');
+    expect(intervalOf(board, at(1, 0))).toBeCloseTo(before * (load / (1 - (1 - load) / 2)));
+  });
+
+  it('surplus: board damage up while the store is full', () => {
+    const { game, skill } = up('charge', 'volley', ['surplus']);
+    const a = { damage: 10 } as never as import('./board').AttackSpec;
+    skill.modify(a);
+    expect(a.damage).toBe(10);
+    run(game, SKILL.charge.limit + 0.5);
+    const b = { damage: 10 } as never as import('./board').AttackSpec;
+    skill.modify(b);
+    expect(b.damage).toBeCloseTo(10 * (1 + UP.surplus.damage));
   });
 });

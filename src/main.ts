@@ -183,7 +183,7 @@ async function startGame(): Promise<void> {
     run,
     buyCell: (r, c) => phase === 'shop' && run.buyCell(board, r, c),
     cellPrice: () => (phase === 'shop' ? run.cellPrice() : null),
-    skillInfo: () => skillLines(board, char.id, start.id),
+    skillInfo: () => skillLines(board, g.skill!),
     onChange: () => (phase === 'shop' ? drawShop() : phase === 'maint' ? drawMaint() : phase === 'reward' ? drawReward() : phase === 'map' ? drawMap() : undefined) });
   running = () => phase === 'fight';
 
@@ -213,9 +213,21 @@ async function startGame(): Promise<void> {
     }
     g.floater(g.player.x, g.player.y - 40, node.kind === 'boss' ? '보스 처치!' : '통과!', '#ffd76a');
     run.wave = level;
-    if (got) openReward(got, level);
-    else toShop();
+    const next = () => (got ? openReward(got, level) : toShop());
+    // 보스를 잡으면 스킬 강화 3장 중 1장(사용자 결정: 보스 뒤에만).
+    if (node.kind === 'boss') void pickUpgrade().then(next);
+    else next();
   };
+
+  async function pickUpgrade(): Promise<void> {
+    const sk = g.skill!;
+    const offers = sk.offer();
+    if (offers.length === 0) return;
+    setPhase('reward');
+    const i = await pickCards($('pick'), `${char.name} 스킬 강화`, '보스 처치 보상: 하나를 고른다.', offers.map((u) => ({ name: u.name, desc: u.desc, tag: '스킬 강화' })));
+    sk.addUpgrade(offers[i].id);
+    ui.refresh();
+  }
 
   function toShop(): void {
     reward = null;
@@ -507,7 +519,7 @@ async function startGame(): Promise<void> {
   }
 
   // 개발 서버에서만: 브라우저 자동 확인용으로 게임 상태를 꺼내 둔다.
-  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, run, board, pick, openReward, map: () => map } });
+  if (import.meta.env.DEV) Object.assign(window, { __rogue: { game: g, run, board, pick, openReward, pickUpgrade, map: () => map } });
   watchSize();
   g.resize();
   g.resetPlayer();

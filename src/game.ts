@@ -577,9 +577,17 @@ export class Game {
   hurtPlayer(amount: number): void {
     if (this.invuln > 0 || this.hp <= 0) return;
     // 패링 중에는 맞지 않는다.
-    if (this.skill?.blocksHurt(this)) return;
+    if (this.skill?.blocksHurt(this, amount)) return;
     // 견고 인챈트: 판에 붙은 수만큼 받는 피해가 준다.
     amount *= this.field.hurt * Math.max(ENCHANT.sturdyMin, 1 - ENCHANT.sturdy * this.board.countEnchant('sturdy'));
+    // 보호막(흡수·냉각 보호막)이 먼저 받는다.
+    const left = this.skill ? this.skill.absorb(amount) : amount;
+    if (left < amount) this.floater(this.player.x, this.player.y - 34, `보호막 ${Math.round(amount - left)}`, '#8fd3ff');
+    amount = left;
+    if (amount <= 0) {
+      this.invuln = INVULN_TIME;
+      return;
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.invuln = INVULN_TIME;
     // 포탑 캐릭터의 피격 입력은 포탑 기준으로 센다.
@@ -772,12 +780,13 @@ export class Game {
         .filter((c) => this.board.get(c.r, c.c)!.trigger === 'damage')
         .map(cellKey),
     );
+    const rate = this.skill?.rateMul(this) ?? 1;
     for (const cell of this.board.inputs()) {
       const part = this.board.get(cell.r, cell.c)!;
       const me = cellKey(cell);
       const k = `${me}:${part.id}`;
       live.add(k);
-      const cd = intervalOf(this.board, cell) * (this.skill?.rateMul() ?? 1);
+      const cd = intervalOf(this.board, cell) * rate;
       let need = cd;
       let gain = dt;
       if (part.trigger === 'move') {
@@ -886,6 +895,11 @@ export class Game {
   fireAll(): void {
     for (const cell of this.board.inputs()) this.fire(cell);
     for (const k of this.progress.keys()) this.progress.set(k, 0);
+  }
+
+  // 적이 쫓아갈 자리(어그로 강화면 포탑일 수 있다).
+  chaseTarget(f: Foe): Pos {
+    return this.skill?.chaseTarget(f, this) ?? this.player;
   }
 
   // 화면 좌표(캔버스 px) → 월드 좌표.
@@ -1919,6 +1933,7 @@ export class Game {
       d.dead = true;
       this.kills++;
       this.director.onKill?.(d, this);
+      this.skill?.onKill();
       if (source) this.killEnchants(d, source);
     }
   }

@@ -1,6 +1,9 @@
 // 스킬 버튼: 폰은 오른쪽 아래 버튼(짧게 누르면 자동 조준, 끌면 조준선, 버튼으로 되돌려 떼면 취소).
 // 크롬북·PC는 스페이스나 E를 누르고 있는 동안 마우스로 겨누고, 떼면 쓴다(Esc는 취소).
 import type { Game, Pos } from './game';
+import { UP } from './skills';
+
+const RECALL_HOLD = UP.recall.hold;
 
 const DEAD = 26;
 // 버튼에서 끈 거리(px)를 월드 거리로 늘리는 배수(지점 조준).
@@ -30,6 +33,11 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
       game.skill.preview = null;
       return;
     }
+    // 회수 강화: R로 가장 가까운 포탑을 거둬들인다.
+    if (e.code === 'KeyR' && !e.repeat) {
+      game.skill.recall(game);
+      return;
+    }
     if (!isKey(e) || e.repeat) return;
     e.preventDefault();
     keyAim = true;
@@ -42,7 +50,7 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     game.skill.use(game, mouseWorld());
   });
 
-  let drag: { id: number; ox: number; oy: number; aiming: boolean; dx: number; dy: number } | null = null;
+  let drag: { id: number; ox: number; oy: number; aiming: boolean; dx: number; dy: number; t: number } | null = null;
   const dragAim = (): Pos | null => {
     if (!drag || !game.skill) return null;
     const len = Math.hypot(drag.dx, drag.dy);
@@ -56,7 +64,7 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     e.preventDefault();
     e.stopPropagation();
     const r = btn.getBoundingClientRect();
-    drag = { id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, aiming: false, dx: 0, dy: 0 };
+    drag = { id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, aiming: false, dx: 0, dy: 0, t: performance.now() };
     btn.setPointerCapture(e.pointerId);
   });
   btn.addEventListener('pointermove', (e) => {
@@ -78,6 +86,8 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     if (cancel || !active()) return;
     // 끌었다가 버튼으로 되돌려 떼면 취소.
     if (d.aiming && !at) return;
+    // 회수 강화: 끌지 않고 길게 누르면 가장 가까운 포탑을 거둬들인다.
+    if (!d.aiming && performance.now() - d.t >= RECALL_HOLD * 1000 && game.skill.recall(game)) return;
     game.skill.use(game, d.aiming ? at : null);
   };
   btn.addEventListener('pointerup', (e) => end(e, false));

@@ -186,6 +186,10 @@ export class Board {
   loadExtra = 0;
   // 도박 인챈트: 이번 전투에서 칸마다 뽑은 장점 배율(전투 밖에서는 비어 있다).
   gamble = new Map<string, number>();
+  // 스킬 칸 와이어 길이 한도(칼날 배선·광선 배선 강화로 늘어난다).
+  skillWireMax = SKILL_WIRE;
+  // 효율 변환 강화: 공격 속도에 건 와이어 부하 디버프가 절반.
+  rateLoadRelief = false;
   // 아직 사지 않은 칸(게임 모드). 닫힌 칸에는 파츠·와이어를 둘 수 없고 범위에도 들지 않는다.
   private closed = new Set<string>();
 
@@ -341,7 +345,7 @@ export class Board {
   canWire(input: Cell, path: Cell[]): boolean {
     const src = this.get(input.r, input.c);
     if (!isSource(src)) return false;
-    if (src!.kind === 'skill' && path.length > SKILL_WIRE) return false;
+    if (src!.kind === 'skill' && path.length > this.skillWireMax) return false;
     const me = cellKey(input);
     const seen = new Set<string>([me]);
     let prev = input;
@@ -777,6 +781,6 @@ export function intervalOf(board: Board, input: Cell): number {
   // 와이어 부하를 공격 속도에 걸면 공격 횟수에 그대로 곱한다: +20%면 1.2배 자주, −20%면 0.8배(쿨타임 ×1.25),
   // −80%면 0.2배(쿨타임 ×5). 공격력에 걸 때와 초당 피해가 같게 변한다.
   const load = board.loadOf(input);
-  if (load.stat === 'rate') mul /= load.mul;
+  if (load.stat === 'rate') mul /= load.mul < 1 && board.rateLoadRelief ? 1 - (1 - load.mul) / 2 : load.mul;
   return (part!.cooldown ?? 1) * mul;
 }

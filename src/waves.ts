@@ -386,8 +386,10 @@ export class WaveDirector implements Director {
     if (f.stunUntil > game.time) return;
     const def = ENEMIES[st.kind];
     const dmg = damageScale(this.wave) * game.weakFactor(f);
-    const px = game.player.x;
-    const py = game.player.y;
+    // 쫓는 자리: 보통 플레이어, 어그로 강화면 가까운 포탑.
+    const chase = game.chaseTarget(f);
+    const px = chase.x;
+    const py = chase.y;
     const dist = Math.hypot(px - f.x, py - f.y);
     const toward = Math.atan2(py - f.y, px - f.x);
     let angle = toward;
@@ -449,7 +451,7 @@ export class WaveDirector implements Director {
           if (st.t <= 0) {
             f.dead = true;
             game.blasts.push({ x: f.x, y: f.y, radius: BOMB_RADIUS, life: 0.35, color: 'rgb(255, 90, 60)' });
-            if (Math.hypot(px - f.x, py - f.y) <= BOMB_RADIUS + PLAYER_RADIUS) game.hurtPlayer(20 * dmg);
+            if (Math.hypot(game.player.x - f.x, game.player.y - f.y) <= BOMB_RADIUS + PLAYER_RADIUS) game.hurtPlayer(20 * dmg);
           }
         } else if (dist < f.r + PLAYER_RADIUS + 30) {
           st.state = 'fuse';
@@ -464,7 +466,7 @@ export class WaveDirector implements Director {
     f.y += Math.sin(angle) * speed * dt;
     f.x = Math.min(Math.max(f.x, f.r), game.worldW - f.r);
     f.y = Math.min(Math.max(f.y, f.r), game.worldH - f.r);
-    if (def.contact > 0 && Math.hypot(px - f.x, py - f.y) <= f.r + PLAYER_RADIUS) game.hurtPlayer(def.contact * dmg);
+    if (def.contact > 0 && Math.hypot(game.player.x - f.x, game.player.y - f.y) <= f.r + PLAYER_RADIUS) game.hurtPlayer(def.contact * dmg);
   }
 
   // 적끼리 겹치지 않게 살짝 밀어낸다. 보스는 밀리지 않는다.
