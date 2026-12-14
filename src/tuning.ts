@@ -61,7 +61,8 @@ export const POISON_TIME = 4;
 export const POISON_STACKS = 5;
 export const MARK_TIME = 3;
 export const EMBER_TIME = 2;
-export const EMBER_RADIUS = 40;
+// 잔불 바닥 반경: 40 → 30(사용자 요청으로 군중 피해를 줄이고 계수를 올림, 임시).
+export const EMBER_RADIUS = 30;
 export const SLOW_TIME = 2;
 export const SHOCK_RANGE = 130;
 export const BOUNCE_RANGE = 300;

@@ -64,7 +64,7 @@ describe('coefficient scaling', () => {
   });
 
   it('scales additive coefficients and boost bonuses linearly', () => {
-    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 90, explodeCoef: 0.3 });
+    expect(scalePart(PART_BY_ID.get('explode')!, 2).mod).toEqual({ explodeRadius: 70, explodeCoef: 0.7 });
     expect(scalePart(PART_BY_ID.get('boost')!, 2).boostDamage).toBeCloseTo(0.6);
     expect(scalePart(PART_BY_ID.get('boost')!, -1).boostDamage).toBeCloseTo(-0.3);
     expect(scalePart(PART_BY_ID.get('accel')!, 2).accelRate).toBeCloseTo(0.66);
@@ -261,7 +261,7 @@ describe('statLines', () => {
     const lines = statLines(scalePart(PART_BY_ID.get('overdrive')!, 2)).map((l) => l.text);
     expect(lines).toEqual(['공격력 +4', '공격력 배율 ×1.8', '공격 속도 배율 ×0.63']);
     const flipped = statLines(scalePart(PART_BY_ID.get('explode')!, -1));
-    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.15', tone: 'bad' });
+    expect(flipped).toContainEqual({ text: '폭발 피해 = 공격력 × -0.35', tone: 'bad' });
   });
 });
 
