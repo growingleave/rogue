@@ -34,7 +34,7 @@ export const CHARACTERS: CharDef[] = [
     starts: [
       { id: 'armored', name: '장갑 포대', desc: '포탑 체력 ×2, 포탑에서 나가는 피해 +20%. 대신 설치 쿨타임 ×1.5.' },
       { id: 'evasive', name: '회피 기동', desc: '포탑이 가까운 적과 탄을 스스로 피해 움직이고, 적이 멀어지면 다시 다가간다(이동 입력이 산다).' },
-      { id: 'overload', name: '과부하 포탑', desc: '포탑 체력이 초당 20%씩 닳는다. 포탑 체력이 닳을수록 판 공격 속도 증가(최대 +80%). 다 닳으면 터져 주위에 피해(스킬 칸의 명중 효과가 실린다).' },
+      { id: 'overload', name: '과부하 포탑', desc: '포탑 체력이 저절로 닳아 8초면 다 닳는다. 포탑 체력이 닳을수록 판 공격 속도 증가(최대 +80%). 다 닳으면 터져 주위에 피해(스킬 칸의 명중 효과가 실린다).' },
     ],
   },
   {
@@ -180,7 +180,7 @@ export const SKILL = {
   armored: { hp: 2, damage: 1.2, cooldown: 1.5 },
   evasive: { speed: 110, sense: 100, keep: 220 },
   // rate: 체력이 0에 가까울 때의 판 공격 속도 증가(체력이 닳은 비율만큼 오른다).
-  overload: { rate: 0.8, drain: 0.2, blast: 90, coef: 4 },
+  overload: { rate: 0.8, drain: 1 / 8, blast: 90, coef: 4 },
   parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 80, swing: 110, swingCoef: 1, repeatDelay: 0.25, reflectCoef: 1, reflectSpeed: 1.5, reflectMinSpeed: 320, reflectLife: 1.5 },
   counter: { cooldown: 1.5 },
   long: { window: 2, windowMax: 1.2 },
@@ -244,7 +244,7 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
       `어그로: 포탑 둘레 ${UP.aggro.range} 안의 적은 포탑을 노린다(보스 제외)`,
       `설치 충격 범위 ${Math.round(SKILL.turret.shock * s.size)} · 피해 ${fix(s.power * 10 * SKILL.turret.shockCoef)}`,
     );
-    if (start === 'overload') out.push(`판 공격 속도: 포탑 체력이 닳을수록 증가(최대 +${SKILL.overload.rate * 100}%) · 포탑 체력 초당 −${SKILL.overload.drain * 100}% · 터질 때 피해 ${fix(s.power * 10 * SKILL.overload.coef)} · 범위 ${Math.round(SKILL.overload.blast * s.size)}`);
+    if (start === 'overload') out.push(`판 공격 속도: 포탑 체력이 닳을수록 증가(최대 +${SKILL.overload.rate * 100}%) · 포탑 체력이 ${fix(1 / SKILL.overload.drain)}초면 다 닳음 · 터질 때 피해 ${fix(s.power * 10 * SKILL.overload.coef)} · 범위 ${Math.round(SKILL.overload.blast * s.size)}`);
     out.push('사거리·개수·성격 파츠: 효과 없음');
   } else if (char === 'parry') {
     out.push(
