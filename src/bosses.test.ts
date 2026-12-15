@@ -455,6 +455,10 @@ describe('bosses', () => {
     expect(b.submerged).toBe(true);
     const live = () => (game as unknown as { live(): unknown[] }).live().includes(b);
     expect(live()).toBe(false);
+    // 던지기 전에 18개의 날아갈 길을 먼저 보여 준다.
+    while (!d.bosses.hazards.some((h) => h.kind === 'aim') && guard++ < 60 * 10) step(1 / 60);
+    expect(d.bosses.hazards.filter((h) => h.kind === 'aim').length).toBe(18);
+    expect(spears(d).filter((h) => h.group > 0).length).toBe(0);
     while (br.state === 'ring' && guard++ < 60 * 20) step(1 / 60);
     const g1 = spears(d).filter((h) => h.group === 1);
     const g2 = spears(d).filter((h) => h.group === 2);
@@ -473,10 +477,12 @@ describe('bosses', () => {
     expect(spears(d).filter((h) => h.state === 'warn' && h.group === 1).length).toBe(18);
     expect(spears(d).filter((h) => h.group > 1 && h.state !== 'stuck').length).toBe(0);
     guard = 0;
+    // 앞 묶음이 돌아오기 시작하고 잠깐 뒤, 앞 묶음이 다 돌아오기 전에 다음 묶음 경고가 뜬다.
+    while (!spears(d).some((h) => h.group === 2 && h.state === 'warn') && guard++ < 60 * 10) step(1 / 60);
+    expect(spears(d).some((h) => h.group === 1 && h.state === 'back')).toBe(true);
     while (spears(d).some((h) => h.group === 1) && guard++ < 60 * 10) step(1 / 60);
     step(1 / 60);
     expect(spears(d).filter((h) => h.group === 2 && (h.state === 'warn' || h.state === 'back')).length).toBe(18);
-    expect(spears(d).filter((h) => h.group === 3 && h.state !== 'stuck').length).toBe(0);
     guard = 0;
     while (spears(d).some((h) => h.group === 2) && guard++ < 60 * 10) step(1 / 60);
     step(1 / 60);

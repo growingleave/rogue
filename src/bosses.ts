@@ -164,7 +164,8 @@ const LANCE = {
   wind: 0.1,
   aimWarn: 0.45,
   gap: 0.05,
-  speed: 430,
+  // 날아가는 속도(사용자 요청으로 430 → 600, 임시).
+  speed: 600,
   // 사정거리(사용자 요청으로 430 → 2배). 벽에 닿으면 벽에 박힌다.
   dist: 860,
   dmg: 10,
@@ -172,7 +173,10 @@ const LANCE = {
   hitR: 8,
   // 박힌 창이 이만큼 쌓이면 회수.
   recallAt: 12,
-  recallWarn: 0.9,
+  // 회수 경고 시간, 원형 투척에서 앞 묶음 경고가 끝난 뒤 다음 묶음 경고까지(사용자 요청: 회수 사이를 짧게.
+  // 예전에는 0.9초 경고 + 앞 묶음이 다 돌아올 때까지 기다림, 임시).
+  recallWarn: 0.7,
+  recallGap: 0.15,
   // 사용자 요청으로 720에서 조금 빠르게.
   recallSpeed: 900,
   recallDmg: 12,
@@ -193,12 +197,15 @@ const LANCE = {
   slashLife: 0.35,
   land: 0.6,
   sweepDmg: 20,
-  // 원형 투척: 무적으로 준비, 20도 간격 18개를 3번(사용자 요청), 사이 간격.
+  // 원형 투척: 무적으로 준비, 20도 간격 18개를 3번(사용자 요청).
   // 두 번째는 10도 돌려 첫 번째의 빈틈 가운데로, 세 번째는 5도 돌려 남은 빈틈 가운데로(임시).
-  ringWind: 0.6,
+  // 던지기마다 날아갈 길을 ringAim초 먼저 보여 주고(사용자 요청), 던진 뒤 ringGap초 뒤 다음 예고
+  // (사용자 요청으로 던지기 사이를 줄임: 예전 0.6초 → 예고 포함 0.45초, 임시).
+  ringWind: 0.3,
   ringStep: Math.PI / 9,
   ringTurns: [0, Math.PI / 18, Math.PI / 36],
-  ringGap: 0.6,
+  ringAim: 0.4,
+  ringGap: 0.05,
   ringDist: 940,
 };
 const LANCE_COLOR = '#f2d27a';
@@ -295,6 +302,8 @@ interface Brain {
   groups?: number[];
   // 창날 군주: 예고한 던지기 방향(예고가 끝나면 이 방향으로 던진다).
   aimed?: number[];
+  // 원형 투척의 기준 방향(첫 묶음을 던질 때 정해 두고, 다음 묶음은 여기서 돌린다).
+  ringBase?: number;
 }
 
 export class BossFight {
@@ -1120,24 +1129,42 @@ export class BossFight {
         return still;
       }
       case 'recall': {
-        // 돌아오는 창이 다 들어오면 다음 묶음(원형 투척의 다음 18개) 또는 걷기.
-        if (mine().some((h) => h.state === 'warn' || h.state === 'back')) return still;
-        const next = b.groups?.shift();
-        if (next !== undefined) {
+        // 앞 묶음의 경고가 끝나 돌아오기 시작하면 잠깐(recallGap) 뒤 다음 묶음(원형 투척의 다음 18개) 경고.
+        // 남은 묶음이 없으면 다 돌아온 뒤 걷기.
+        if (mine().some((h) => h.state === 'warn')) {
+          b.cd = LANCE.recallGap;
+          return still;
+        }
+        if (b.groups?.length) {
+          if (b.cd > 0) return still;
+          const next = b.groups.shift();
           recall((h) => h.group === next);
           return still;
         }
+        if (mine().some((h) => h.state === 'back')) return still;
         b.state = 'walk';
         b.t = LANCE.walk;
         return still;
       }
       case 'ring': {
         if (b.cd > 0) return still;
-        // 20도 간격 18개, 묶음마다 앞 공격의 빈틈 가운데로 돌려서.
+        // 20도 간격 18개, 묶음마다 앞 공격의 빈틈 가운데로 돌려서. 먼저 날아갈 길을 예고하고 그대로 던진다.
         const group = LANCE.ringTurns.length + 1 - b.count;
-        const off = LANCE.ringTurns[group - 1];
-        const n = Math.round((Math.PI * 2) / LANCE.ringStep);
-        for (let i = 0; i < n; i++) spear(toward + off + i * LANCE.ringStep, LANCE.ringDist, group);
+        if (!b.aimed) {
+          if (group === 1) b.ringBase = toward;
+          const off = LANCE.ringTurns[group - 1];
+          const n = Math.round((Math.PI * 2) / LANCE.ringStep);
+          b.aimed = [];
+          for (let i = 0; i < n; i++) {
+            const a = (b.ringBase ?? toward) + off + i * LANCE.ringStep;
+            b.aimed.push(a);
+            this.hazards.push({ kind: 'aim', owner: f.id, x: f.x, y: f.y, angle: a, len: reach(f.x, f.y, a, LANCE.ringDist, game), life: LANCE.ringAim });
+          }
+          b.cd = LANCE.ringAim;
+          return still;
+        }
+        for (const a of b.aimed) spear(a, LANCE.ringDist, group);
+        b.aimed = undefined;
         b.count--;
         if (b.count > 0) {
           b.cd = LANCE.ringGap;
