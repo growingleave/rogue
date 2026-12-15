@@ -3,7 +3,7 @@
 import { PLAYER_RADIUS, type Foe, type Game } from './game';
 import { PLAYER_SPEED } from './tuning';
 
-export type BossKind = 'core' | 'crusher' | 'fortress' | 'mother' | 'clone' | 'diver';
+export type BossKind = 'core' | 'crusher' | 'fortress' | 'mother' | 'clone' | 'diver' | 'lancer';
 
 export interface BossDef {
   name: string;
@@ -27,6 +27,8 @@ export const BOSSES: Record<BossKind, BossDef> = {
   // 잠수 보스(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 2구역 보스 수준(웨이브 13)으로 맞춘다.
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
   diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 30, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
+  // 창날 군주(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 웨이브 13 기준(임시).
+  lancer: { name: '창날 군주', hp: 520, speed: 55, r: 34, contact: 22, gold: 30, color: '#e8c45a', sides: 5, desc: '창을 던져 바닥에 박고, 박힌 창을 한꺼번에 회수한다. 하늘로 올라 경고선을 따라 휩쓴다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
 };
 
@@ -36,7 +38,7 @@ export const bossOfWave = (n: number): BossKind => BOSS_OF_WAVE[n] ?? 'core';
 export const waveOfBoss = (k: BossKind): number => Number(Object.keys(BOSS_OF_WAVE).find((w) => BOSS_OF_WAVE[+w] === k) ?? 5);
 export const isBossKind = (k: string): k is BossKind => k in BOSSES;
 // 보스 시험 메뉴: 보스 웨이브의 보스들 + 시험 중인 새 보스(웨이브 13 = 2구역 보스 난이도).
-export const BOSS_TESTS: [BossKind, number][] = [...Object.entries(BOSS_OF_WAVE).map(([w, k]): [BossKind, number] => [k, Number(w)]), ['diver', 13]];
+export const BOSS_TESTS: [BossKind, number][] = [...Object.entries(BOSS_OF_WAVE).map(([w, k]): [BossKind, number] => [k, Number(w)]), ['diver', 13], ['lancer', 13]];
 
 const PHASES = [0.66, 0.33];
 
@@ -143,6 +145,54 @@ const DIVE = {
 };
 const WATER = '#6fc8ff';
 
+// 창날 군주(사용자 기획, 수치는 모두 임시).
+// 던지기(사용자 설명): 플레이어 쪽으로 창 3개(서로 30도), 2단계부터 5개(각도 유지). 창은 사라지지 않고 일정 거리를 날아간 뒤 바닥에 박힌다.
+//   한 번의 패턴에서 1~3번 던진다.
+// 회수(사용자 설명): 바닥에 박힌 창이 많아지면, 창마다 보스까지 돌아올 길을 경고로 보여 준 뒤 창들이 보스에게 돌아온다.
+// 하늘 휩쓸기(2단계부터, 사용자 설명): 하늘로 날아올라 맵에 경고선 여러 개 → 보스가 경고선을 빠르게 지나가며 피해.
+// 원형 투척(3단계, 사용자 설명): 잠시 무적이 되어 360도로 창 18개(20도 간격) → 10도 돌려 한 번 더(앞 공격의 빈틈 가운데로)
+//   → 먼저 던진 18개 회수 → 다음 18개 회수.
+const LANCE = {
+  spread: Math.PI / 6,
+  count1: 3,
+  count2: 5,
+  throwsMin: 1,
+  throwsMax: 3,
+  // 던지기 전 잠깐 멈칫(예고), 던지는 간격.
+  wind: 0.45,
+  gap: 0.7,
+  speed: 430,
+  dist: 430,
+  dmg: 10,
+  // 창 판정 반지름(날아갈 때·돌아올 때).
+  hitR: 8,
+  // 박힌 창이 이만큼 쌓이면 회수.
+  recallAt: 12,
+  recallWarn: 0.9,
+  recallSpeed: 720,
+  recallDmg: 12,
+  // 패턴 사이 걷는 시간, 플레이어와 이 거리까지만 다가온다.
+  walk: 1.5,
+  near: 240,
+  // 하늘 휩쓸기: 날아오르기, 경고선 수, 경고 시간, 휩쓰는 속도, 띠 반폭, 선이 플레이어 둘레 이 거리 안을 지난다, 선 사이 쉬는 시간, 내려앉기.
+  rise: 0.6,
+  lines: 4,
+  lineWarn: 1.4,
+  sweepSpeed: 1700,
+  lineHalf: 30,
+  linePass: 180,
+  sweepGap: 0.12,
+  land: 0.6,
+  sweepDmg: 20,
+  // 원형 투척: 무적으로 준비, 20도 간격 18개, 두 번째는 10도 돌려서, 사이 간격.
+  ringWind: 0.6,
+  ringStep: Math.PI / 9,
+  ringTurn: Math.PI / 18,
+  ringGap: 0.6,
+  ringDist: 470,
+};
+const LANCE_COLOR = '#f2d27a';
+
 type Summon = (kind: string, x: number, y: number) => void;
 
 // 바닥 위험. 예고(warn) 동안은 그림만 보이고, 끝나면 실제로 아프다.
@@ -155,6 +205,24 @@ type Hazard =
   | { kind: 'vortex'; x: number; y: number; r: number; life: number; pull: number; dmg: number }
   // 포격탄: (sx, sy)에서 (x, y)로 포물선을 그리며 날아가 떨어지면 피해 + 감속 웅덩이.
   | { kind: 'shell'; sx: number; sy: number; x: number; y: number; r: number; t: number; full: number; dmg: number }
+  // 창날 군주의 창: 날아가다(fly) 박히고(stuck), 회수 경고(warn) 뒤 보스에게 돌아간다(back). group: 원형 투척에서 몇 번째 던진 창인지.
+  | {
+      kind: 'spear';
+      owner: number;
+      x: number;
+      y: number;
+      angle: number;
+      left: number;
+      state: 'fly' | 'stuck' | 'warn' | 'back';
+      tx: number;
+      ty: number;
+      wait: number;
+      group: number;
+      dmg: number;
+      hit: boolean;
+    }
+  // 하늘 휩쓸기 경고선(띠).
+  | { kind: 'skyline'; owner: number; id: number; ax: number; ay: number; bx: number; by: number; half: number }
   | {
       kind: 'beam';
       owner: number;
@@ -204,6 +272,13 @@ interface Brain {
   len: number;
   // 심해 포식자가 포격을 마지막으로 쏜 시각(부풀었다 줄어드는 효과).
   shot?: number;
+  // 창날 군주: 패턴 순서, 마지막으로 본 단계, 휩쓸 선과 지금 선, 이번 선에서 맞혔는지, 원형 투척 회수 순서.
+  cycle?: number;
+  seen?: number;
+  lines?: { ax: number; ay: number; bx: number; by: number }[];
+  line?: number;
+  swept?: boolean;
+  groups?: number[];
 }
 
 export class BossFight {
@@ -275,7 +350,7 @@ export class BossFight {
   onKill(f: Foe, game: Game): void {
     const b = this.brains.get(f.id);
     this.brains.delete(f.id);
-    this.hazards = this.hazards.filter((h) => h.kind !== 'beam' || h.owner !== f.id);
+    this.hazards = this.hazards.filter((h) => !((h.kind === 'beam' || h.kind === 'spear' || h.kind === 'skyline') && h.owner === f.id));
     if (!b) return;
     if (b.kind === 'mother') this.split(f, b, game, [0, 1], 1);
     else if (b.kind === 'clone' && b.gen === 1) this.split(f, b, game, b.role === 0 ? [2, 3] : [4, 5], 2);
@@ -376,6 +451,12 @@ export class BossFight {
         break;
       case 'diver': {
         const r = this.diver(f, b, dt, game, dmg, toward);
+        angle = r.angle;
+        speed = r.speed;
+        break;
+      }
+      case 'lancer': {
+        const r = this.lancer(f, b, dt, game, dmg, toward, dist);
         angle = r.angle;
         speed = r.speed;
         break;
@@ -941,6 +1022,183 @@ export class BossFight {
     return still;
   }
 
+  // 창날 군주. 패턴: 1단계 던지기만, 2단계 던지기·던지기·하늘 휩쓸기, 3단계 원형 투척·던지기·하늘 휩쓸기·던지기.
+  // 박힌 창이 LANCE.recallAt개 이상이면 다음 패턴 대신 회수.
+  private lancer(f: Foe, b: Brain, dt: number, game: Game, dmg: number, toward: number, dist: number): { angle: number; speed: number } {
+    const still = { angle: 0, speed: 0 };
+    const p = game.player;
+    const mine = () => this.hazards.filter((h): h is Extract<Hazard, { kind: 'spear' }> => h.kind === 'spear' && h.owner === f.id);
+    // 창 하나를 던진다(바닥에 박힐 때까지 dist만큼 날아간다).
+    const spear = (angle: number, dist: number, group = 0) =>
+      this.hazards.push({ kind: 'spear', owner: f.id, x: f.x, y: f.y, angle, left: dist, state: 'fly', tx: 0, ty: 0, wait: 0, group, dmg: LANCE.dmg * dmg, hit: false });
+    // 회수: 고른 창들이 경고 뒤 지금 보스 자리로 돌아온다.
+    const recall = (pick: (h: Extract<Hazard, { kind: 'spear' }>) => boolean) => {
+      for (const h of mine()) {
+        if (h.state !== 'stuck' || !pick(h)) continue;
+        h.state = 'warn';
+        h.wait = LANCE.recallWarn;
+        h.tx = f.x;
+        h.ty = f.y;
+        h.dmg = LANCE.recallDmg * dmg;
+        h.hit = false;
+      }
+      b.state = 'recall';
+    };
+    if (b.seen !== b.phase) {
+      // 단계가 바뀌면 그 단계의 패턴을 처음부터(3단계는 원형 투척부터).
+      b.seen = b.phase;
+      b.cycle = 0;
+    }
+    b.t -= dt;
+    b.cd -= dt;
+    switch (b.state) {
+      case 'walk': {
+        if (b.t > 0) return dist > LANCE.near ? { angle: toward, speed: BOSSES.lancer.speed * game.speedFactor(f) } : still;
+        if (mine().filter((h) => h.state === 'stuck').length >= LANCE.recallAt) {
+          recall(() => true);
+          return still;
+        }
+        const c = b.cycle ?? 0;
+        b.cycle = c + 1;
+        const plan = b.phase === 1 ? 'throw' : b.phase === 2 ? (['throw', 'throw', 'sky'] as const)[c % 3] : (['ring', 'throw', 'sky', 'throw'] as const)[c % 4];
+        if (plan === 'throw') {
+          b.state = 'throw';
+          b.count = LANCE.throwsMin + Math.floor(this.rng() * (LANCE.throwsMax - LANCE.throwsMin + 1));
+          b.cd = LANCE.wind;
+        } else if (plan === 'sky') {
+          b.state = 'rise';
+          b.t = LANCE.rise;
+          f.submerged = true;
+        } else {
+          // 원형 투척: 잠시 무적(맞힐 수 없다).
+          b.state = 'ring';
+          f.submerged = true;
+          b.count = 2;
+          b.cd = LANCE.ringWind;
+        }
+        return still;
+      }
+      case 'throw': {
+        if (b.cd > 0) return still;
+        const n = b.phase >= 2 ? LANCE.count2 : LANCE.count1;
+        for (let i = 0; i < n; i++) spear(toward + (i - (n - 1) / 2) * LANCE.spread, LANCE.dist);
+        b.count--;
+        if (b.count > 0) {
+          b.cd = LANCE.gap;
+          return still;
+        }
+        b.state = 'walk';
+        b.t = LANCE.walk;
+        return still;
+      }
+      case 'recall': {
+        // 돌아오는 창이 다 들어오면 다음 묶음(원형 투척의 두 번째 18개) 또는 걷기.
+        if (mine().some((h) => h.state === 'warn' || h.state === 'back')) return still;
+        const next = b.groups?.shift();
+        if (next !== undefined) {
+          recall((h) => h.group === next);
+          return still;
+        }
+        b.state = 'walk';
+        b.t = LANCE.walk;
+        return still;
+      }
+      case 'ring': {
+        if (b.cd > 0) return still;
+        // 20도 간격 18개, 두 번째는 10도 돌려서 앞 공격의 빈틈 가운데로.
+        const group = 3 - b.count;
+        const off = group === 2 ? LANCE.ringTurn : 0;
+        const n = Math.round((Math.PI * 2) / LANCE.ringStep);
+        for (let i = 0; i < n; i++) spear(toward + off + i * LANCE.ringStep, LANCE.ringDist, group);
+        b.count--;
+        if (b.count > 0) {
+          b.cd = LANCE.ringGap;
+          return still;
+        }
+        // 다 던지면 무적이 풀리고, 창이 박히기를 기다렸다가 먼저 던진 18개 → 다음 18개 회수.
+        b.state = 'ringwait';
+        return still;
+      }
+      case 'ringwait':
+        if (mine().some((h) => h.state === 'fly')) return still;
+        f.submerged = false;
+        b.groups = [2];
+        recall((h) => h.group === 1);
+        return still;
+      case 'rise': {
+        if (b.t > 0) return still;
+        // 경고선: 플레이어 둘레를 지나는 선 여러 개를 맵 끝에서 끝까지.
+        const m = f.r;
+        const lines: NonNullable<Brain['lines']> = [];
+        for (let i = 0; i < LANCE.lines; i++) {
+          const a = this.rng() * Math.PI;
+          const off = i === 0 ? 0 : (this.rng() * 2 - 1) * LANCE.linePass;
+          const cx = p.x + Math.cos(a + Math.PI / 2) * off;
+          const cy = p.y + Math.sin(a + Math.PI / 2) * off;
+          const seg = clipLine(cx, cy, a, m, m, game.worldW - m, game.worldH - m);
+          if (seg) lines.push(seg);
+        }
+        b.lines = lines;
+        b.line = 0;
+        lines.forEach((l, id) => this.hazards.push({ kind: 'skyline', owner: f.id, id, ...l, half: LANCE.lineHalf }));
+        b.state = 'lines';
+        b.t = LANCE.lineWarn;
+        return still;
+      }
+      case 'lines':
+      case 'skygap': {
+        if (b.t > 0) return still;
+        const l = b.lines?.[b.line ?? 0];
+        if (!l) {
+          b.state = 'land';
+          b.t = LANCE.land;
+          return still;
+        }
+        // 가까운 끝에서 시작한다.
+        if (Math.hypot(l.bx - f.x, l.by - f.y) < Math.hypot(l.ax - f.x, l.ay - f.y)) [l.ax, l.ay, l.bx, l.by] = [l.bx, l.by, l.ax, l.ay];
+        f.x = l.ax;
+        f.y = l.ay;
+        b.swept = false;
+        b.state = 'sweep';
+        return still;
+      }
+      case 'sweep': {
+        const l = b.lines![b.line!];
+        const x0 = f.x;
+        const y0 = f.y;
+        const d = Math.hypot(l.bx - f.x, l.by - f.y);
+        const step = Math.min(d, LANCE.sweepSpeed * dt);
+        if (d > 0) {
+          f.x += ((l.bx - f.x) / d) * step;
+          f.y += ((l.by - f.y) / d) * step;
+        }
+        b.dir = Math.atan2(l.by - l.ay, l.bx - l.ax);
+        if (!b.swept && segDist(p.x, p.y, x0, y0, f.x, f.y) <= LANCE.lineHalf + PLAYER_RADIUS) {
+          b.swept = true;
+          game.hurtPlayer(LANCE.sweepDmg * dmg);
+        }
+        if (step < d) return still;
+        // 이 선은 끝. 경고선을 지우고 다음 선으로.
+        this.hazards = this.hazards.filter((h) => !(h.kind === 'skyline' && h.owner === f.id && h.id === b.line));
+        b.line = (b.line ?? 0) + 1;
+        b.state = 'skygap';
+        b.t = LANCE.sweepGap;
+        return still;
+      }
+      case 'land':
+        if (b.t > 0) return still;
+        f.submerged = false;
+        this.hazards = this.hazards.filter((h) => !(h.kind === 'skyline' && h.owner === f.id));
+        game.blasts.push({ x: f.x, y: f.y, radius: f.r + 20, life: 0.3, color: 'rgb(242, 210, 122)' });
+        b.state = 'walk';
+        b.t = LANCE.walk;
+        return still;
+    }
+    b.state = 'walk';
+    b.t = LANCE.walk;
+    return still;
+  }
+
   // 폭주한 마지막 분열체: 연속 돌진 3번과 도약 내려찍기 1번을 쉬지 않고 번갈아 하면서, 산탄과 흩뿌림(나선)을 계속 번갈아 쏜다.
   // 원래 자기 능력만 폭주로 강해진다(나선 3줄·산탄 5발 3연사·돌진 4번·넓고 빠른 도약).
   private frenzy(
@@ -1048,6 +1306,45 @@ export class BossFight {
             out.push({ kind: 'puddle', x: h.x, y: h.y, r: DIVE.puddleR, life: DIVE.puddleLife, slow: DIVE.puddleSlow });
             continue;
           }
+          break;
+        case 'spear': {
+          if (h.state === 'fly') {
+            const step = Math.min(h.left, LANCE.speed * dt);
+            const x0 = h.x;
+            const y0 = h.y;
+            h.x = Math.min(Math.max(h.x + Math.cos(h.angle) * step, 4), game.worldW - 4);
+            h.y = Math.min(Math.max(h.y + Math.sin(h.angle) * step, 4), game.worldH - 4);
+            h.left -= step;
+            const wall = Math.hypot(h.x - x0, h.y - y0) < step - 0.01;
+            if (!h.hit && segDist(p.x, p.y, x0, y0, h.x, h.y) <= LANCE.hitR + PLAYER_RADIUS) {
+              h.hit = true;
+              game.hurtPlayer(h.dmg);
+            }
+            if (h.left <= 0 || wall) h.state = 'stuck';
+          } else if (h.state === 'warn') {
+            h.wait -= dt;
+            if (h.wait <= 0) h.state = 'back';
+          } else if (h.state === 'back') {
+            const dx = h.tx - h.x;
+            const dy = h.ty - h.y;
+            const d = Math.hypot(dx, dy);
+            const step = Math.min(d, LANCE.recallSpeed * dt);
+            const x0 = h.x;
+            const y0 = h.y;
+            if (d > 0) {
+              h.x += (dx / d) * step;
+              h.y += (dy / d) * step;
+              h.angle = Math.atan2(-dy, -dx);
+            }
+            if (!h.hit && segDist(p.x, p.y, x0, y0, h.x, h.y) <= LANCE.hitR + PLAYER_RADIUS) {
+              h.hit = true;
+              game.hurtPlayer(h.dmg);
+            }
+            if (step >= d) continue;
+          }
+          break;
+        }
+        case 'skyline':
           break;
         case 'puddle':
           h.life -= dt;
@@ -1216,6 +1513,68 @@ export class BossFight {
           }
           break;
         }
+        case 'skyline': {
+          // 하늘 휩쓸기 경고: 두 줄 사이 띠.
+          const nx = -Math.sin(Math.atan2(h.by - h.ay, h.bx - h.ax)) * h.half;
+          const ny = Math.cos(Math.atan2(h.by - h.ay, h.bx - h.ax)) * h.half;
+          g.fillStyle = `rgba(255, 70, 70, ${0.08 + 0.08 * blink})`;
+          g.beginPath();
+          g.moveTo(h.ax + nx, h.ay + ny);
+          g.lineTo(h.bx + nx, h.by + ny);
+          g.lineTo(h.bx - nx, h.by - ny);
+          g.lineTo(h.ax - nx, h.ay - ny);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = `rgba(255, 90, 90, ${0.5 + 0.4 * blink})`;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(h.ax + nx, h.ay + ny);
+          g.lineTo(h.bx + nx, h.by + ny);
+          g.moveTo(h.ax - nx, h.ay - ny);
+          g.lineTo(h.bx - nx, h.by - ny);
+          g.stroke();
+          break;
+        }
+        case 'spear': {
+          // 회수 경고: 창에서 돌아갈 자리까지 붉은 점선.
+          if (h.state === 'warn') {
+            g.strokeStyle = `rgba(255, 80, 80, ${0.35 + 0.45 * blink})`;
+            g.lineWidth = 3;
+            g.setLineDash([10, 8]);
+            g.beginPath();
+            g.moveTo(h.x, h.y);
+            g.lineTo(h.tx, h.ty);
+            g.stroke();
+            g.setLineDash([]);
+          }
+          const len = 26;
+          const cx = Math.cos(h.angle);
+          const cy = Math.sin(h.angle);
+          // 박힌 창: 바닥 자국 + 조금 짧게(꽂힌 느낌).
+          const k = h.state === 'stuck' || h.state === 'warn' ? 0.7 : 1;
+          if (h.state === 'stuck' || h.state === 'warn') {
+            g.fillStyle = 'rgba(0, 0, 0, 0.35)';
+            g.beginPath();
+            g.ellipse(h.x, h.y, 7, 4, 0, 0, Math.PI * 2);
+            g.fill();
+          }
+          g.lineCap = 'round';
+          g.strokeStyle = h.state === 'stuck' ? '#b89a4a' : LANCE_COLOR;
+          g.lineWidth = 4;
+          g.beginPath();
+          g.moveTo(h.x - cx * len * k, h.y - cy * len * k);
+          g.lineTo(h.x, h.y);
+          g.stroke();
+          // 창끝
+          g.fillStyle = h.state === 'warn' && blink > 0.5 ? '#ff6b6b' : '#fff3c4';
+          g.beginPath();
+          g.moveTo(h.x + cx * 8, h.y + cy * 8);
+          g.lineTo(h.x - cy * 4, h.y + cx * 4);
+          g.lineTo(h.x + cy * 4, h.y - cx * 4);
+          g.closePath();
+          g.fill();
+          break;
+        }
       }
     }
     // 돌진 예고선(파쇄 전차 강화 돌진은 더 굵고 밝게)
@@ -1262,8 +1621,11 @@ export class BossFight {
     const b = this.brains.get(f.id);
     if (!b) return;
     const def = BOSSES[b.kind];
+    // 창날 군주: 하늘에 있는 동안은 휩쓸 때만 보이고, 원형 투척 중(무적)에는 보호막과 함께 보인다.
+    const lanceShown = b.kind === 'lancer' && (b.state === 'sweep' || b.state === 'ring' || b.state === 'ringwait' || b.state === 'rise');
+    if (b.kind === 'lancer' && f.submerged && !lanceShown) return;
     // 잠수 중: 몸은 보이지 않고, 들어간 뒤 쫓아오는 동안은 검은 그림자만 보인다(사용자 요청).
-    if (f.submerged) {
+    if (f.submerged && !lanceShown) {
       if (b.state === 'hidden' || b.state === 'chase') {
         g.fillStyle = 'rgba(0, 0, 0, 0.5)';
         g.beginPath();
@@ -1279,6 +1641,8 @@ export class BossFight {
     let color = b.kind === 'clone' ? ROLE_COLOR[b.role] : def.color;
     if (b.enraged && Math.floor(game.time * 8) % 2) color = '#ff4040';
     if (b.state === 'wind' && Math.floor(game.time * 14) % 2) color = '#ffffff';
+    // 창날 군주: 던지기 직전 깜빡인다(예고).
+    if (b.kind === 'lancer' && (b.state === 'throw' || b.state === 'ring') && b.cd > 0 && b.cd < 0.4 && Math.floor(game.time * 16) % 2) color = '#ffffff';
     if (b.state === 'charge' && Math.floor(game.time * 22) % 2) color = '#ffffff';
     if (f.flash > 0) color = '#ffffff';
     const rot = b.kind === 'crusher' ? (b.state === 'walk' ? Math.atan2(game.player.y - f.y, game.player.x - f.x) : b.dir) : game.time * (b.kind === 'core' ? 0.5 : 0.2);
@@ -1297,6 +1661,25 @@ export class BossFight {
       const swell = b.state === 'shell' ? Math.max(0, 1 - b.cd / DIVE.shellSwell) : 0;
       const after = b.shot !== undefined ? Math.max(0, 1 - (game.time - b.shot) / 0.15) : 0;
       r *= 1 + 0.25 * Math.max(swell, after);
+    }
+    // 창날 군주가 날아오른다: 그림자를 남기고 위로 작아지며 사라진다. 휩쓸 때는 잔상.
+    if (b.kind === 'lancer' && b.state === 'rise') {
+      const k = 1 - Math.max(0, b.t) / LANCE.rise;
+      g.fillStyle = `rgba(0, 0, 0, ${0.35 * (1 - k)})`;
+      g.beginPath();
+      g.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      g.fill();
+      y -= k * 120;
+      r *= 1 - 0.5 * k;
+      g.globalAlpha = 1 - k;
+    }
+    if (b.kind === 'lancer' && b.state === 'sweep') {
+      g.fillStyle = 'rgba(242, 210, 122, 0.25)';
+      for (let i = 1; i <= 3; i++) {
+        g.beginPath();
+        polygon(g, f.x - Math.cos(b.dir) * i * 26, f.y - Math.sin(b.dir) * i * 26, r * (1 - i * 0.15), def.sides, rot);
+        g.fill();
+      }
     }
     if (b.state === 'leap') {
       g.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -1320,6 +1703,15 @@ export class BossFight {
     g.beginPath();
     g.arc(x, y, r * (0.18 + 0.04 * Math.sin(game.time * 6)), 0, Math.PI * 2);
     g.fill();
+    g.globalAlpha = 1;
+    // 원형 투척 중 무적: 보호막.
+    if (b.kind === 'lancer' && (b.state === 'ring' || b.state === 'ringwait')) {
+      g.strokeStyle = `rgba(255, 240, 180, ${0.6 + 0.3 * Math.sin(game.time * 18)})`;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(f.x, f.y, f.r + 10, 0, Math.PI * 2);
+      g.stroke();
+    }
     if (b.kind === 'clone' && f.hp < f.maxHp) {
       const w = f.r * 2;
       g.fillStyle = 'rgba(0, 0, 0, 0.5)';
@@ -1368,6 +1760,38 @@ export class BossFight {
       g.globalAlpha = 1;
     }
   }
+}
+
+// 점 (px, py)와 선분 (ax, ay)-(bx, by) 사이 거리.
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const l2 = vx * vx + vy * vy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)) : 0;
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
+// (cx, cy)를 지나는 angle 방향 직선을 사각형 안으로 자른 선분. 안 지나면 null.
+export function clipLine(cx: number, cy: number, angle: number, x0: number, y0: number, x1: number, y1: number): { ax: number; ay: number; bx: number; by: number } | null {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const [o, d, a, b] of [
+    [cx, dx, x0, x1],
+    [cy, dy, y0, y1],
+  ]) {
+    if (Math.abs(d) < 1e-9) {
+      if (o < a || o > b) return null;
+      continue;
+    }
+    const t1 = (a - o) / d;
+    const t2 = (b - o) / d;
+    lo = Math.max(lo, Math.min(t1, t2));
+    hi = Math.min(hi, Math.max(t1, t2));
+  }
+  if (!(hi > lo)) return null;
+  return { ax: cx + dx * lo, ay: cy + dy * lo, bx: cx + dx * hi, by: cy + dy * hi };
 }
 
 function polygon(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, rot: number): void {

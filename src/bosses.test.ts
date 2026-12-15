@@ -38,7 +38,7 @@ describe('bosses', () => {
     expect(isBossKind('grunt')).toBe(false);
   });
 
-  for (const kind of ['core', 'crusher', 'fortress', 'mother', 'diver'] as BossKind[]) {
+  for (const kind of ['core', 'crusher', 'fortress', 'mother', 'diver', 'lancer'] as BossKind[]) {
     it(`${kind} spawns in a boss test and attacks the player`, () => {
       const { game, step, boss } = setup(kind);
       step(1.5);
@@ -308,6 +308,135 @@ describe('bosses', () => {
   it('diver is only in the boss test for now, at zone 2 level', () => {
     expect(BOSS_TESTS).toContainEqual(['diver', 13]);
     expect(Object.values(BOSS_OF_WAVE)).not.toContain('diver');
+  });
+
+  it('lancer is only in the boss test for now', () => {
+    expect(BOSS_TESTS).toContainEqual(['lancer', 13]);
+    expect(Object.values(BOSS_OF_WAVE)).not.toContain('lancer');
+  });
+
+  type Spear = { kind: 'spear'; owner: number; x: number; y: number; angle: number; state: string; group: number; tx: number; ty: number };
+  const spears = (d: WaveDirector) => d.bosses.hazards.filter((h) => h.kind === 'spear') as unknown as Spear[];
+
+  it('lancer phase 1 throws 3 spears 30 degrees apart that fly a set distance and stay stuck in the ground', () => {
+    const { game, d, step, boss } = setup('lancer');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    game.player.x = b.x - 500;
+    game.player.y = b.y;
+    let guard = 0;
+    while (br.state !== 'throw' && guard++ < 600) step(1 / 60);
+    while (spears(d).length === 0 && guard++ < 1200) step(1 / 60);
+    const s0 = spears(d);
+    expect(s0.length).toBe(3);
+    const angles = s0.map((h) => h.angle).sort((x, y) => x - y);
+    expect(angles[1] - angles[0]).toBeCloseTo(Math.PI / 6);
+    expect(angles[2] - angles[1]).toBeCloseTo(Math.PI / 6);
+    const sx = s0[0].x;
+    const sy = s0[0].y;
+    step(2);
+    const first = spears(d).slice(0, 3);
+    expect(first.every((h) => h.state === 'stuck')).toBe(true);
+    // 첫 프레임에 이미 조금 날아간 자리에서 잰다.
+    const flown = Math.hypot(first[1].x - sx, first[1].y - sy);
+    expect(flown).toBeGreaterThan(410);
+    expect(flown).toBeLessThanOrEqual(430);
+    // 회수 전까지는 사라지지 않는다.
+    step(1.5);
+    if (br.state !== 'recall') expect(first.every((h) => spears(d).includes(h) && h.state === 'stuck')).toBe(true);
+  });
+
+  it('lancer recalls the stuck spears after a warning once enough pile up, and they fly back to the boss', () => {
+    const { game, d, step, boss } = setup('lancer');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    const real = game.hurtPlayer.bind(game);
+    let hurt = 0;
+    game.hurtPlayer = (n: number) => {
+      hurt += n;
+      real(n);
+    };
+    let guard = 0;
+    while (br.state !== 'recall' && guard++ < 60 * 60) step(1 / 60);
+    expect(br.state).toBe('recall');
+    const warned = spears(d).filter((h) => h.state === 'warn');
+    expect(warned.length).toBeGreaterThanOrEqual(12);
+    expect(warned.every((h) => h.tx === b.x && h.ty === b.y)).toBe(true);
+    // 플레이어를 돌아오는 길 한가운데에 세운다.
+    const w = warned[0];
+    game.player.x = (w.x + w.tx) / 2;
+    game.player.y = (w.y + w.ty) / 2;
+    hurt = 0;
+    step(2.5);
+    expect(spears(d).filter((h) => h.state === 'warn' || h.state === 'back').length).toBe(0);
+    expect(spears(d).filter((h) => h.state === 'stuck').length).toBeLessThan(warned.length);
+    expect(hurt).toBeGreaterThan(0);
+  });
+
+  it('lancer phase 2 throws 5 spears and flies up to sweep along warning lines', () => {
+    const { game, d, step, boss } = setup('lancer');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    b.hp = b.maxHp * 0.6;
+    step(0.05);
+    expect(br.phase).toBe(2);
+    let guard = 0;
+    const n0 = spears(d).length;
+    while (spears(d).length === n0 && guard++ < 60 * 10) step(1 / 60);
+    expect(spears(d).length - n0).toBe(5);
+    guard = 0;
+    while (br.state !== 'lines' && guard++ < 60 * 30) step(1 / 60);
+    expect(br.state).toBe('lines');
+    expect(b.submerged).toBe(true);
+    const lines = d.bosses.hazards.filter((h) => h.kind === 'skyline');
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    // 첫 선은 플레이어를 지난다. 그 위에 서 있으면 휩쓸 때 맞는다.
+    const real = game.hurtPlayer.bind(game);
+    let hurt = 0;
+    game.hurtPlayer = (n: number) => {
+      hurt += n;
+      real(n);
+    };
+    guard = 0;
+    while (br.state !== 'walk' && guard++ < 60 * 10) step(1 / 60);
+    expect(hurt).toBeGreaterThan(0);
+    expect(b.submerged).toBe(false);
+    expect(d.bosses.hazards.filter((h) => h.kind === 'skyline').length).toBe(0);
+  });
+
+  it('lancer phase 3: invulnerable while throwing two 18-spear rings (second turned 10 degrees), then recalls them ring by ring', () => {
+    const { game, d, step, boss } = setup('lancer');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    b.hp = b.maxHp * 0.3;
+    let guard = 0;
+    while (br.state !== 'ring' && guard++ < 60 * 10) step(1 / 60);
+    expect(br.state).toBe('ring');
+    expect(b.submerged).toBe(true);
+    const live = () => (game as unknown as { live(): unknown[] }).live().includes(b);
+    expect(live()).toBe(false);
+    while (br.state === 'ring' && guard++ < 60 * 20) step(1 / 60);
+    const g1 = spears(d).filter((h) => h.group === 1);
+    const g2 = spears(d).filter((h) => h.group === 2);
+    expect(g1.length).toBe(18);
+    expect(g2.length).toBe(18);
+    const norm = (a: number) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const d0 = norm(g2[0].angle - g1[0].angle);
+    expect(d0).toBeCloseTo(Math.PI / 18);
+    guard = 0;
+    while (br.state !== 'recall' && guard++ < 60 * 10) step(1 / 60);
+    expect(live()).toBe(true);
+    // 먼저 던진 18개만 먼저 돌아온다.
+    expect(spears(d).filter((h) => h.state === 'warn' && h.group === 1).length).toBe(18);
+    expect(spears(d).filter((h) => h.group === 2 && h.state !== 'stuck').length).toBe(0);
+    guard = 0;
+    while (spears(d).some((h) => h.group === 1) && guard++ < 60 * 10) step(1 / 60);
+    step(1 / 60);
+    expect(spears(d).filter((h) => h.group === 2 && (h.state === 'warn' || h.state === 'back')).length).toBe(18);
   });
 
   it('a boss test on a non-boss wave does not end when the wave time runs out', () => {
