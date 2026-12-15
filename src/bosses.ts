@@ -163,7 +163,8 @@ const LANCE = {
   wind: 0.45,
   gap: 0.7,
   speed: 430,
-  dist: 430,
+  // 사정거리(사용자 요청으로 430 → 2배). 벽에 닿으면 벽에 박힌다.
+  dist: 860,
   dmg: 10,
   // 창 판정 반지름(날아갈 때·돌아올 때).
   hitR: 8,
@@ -177,12 +178,14 @@ const LANCE = {
   near: 240,
   // 하늘 휩쓸기: 날아오르기, 경고선 수, 경고 시간, 휩쓰는 속도, 띠 반폭, 선이 플레이어 둘레 이 거리 안을 지난다, 선 사이 쉬는 시간, 내려앉기.
   rise: 0.6,
-  lines: 4,
+  lines: 7,
   lineWarn: 1.4,
-  sweepSpeed: 1700,
+  // 띠 하나를 이 시간 만에 지나간다(사용자 요청: 몸이 움직이는 게 보이지 않게 순식간에, 잔상만).
+  sweepTime: 0.07,
   lineHalf: 30,
   linePass: 180,
-  sweepGap: 0.12,
+  sweepGap: 0.08,
+  slashLife: 0.35,
   land: 0.6,
   sweepDmg: 20,
   // 원형 투척: 무적으로 준비, 20도 간격 18개, 두 번째는 10도 돌려서, 사이 간격.
@@ -190,7 +193,7 @@ const LANCE = {
   ringStep: Math.PI / 9,
   ringTurn: Math.PI / 18,
   ringGap: 0.6,
-  ringDist: 470,
+  ringDist: 940,
 };
 const LANCE_COLOR = '#f2d27a';
 
@@ -224,6 +227,8 @@ type Hazard =
     }
   // 하늘 휩쓸기 경고선(띠).
   | { kind: 'skyline'; owner: number; id: number; ax: number; ay: number; bx: number; by: number; half: number }
+  // 휩쓸고 지나간 잔상(그림만).
+  | { kind: 'slash'; owner: number; ax: number; ay: number; bx: number; by: number; half: number; life: number }
   | {
       kind: 'beam';
       owner: number;
@@ -1160,7 +1165,9 @@ export class BossFight {
         f.x = l.ax;
         f.y = l.ay;
         b.swept = false;
+        b.len = Math.hypot(l.bx - l.ax, l.by - l.ay);
         b.state = 'sweep';
+        this.hazards.push({ kind: 'slash', owner: f.id, ax: l.ax, ay: l.ay, bx: l.ax, by: l.ay, half: LANCE.lineHalf, life: LANCE.slashLife });
         return still;
       }
       case 'sweep': {
@@ -1168,12 +1175,18 @@ export class BossFight {
         const x0 = f.x;
         const y0 = f.y;
         const d = Math.hypot(l.bx - f.x, l.by - f.y);
-        const step = Math.min(d, LANCE.sweepSpeed * dt);
+        const step = Math.min(d, (b.len / LANCE.sweepTime) * dt);
         if (d > 0) {
           f.x += ((l.bx - f.x) / d) * step;
           f.y += ((l.by - f.y) / d) * step;
         }
         b.dir = Math.atan2(l.by - l.ay, l.bx - l.ax);
+        const trail = this.hazards.find((h): h is Extract<Hazard, { kind: 'slash' }> => h.kind === 'slash' && h.owner === f.id && h.ax === l.ax && h.ay === l.ay);
+        if (trail) {
+          trail.bx = f.x;
+          trail.by = f.y;
+          trail.life = LANCE.slashLife;
+        }
         if (!b.swept && segDist(p.x, p.y, x0, y0, f.x, f.y) <= LANCE.lineHalf + PLAYER_RADIUS) {
           b.swept = true;
           game.hurtPlayer(LANCE.sweepDmg * dmg);
@@ -1346,6 +1359,10 @@ export class BossFight {
           break;
         }
         case 'skyline':
+          break;
+        case 'slash':
+          h.life -= dt;
+          if (h.life <= 0) continue;
           break;
         case 'puddle':
           h.life -= dt;
@@ -1536,6 +1553,22 @@ export class BossFight {
           g.stroke();
           break;
         }
+        case 'slash': {
+          // 휩쓸고 지나간 잔상: 밝은 띠가 빠르게 사라진다.
+          const a = Math.max(0, h.life / LANCE.slashLife);
+          g.lineCap = 'round';
+          g.strokeStyle = `rgba(242, 210, 122, ${0.45 * a})`;
+          g.lineWidth = h.half * 2;
+          g.beginPath();
+          g.moveTo(h.ax, h.ay);
+          g.lineTo(h.bx, h.by);
+          g.stroke();
+          g.strokeStyle = `rgba(255, 250, 225, ${0.9 * a})`;
+          g.lineWidth = 5;
+          g.stroke();
+          g.lineCap = 'butt';
+          break;
+        }
         case 'spear': {
           // 회수 경고: 창에서 돌아갈 자리까지 붉은 점선.
           if (h.state === 'warn') {
@@ -1623,7 +1656,7 @@ export class BossFight {
     if (!b) return;
     const def = BOSSES[b.kind];
     // 창날 군주: 하늘에 있는 동안은 휩쓸 때만 보이고, 원형 투척 중(무적)에는 보호막과 함께 보인다.
-    const lanceShown = b.kind === 'lancer' && (b.state === 'sweep' || b.state === 'ring' || b.state === 'ringwait' || b.state === 'rise');
+    const lanceShown = b.kind === 'lancer' && (b.state === 'ring' || b.state === 'ringwait' || b.state === 'rise');
     if (b.kind === 'lancer' && f.submerged && !lanceShown) return;
     // 잠수 중: 몸은 보이지 않고, 들어간 뒤 쫓아오는 동안은 검은 그림자만 보인다(사용자 요청).
     if (f.submerged && !lanceShown) {
@@ -1673,14 +1706,6 @@ export class BossFight {
       y -= k * 120;
       r *= 1 - 0.5 * k;
       g.globalAlpha = 1 - k;
-    }
-    if (b.kind === 'lancer' && b.state === 'sweep') {
-      g.fillStyle = 'rgba(242, 210, 122, 0.25)';
-      for (let i = 1; i <= 3; i++) {
-        g.beginPath();
-        polygon(g, f.x - Math.cos(b.dir) * i * 26, f.y - Math.sin(b.dir) * i * 26, r * (1 - i * 0.15), def.sides, rot);
-        g.fill();
-      }
     }
     if (b.state === 'leap') {
       g.fillStyle = 'rgba(0, 0, 0, 0.35)';

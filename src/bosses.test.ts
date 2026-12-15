@@ -335,13 +335,16 @@ describe('bosses', () => {
     expect(angles[2] - angles[1]).toBeCloseTo(Math.PI / 6);
     const sx = s0[0].x;
     const sy = s0[0].y;
-    step(2);
+    step(3);
     const first = spears(d).slice(0, 3);
     expect(first.every((h) => h.state === 'stuck')).toBe(true);
-    // 첫 프레임에 이미 조금 날아간 자리에서 잰다.
-    const flown = Math.hypot(first[1].x - sx, first[1].y - sy);
-    expect(flown).toBeGreaterThan(410);
-    expect(flown).toBeLessThanOrEqual(430);
+    // 첫 프레임에 이미 조금 날아간 자리에서 잰다. 다 날아가거나 벽에 닿으면 박힌다.
+    for (const h of first) {
+      const flown = Math.hypot(h.x - sx, h.y - sy);
+      const wall = h.x <= 5 || h.y <= 5 || h.x >= game.worldW - 5 || h.y >= game.worldH - 5;
+      expect(flown).toBeLessThanOrEqual(860);
+      expect(wall || flown > 840).toBe(true);
+    }
     // 회수 전까지는 사라지지 않는다.
     step(1.5);
     if (br.state !== 'recall') expect(first.every((h) => spears(d).includes(h) && h.state === 'stuck')).toBe(true);
