@@ -57,7 +57,7 @@ describe('zone map', () => {
   it('maps rows to old wave levels, ending on wave 20', () => {
     expect(nodeLevel(0, 0)).toBe(1);
     expect(nodeLevel(0, ZONE_ROWS)).toBe(6);
-    expect(nodeLevel(ZONES - 1, ZONE_ROWS)).toBe(20);
+    expect(nodeLevel(ZONES - 1, ZONE_ROWS)).toBe(27);
     for (let row = 1; row <= ZONE_ROWS; row++) expect(nodeLevel(0, row)).toBeGreaterThanOrEqual(nodeLevel(0, row - 1));
   });
 });

@@ -306,12 +306,12 @@ describe('bosses', () => {
   });
 
   it('diver is only in the boss test for now, at zone 2 level', () => {
-    expect(BOSS_TESTS).toContainEqual(['diver', 13]);
+    expect(BOSS_TESTS).toContainEqual(['diver', 20]);
     expect(Object.values(BOSS_OF_WAVE)).not.toContain('diver');
   });
 
   it('lancer is only in the boss test for now', () => {
-    expect(BOSS_TESTS).toContainEqual(['lancer', 13]);
+    expect(BOSS_TESTS).toContainEqual(['lancer', 20]);
     expect(Object.values(BOSS_OF_WAVE)).not.toContain('lancer');
   });
 

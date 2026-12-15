@@ -24,10 +24,10 @@ export const BOSSES: Record<BossKind, BossDef> = {
   crusher: { name: '파쇄 전차', hp: 520, speed: 60, r: 32, contact: 28, gold: 30, color: '#ff8a3b', sides: 3, desc: '돌진, 떨다가 강화 돌진과 충격파, 연속 돌진, 불길, 파편.' },
   fortress: { name: '포격 요새', hp: 600, speed: 14, r: 40, contact: 25, gold: 30, color: '#c77dff', sides: 6, desc: '예측 포격, 두 줄 회전 레이저, 사수 소환.' },
   mother: { name: '분열 모체', hp: 400, speed: 45, r: 38, contact: 22, gold: 30, color: '#5fd35a', sides: 12, desc: '쓰러지면 분열체 둘로, 분열체는 다시 둘로 갈라진다.' },
-  // 잠수 보스(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 2구역 보스 수준(웨이브 13)으로 맞춘다.
+  // 잠수 보스(사용자 기획): 3구역 보스(창날 군주와 둘 중 하나).
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
   diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 30, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
-  // 창날 군주(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 웨이브 13 기준(임시).
+  // 창날 군주(사용자 기획): 3구역 보스(심해 포식자와 둘 중 하나).
   // 하늘 휩쓸기·원형 투척 동안 맞힐 수 없어서 심해 포식자(440)보다 조금 높게만(임시).
   lancer: { name: '창날 군주', hp: 460, speed: 55, r: 34, contact: 22, gold: 30, color: '#e8c45a', sides: 5, desc: '창을 던져 바닥에 박고, 박힌 창을 한꺼번에 회수한다. 하늘로 올라 경고선을 따라 휩쓴다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
@@ -38,8 +38,8 @@ export const BOSS_OF_WAVE: Record<number, BossKind> = { 5: 'core', 10: 'crusher'
 export const bossOfWave = (n: number): BossKind => BOSS_OF_WAVE[n] ?? 'core';
 export const waveOfBoss = (k: BossKind): number => Number(Object.keys(BOSS_OF_WAVE).find((w) => BOSS_OF_WAVE[+w] === k) ?? 5);
 export const isBossKind = (k: string): k is BossKind => k in BOSSES;
-// 보스 시험 메뉴: 보스 웨이브의 보스들 + 시험 중인 새 보스(웨이브 13 = 2구역 보스 난이도).
-export const BOSS_TESTS: [BossKind, number][] = [...Object.entries(BOSS_OF_WAVE).map(([w, k]): [BossKind, number] => [k, Number(w)]), ['diver', 13], ['lancer', 13]];
+// 보스 시험 메뉴: 보스 웨이브의 보스들 + 심해 포식자·창날 군주(3구역 보스 난이도 20).
+export const BOSS_TESTS: [BossKind, number][] = [...Object.entries(BOSS_OF_WAVE).map(([w, k]): [BossKind, number] => [k, Number(w)]), ['diver', 20], ['lancer', 20]];
 
 const PHASES = [0.66, 0.33];
 
