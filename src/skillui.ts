@@ -1,5 +1,6 @@
 // 스킬 버튼: 폰은 오른쪽 아래 버튼(짧게 누르면 자동 조준, 끌면 조준선, 버튼으로 되돌려 떼면 취소).
 // 크롬북·PC는 스페이스나 E를 누르고 있는 동안 마우스로 겨누고, 떼면 쓴다(Esc는 취소).
+// 광선(hold)은 누르는 순간 쏘기 시작해 누르고 있는 동안 방향을 돌리고(PC는 마우스, 폰은 버튼을 끈 쪽), 떼면 멈춘다.
 import type { Game, Pos } from './game';
 import { UP } from './skills';
 
@@ -14,6 +15,7 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
   const text = btn.querySelector('.skill-text') as HTMLElement;
   let mouse: { x: number; y: number } | null = null;
   let keyAim = false;
+  let keyHold = false;
 
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
@@ -40,9 +42,19 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     }
     if (!isKey(e) || e.repeat) return;
     e.preventDefault();
+    if (game.skill.aim === 'hold') {
+      keyHold = game.skill.use(game, mouseWorld());
+      return;
+    }
     keyAim = true;
   });
   window.addEventListener('keyup', (e) => {
+    if (isKey(e) && keyHold) {
+      e.preventDefault();
+      keyHold = false;
+      game.skill?.stopBeam();
+      return;
+    }
     if (!isKey(e) || !keyAim) return;
     e.preventDefault();
     keyAim = false;
@@ -50,7 +62,7 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     game.skill.use(game, mouseWorld());
   });
 
-  let drag: { id: number; ox: number; oy: number; aiming: boolean; dx: number; dy: number; t: number } | null = null;
+  let drag: { id: number; ox: number; oy: number; aiming: boolean; dx: number; dy: number; t: number; hold: boolean } | null = null;
   const dragAim = (): Pos | null => {
     if (!drag || !game.skill) return null;
     const len = Math.hypot(drag.dx, drag.dy);
@@ -64,13 +76,16 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     e.preventDefault();
     e.stopPropagation();
     const r = btn.getBoundingClientRect();
-    drag = { id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, aiming: false, dx: 0, dy: 0, t: performance.now() };
+    drag = { id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, aiming: false, dx: 0, dy: 0, t: performance.now(), hold: false };
     btn.setPointerCapture(e.pointerId);
+    // 광선: 누르는 순간 쏘기 시작한다(처음 방향은 가장 가까운 적, 끌면 그쪽으로 돈다).
+    if (game.skill.aim === 'hold') drag.hold = game.skill.use(game, null);
   });
   btn.addEventListener('pointermove', (e) => {
     if (drag?.id !== e.pointerId || !game.skill) return;
     drag.dx = e.clientX - drag.ox;
     drag.dy = e.clientY - drag.oy;
+    if (drag.hold || game.skill.aim === 'hold') return;
     if (Math.hypot(drag.dx, drag.dy) >= DEAD && game.skill.aim !== 'none') drag.aiming = true;
     btn.classList.toggle('cancel', drag.aiming && Math.hypot(drag.dx, drag.dy) < DEAD);
   });
@@ -83,6 +98,10 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     if (!game.skill) return;
     game.skill.preview = null;
     game.skill.aimPoint = null;
+    if (game.skill.aim === 'hold') {
+      game.skill.stopBeam();
+      return;
+    }
     if (cancel || !active()) return;
     // 끌었다가 버튼으로 되돌려 떼면 취소.
     if (d.aiming && !at) return;
@@ -99,8 +118,9 @@ export function mountSkillButton(btn: HTMLButtonElement, canvas: HTMLCanvasEleme
     if (!s) return;
     if (drag?.aiming) s.preview = dragAim();
     else if (keyAim) s.preview = mouseWorld() ?? game.player;
-    // 광선은 쏘는 동안 마우스(또는 끄는 방향) 쪽으로 돈다.
-    s.aimPoint = drag?.aiming ? dragAim() : mouseWorld();
+    // 광선은 쏘는 동안 마우스(또는 버튼을 끈 쪽)로 돈다. 겨누지 않으면 방향을 그대로 둔다.
+    s.aimPoint = drag ? (drag.hold ? dragAim() : null) : keyHold ? mouseWorld() : null;
+    if (keyHold && s.beamLeft <= 0) keyHold = false;
     const h = s.hud();
     btn.style.setProperty('--wait', `${Math.max(0, Math.min(1, h.wait))}`);
     btn.classList.toggle('ready', h.ready);

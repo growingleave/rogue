@@ -173,6 +173,20 @@ describe('turret', () => {
     expect(game.hp).toBe(game.maxHp);
   });
 
+  it('every turret fires on each activation', () => {
+    const { game, skill } = setup('turret', 'armored', [{ x: 400, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    expect(game.fire(at(1, 0))).toBe(false);
+    for (const x of [250, 300]) {
+      skill.charges = 1;
+      skill.use(game, { x, y: 250 });
+    }
+    const shots = () => (game as unknown as { volley: number }).volley;
+    const n0 = shots();
+    expect(game.fire(at(1, 0))).toBe(true);
+    expect(shots() - n0).toBe(2);
+  });
+
   it('evasive turret walks back toward a far enemy instead of drifting out of range', () => {
     const { game, skill } = setup('turret', 'evasive', [{ x: 900, y: 300, hp: 1e6 }]);
     run(game, 0.05);
@@ -238,6 +252,43 @@ describe('charge', () => {
     skill.use(game, { x: 400, y: 300 });
     run(game, 1);
     expect(1e6 - game.foes[0].hp).toBeCloseTo(SKILL.beam.dps * 2 * SKILL.beam.time, -1);
+  });
+
+  it('beam: fires while held, roots the player, keeps the rest of the gauge when let go, and steers only by aim', () => {
+    const { game, skill } = setup('charge', 'beam', [{ x: 600, y: 300, hp: 1e6 }]);
+    run(game, 4.05);
+    // 오른쪽으로 걸으려 해도 쏘는 동안은 제자리.
+    (game as unknown as { input: { move: () => { x: number; y: number } } }).input.move = () => ({ x: 1, y: 0 });
+    const x0 = game.player.x;
+    const g0 = skill.gauge;
+    expect(skill.use(game, { x: game.player.x, y: game.player.y - 100 })).toBe(true);
+    expect(skill.rooted).toBe(true);
+    // 겨누지 않으면 방향 그대로(자동 조준 아님).
+    skill.aimPoint = null;
+    run(game, 0.3);
+    expect(game.player.x).toBe(x0);
+    expect(skill.beamAngle).toBeCloseTo(-Math.PI / 2);
+    // 겨누면 그쪽으로 돈다.
+    skill.aimPoint = { x: game.player.x + 100, y: game.player.y };
+    run(game, 0.3);
+    expect(skill.beamAngle).toBeCloseTo(0, 1);
+    skill.stopBeam();
+    expect(skill.rooted).toBe(false);
+    expect(skill.gauge).toBeCloseTo(g0 - 0.6 / SKILL.beam.time, 0);
+    expect(skill.gauge).toBeGreaterThan(0);
+  });
+
+  it('using the charge skill gives a short board damage buff', () => {
+    const { game, skill } = setup('charge', 'volley', [{ x: 400, y: 300, hp: 1e6 }]);
+    run(game, 1.05);
+    skill.use(game, null);
+    const a = { damage: 10 } as never as import('./board').AttackSpec;
+    skill.modify(a);
+    expect(a.damage).toBeCloseTo(10 * (1 + SKILL.chargeBuff.damage));
+    run(game, SKILL.chargeBuff.time + 0.1);
+    const b = { damage: 10 } as never as import('./board').AttackSpec;
+    skill.modify(b);
+    expect(b.damage).toBe(10);
   });
 
   it('boost: fires as usual and the release speeds up the board', () => {

@@ -740,7 +740,8 @@ export class Game {
   }
 
   private movePlayer(dt: number): number {
-    const m = this.input.move();
+    // 광선을 쏘는 동안은 움직이지 못한다.
+    const m = this.skill?.rooted ? { x: 0, y: 0 } : this.input.move();
     const x0 = this.player.x;
     const y0 = this.player.y;
     const slow = this.slowUntil > this.time ? this.slowMul : 1;
@@ -815,21 +816,16 @@ export class Game {
 
   // echo: 메아리로 한 번 더 도는 신호. 메아리 파츠는 빼고 돌아서 다시 메아리를 부르지 않는다.
   fire(cell: Cell, echo = false): boolean {
-    // 포탑 캐릭터: 포탑에서 돌아가며 쏜다. 포탑이 없으면 쏘지 않는다.
+    // 포탑 캐릭터: 발동마다 모든 포탑에서 쏜다. 포탑이 없으면 쏘지 않는다.
     if (this.skill?.turretMode) {
-      const at = this.skill.origin();
-      if (!at) return false;
-      this.org = at;
-      try {
-        return this.fireFrom(cell, echo);
-      } finally {
-        this.org = this.player;
-      }
+      const at = this.skill.origins();
+      if (at.length === 0) return false;
+      return this.fireFrom(cell, echo, at);
     }
-    return this.fireFrom(cell, echo);
+    return this.fireFrom(cell, echo, [this.player]);
   }
 
-  private fireFrom(cell: Cell, echo: boolean): boolean {
+  private fireFrom(cell: Cell, echo: boolean, origins: Pos[]): boolean {
     const act = activate(this.board, cell);
     if (act) act.attack.range *= this.field.range;
     // 충전 캐릭터: 쏘지 않고 저장한다(가득 차면 평소처럼 쏜다).
@@ -837,8 +833,11 @@ export class Game {
       this.onActivate(act.cells);
       return true;
     }
-    const target = act ? this.aimAt(act.attack) : null;
-    if (!act || !target) return false;
+    if (!act) return false;
+    // 표적이 있는 발사 지점만 쏜다.
+    const from = origins.filter((o) => this.aimAt(act.attack, o));
+    if (from.length === 0) return false;
+    const target = this.aimAt(act.attack, from[0])!;
     this.skill?.modify(act.attack);
     const source = cellKey(cell);
     const a = act.attack;
@@ -848,11 +847,18 @@ export class Game {
       a.damage *= Math.max(MIN_MUL, 1 + (RHYTHM_BEATS[n % RHYTHM_BEATS.length] - 1) * a.rhythm);
     }
     if (a.crisis > 0 && this.hp <= this.maxHp * CRISIS_AT) a.damage *= 1 + a.crisis;
-    this.launch(a, source);
+    try {
+      for (const o of from) {
+        this.org = o;
+        this.launch(from.length > 1 ? { ...a } : a, source);
+      }
+    } finally {
+      this.org = this.player;
+    }
     this.onActivate(echo ? act.cells.filter((c) => this.board.get(c.r, c.c)?.mod?.echoChance === undefined) : act.cells);
     if (!echo && a.echoChance > 0 && Math.random() < a.echoChance) this.echoes.push({ t: ECHO_DELAY, cell });
     // 서 있을 때 쏘면 공격 동작을 보여 주고 표적 쪽을 본다. 걷는 중에는 걷기 동작을 유지한다.
-    if (!this.walking && this.org === this.player) {
+    if (!this.walking && from[0] === this.player) {
       this.attackTime = 0;
       this.facing = target.x >= this.player.x ? 1 : -1;
     }

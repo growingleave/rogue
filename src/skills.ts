@@ -8,7 +8,8 @@ import { TARGET_RANGE } from './tuning';
 export type CharId = 'turret' | 'parry' | 'charge';
 export type StartId = 'armored' | 'evasive' | 'drone' | 'counter' | 'long' | 'blade' | 'volley' | 'beam' | 'boost';
 // 조준 모양: 지점(포탑), 방향(일제 방출·광선), 없음(패링·과급).
-export type AimKind = 'point' | 'dir' | 'none';
+// hold: 누르고 있는 동안 쓰고, 그동안 마우스(폰은 버튼을 끈 쪽)로 방향을 돌린다.
+export type AimKind = 'point' | 'dir' | 'hold' | 'none';
 
 export interface StartDef {
   id: StartId;
@@ -51,10 +52,10 @@ export const CHARACTERS: CharDef[] = [
     id: 'charge',
     name: '충전',
     skill: 'sk-charge',
-    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
+    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 스킬을 쓰면 4초 동안 판 공격력 +30%. 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
     starts: [
       { id: 'volley', name: '일제 방출', desc: '저장한 공격을 가까운 적들에게 한 발씩 나눠 한꺼번에 쏜다(적이 모자라면 다시 가까운 적부터). 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
-      { id: 'beam', name: '광선 변환', desc: '발동은 게이지만 채운다. 누르면 게이지만큼 레이저를 쏘고, 쏘는 동안 겨눈 쪽으로 돌릴 수 있다. 판 입력의 효과는 싣지 않는다.' },
+      { id: 'beam', name: '광선 변환', desc: '발동은 게이지만 채운다. 누르고 있는 동안 강한 레이저를 쏘고(게이지가 닳는다) 그동안 움직이지 못한다. 레이저 방향은 직접 돌린다(PC는 스킬을 누른 채 마우스, 폰은 버튼을 끈 쪽). 판 입력의 효과는 싣지 않는다.' },
       { id: 'boost', name: '과급 변환', desc: '입력은 평소처럼 자동 발사되고 충전이 천천히 쌓인다. 누르면 충전만큼 잠시 판 공격 속도 증가(충전 1당 +10%).' },
     ],
   },
@@ -185,7 +186,9 @@ export const SKILL = {
   blade: { damage: 1.5, cooldown: 0.75 },
   charge: { limit: 15 },
   volley: { per: 0.06 },
-  beam: { time: 0.3, length: 360, width: 6, dps: 40, tick: 0.1, turn: 3 },
+  beam: { time: 0.3, length: 360, width: 8, dps: 100, tick: 0.1, turn: 8 },
+  // 충전 스킬을 쓰면(방출·광선·과급) 잠깐 판 공격력 증가.
+  chargeBuff: { damage: 0.3, time: 4 },
   boost: { gain: 0.5, per: 0.1, time: 3 },
 };
 
@@ -221,7 +224,7 @@ export function skillStats(board: Board): SkillStats | null {
 
 export function aimKind(start: StartId): AimKind {
   if (start === 'armored' || start === 'evasive' || start === 'drone') return 'point';
-  if (start === 'beam') return 'dir';
+  if (start === 'beam') return 'hold';
   return 'none';
 }
 
@@ -258,11 +261,13 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
       out.push(
         `게이지 한도 ${limit} · 쌓이는 속도 ×${fix(1 / s.cd, 2)} · 게이지 1당 ${SKILL.beam.time}초`,
         `빔 초당 피해 ${fix(sk.beamDps(s))} · 길이 ${Math.round(SKILL.beam.length * s.range)} · 굵기 ${fix(SKILL.beam.width * s.size)} · 회전 ×${fix(s.speed, 2)}`,
+        '누르고 있는 동안 쏘고, 쏘는 동안 움직이지 못한다',
       );
     } else {
       out.push(`충전 한도 ${limit} · 쌓이는 속도 ×${fix(SKILL.boost.gain / s.cd, 2)}(발동 1번당)`, `지속 ${fix(SKILL.boost.time * s.range)}초 · 충전 1당 공격 속도 +${SKILL.boost.per * 100}%`);
     }
   }
+  if (char === 'charge') out.push(`쓰면 ${SKILL.chargeBuff.time}초 동안 판 공격력 +${SKILL.chargeBuff.damage * 100}%`);
   out.push(`스킬 칸 와이어: ${board.skillWireMax}칸까지, 부하 없음, 형태 파츠는 효과 없음`);
   if (sk.ups.size) out.push(`강화: ${[...sk.ups].map((u) => UP_BY_ID.get(u)!.name).join(', ')}`);
   return out;
@@ -318,6 +323,8 @@ export class SkillRunner {
   beamAngle = 0;
   private beamTick = 0;
   private beamDone = new Set<number>();
+  // 충전 스킬을 쓴 뒤 판 공격력 증가가 남은 시간.
+  buffLeft = 0;
   // 과급: 남은 시간과 공격 속도 증가.
   boostLeft = 0;
   boostUp = 0;
@@ -330,8 +337,6 @@ export class SkillRunner {
   autoCd = 0;
   private linkTick = 0;
   private linkHit = new Map<number, number>();
-  // 포탑 발사 차례.
-  private turn = 0;
   // 이번 프레임에 포탑이 움직인 거리(회피 기동).
   private turretMoved = 0;
   // 조준 미리보기(월드 좌표). 끌거나 마우스로 겨누는 중일 때만.
@@ -420,6 +425,7 @@ export class SkillRunner {
     this.beamLeft = 0;
     this.boostLeft = 0;
     this.boostUp = 0;
+    this.buffLeft = 0;
     this.shield = 0;
     this.momentumLeft = 0;
     this.stack = 0;
@@ -436,8 +442,9 @@ export class SkillRunner {
     if (this.char === 'charge') {
       const limit = this.limit(s);
       const n = this.amount();
-      const busy = this.beamLeft > 0 || this.boostLeft > 0;
-      return { wait: busy ? 1 : 1 - n / limit, text: `${n}/${limit}`, ready: n > 0 && !busy };
+      const busy = this.boostLeft > 0;
+      const beaming = this.beamLeft > 0;
+      return { wait: busy ? 1 : 1 - n / limit, text: `${n}/${limit}`, ready: (n > 0 && !busy) || beaming };
     }
     const max = this.maxCharges(s);
     const full = this.fullCooldown(s);
@@ -499,6 +506,17 @@ export class SkillRunner {
     if (this.start === 'armored') a.damage *= SKILL.armored.damage;
     if (this.momentumLeft > 0) a.damage *= 1 + UP.momentum.damage;
     if (this.has('surplus') && this.full()) a.damage *= 1 + UP.surplus.damage;
+    if (this.buffLeft > 0) a.damage *= 1 + SKILL.chargeBuff.damage;
+  }
+
+  // 광선을 쏘는 중(움직이지 못한다).
+  get rooted(): boolean {
+    return this.char === 'charge' && this.beamLeft > 0;
+  }
+
+  // 광선: 손을 떼면 멈춘다(남은 게이지는 그대로).
+  stopBeam(): void {
+    this.beamLeft = 0;
   }
 
   private full(): boolean {
@@ -718,12 +736,9 @@ export class SkillRunner {
     return true;
   }
 
-  // 판의 공격이 나갈 포탑(돌아가며). 포탑이 없으면 null(쏘지 않는다).
-  origin(): Pos | null {
-    const live = this.turrets.filter((t) => !t.dead && !t.rolling);
-    if (live.length === 0) return null;
-    this.turn = (this.turn + 1) % live.length;
-    return live[this.turn];
+  // 판의 공격이 나갈 포탑들(발동마다 모든 포탑이 쏜다, 사용자 결정). 포탑이 없으면 빈 목록(쏘지 않는다).
+  origins(): Pos[] {
+    return this.turrets.filter((t) => !t.dead && !t.rolling);
   }
 
   // 판의 이동·정지 입력이 볼 움직인 거리(포탑 캐릭터는 포탑 기준).
@@ -940,10 +955,10 @@ export class SkillRunner {
       this.stored = [];
       game.floater(game.player.x, game.player.y - 34, `일제 방출 ${n}`, '#ffe36b');
     } else if (this.start === 'beam') {
+      // 누르고 있는 동안 쏜다: 게이지는 쏘는 동안 닳고, 손을 떼거나(stopBeam) 다 닳으면 멈춘다.
       n = this.amount();
       if (n <= 0 || this.beamLeft > 0) return false;
-      this.gauge -= n;
-      this.beamLeft = n * SKILL.beam.time;
+      this.beamLeft = Infinity;
       this.beamAngle = angle;
       this.beamTick = 0;
       this.beamDone.clear();
@@ -963,6 +978,8 @@ export class SkillRunner {
     }
     if (this.has('stackboost')) this.stack = Math.min(UP.stackboost.max, this.stack + UP.stackboost.per);
     if (this.has('coolshield')) this.addShield(n * UP.coolshield.per);
+    this.buffLeft = SKILL.chargeBuff.time;
+    game.floater(game.player.x, game.player.y - 50, `공격력 +${SKILL.chargeBuff.damage * 100}%`, '#ffb35c');
     return true;
   }
 
@@ -975,13 +992,19 @@ export class SkillRunner {
 
   private updateCharge(dt: number, s: SkillStats, game: Game): void {
     if (this.boostLeft > 0) this.boostLeft = Math.max(0, this.boostLeft - dt);
+    this.buffLeft = Math.max(0, this.buffLeft - dt);
     if (this.beamLeft <= 0) return;
-    this.beamLeft = Math.max(0, this.beamLeft - dt);
-    // 겨눈 쪽(마우스, 없으면 가까운 적)으로 돌린다. 돌리는 속도는 탄속 배수.
-    const want = this.aimAngle(game, this.aimPoint);
-    const diff = Math.atan2(Math.sin(want - this.beamAngle), Math.cos(want - this.beamAngle));
-    const turn = SKILL.beam.turn * s.speed * dt;
-    this.beamAngle += Math.max(-turn, Math.min(turn, diff));
+    this.gauge = Math.max(0, this.gauge - dt / SKILL.beam.time);
+    if (this.gauge <= 0) this.beamLeft = 0;
+    // 겨눈 쪽(마우스·끈 방향)으로 돌린다. 겨누지 않으면 그대로. 돌리는 속도는 탄속 배수.
+    const p = game.player;
+    const at = this.aimPoint;
+    if (at && Math.hypot(at.x - p.x, at.y - p.y) > 1) {
+      const want = Math.atan2(at.y - p.y, at.x - p.x);
+      const diff = Math.atan2(Math.sin(want - this.beamAngle), Math.cos(want - this.beamAngle));
+      const turn = SKILL.beam.turn * s.speed * dt;
+      this.beamAngle += Math.max(-turn, Math.min(turn, diff));
+    }
     this.beamTick -= dt;
     while (this.beamTick <= 0) {
       this.beamTick += SKILL.beam.tick;
