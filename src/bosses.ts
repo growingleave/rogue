@@ -28,7 +28,8 @@ export const BOSSES: Record<BossKind, BossDef> = {
   // 잠수 중에는 맞힐 수 없어서 체력을 다른 2구역 보스(520·600)보다 낮췄다(임시).
   diver: { name: '심해 포식자', hp: 440, speed: 40, r: 34, contact: 24, gold: 30, color: '#3fb6ff', sides: 9, desc: '점프해 물에 들어가 그림자로 쫓아와서, 발밑에서 튀어나와 탄을 뿌린다.' },
   // 창날 군주(사용자 기획, 시험 중): 지도에는 아직 나오지 않고 보스 시험에서만 고를 수 있다. 웨이브 13 기준(임시).
-  lancer: { name: '창날 군주', hp: 520, speed: 55, r: 34, contact: 22, gold: 30, color: '#e8c45a', sides: 5, desc: '창을 던져 바닥에 박고, 박힌 창을 한꺼번에 회수한다. 하늘로 올라 경고선을 따라 휩쓴다.' },
+  // 하늘 휩쓸기·원형 투척 동안 맞힐 수 없어서 심해 포식자(440)보다 조금 높게만(임시).
+  lancer: { name: '창날 군주', hp: 460, speed: 55, r: 34, contact: 22, gold: 30, color: '#e8c45a', sides: 5, desc: '창을 던져 바닥에 박고, 박힌 창을 한꺼번에 회수한다. 하늘로 올라 경고선을 따라 휩쓴다.' },
   clone: { name: '분열체', hp: 400, speed: 70, r: 24, contact: 14, gold: 4, color: '#a8f07a', sides: 7, desc: '모체에서 갈라져 나온다. 탄막형과 돌진형.' },
 };
 
