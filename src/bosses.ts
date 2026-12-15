@@ -159,9 +159,11 @@ const LANCE = {
   count2: 5,
   throwsMin: 1,
   throwsMax: 3,
-  // 던지기 전 잠깐 멈칫(예고), 던지는 간격.
-  wind: 0.45,
-  gap: 0.7,
+  // 던지기 전 잠깐 멈칫, 날아갈 길을 붉은 점선으로 보여 주는 시간(사용자 요청: 회수처럼 발사 예고),
+  // 던진 뒤 다음 예고까지(사용자 요청으로 던지기 사이를 줄임: 예전 0.7초 → 예고 포함 0.5초, 임시).
+  wind: 0.1,
+  aimWarn: 0.45,
+  gap: 0.05,
   speed: 430,
   // 사정거리(사용자 요청으로 430 → 2배). 벽에 닿으면 벽에 박힌다.
   dist: 860,
@@ -231,6 +233,8 @@ type Hazard =
     }
   // 하늘 휩쓸기 경고선(띠).
   | { kind: 'skyline'; owner: number; id: number; ax: number; ay: number; bx: number; by: number; half: number }
+  // 창 발사 예고: 보스에서 창이 날아갈 길(벽에서 끊김)을 붉은 점선으로(그림만).
+  | { kind: 'aim'; owner: number; x: number; y: number; angle: number; len: number; life: number }
   // 휩쓸고 지나간 잔상(그림만).
   | { kind: 'slash'; owner: number; ax: number; ay: number; bx: number; by: number; half: number; life: number }
   | {
@@ -289,6 +293,8 @@ interface Brain {
   line?: number;
   swept?: boolean;
   groups?: number[];
+  // 창날 군주: 예고한 던지기 방향(예고가 끝나면 이 방향으로 던진다).
+  aimed?: number[];
 }
 
 export class BossFight {
@@ -360,7 +366,7 @@ export class BossFight {
   onKill(f: Foe, game: Game): void {
     const b = this.brains.get(f.id);
     this.brains.delete(f.id);
-    this.hazards = this.hazards.filter((h) => !((h.kind === 'beam' || h.kind === 'spear' || h.kind === 'skyline') && h.owner === f.id));
+    this.hazards = this.hazards.filter((h) => !((h.kind === 'beam' || h.kind === 'spear' || h.kind === 'skyline' || h.kind === 'aim') && h.owner === f.id));
     if (!b) return;
     if (b.kind === 'mother') this.split(f, b, game, [0, 1], 1);
     else if (b.kind === 'clone' && b.gen === 1) this.split(f, b, game, b.role === 0 ? [2, 3] : [4, 5], 2);
@@ -1090,8 +1096,20 @@ export class BossFight {
       }
       case 'throw': {
         if (b.cd > 0) return still;
-        const n = b.phase >= 2 ? LANCE.count2 : LANCE.count1;
-        for (let i = 0; i < n; i++) spear(toward + (i - (n - 1) / 2) * LANCE.spread, LANCE.dist);
+        if (!b.aimed) {
+          // 예고: 플레이어 쪽으로 정한 방향을 붉은 점선으로 보여 주고, 끝나면 그 방향 그대로 던진다.
+          const n = b.phase >= 2 ? LANCE.count2 : LANCE.count1;
+          b.aimed = [];
+          for (let i = 0; i < n; i++) {
+            const a = toward + (i - (n - 1) / 2) * LANCE.spread;
+            b.aimed.push(a);
+            this.hazards.push({ kind: 'aim', owner: f.id, x: f.x, y: f.y, angle: a, len: reach(f.x, f.y, a, LANCE.dist, game), life: LANCE.aimWarn });
+          }
+          b.cd = LANCE.aimWarn;
+          return still;
+        }
+        for (const a of b.aimed) spear(a, LANCE.dist);
+        b.aimed = undefined;
         b.count--;
         if (b.count > 0) {
           b.cd = LANCE.gap;
@@ -1367,6 +1385,7 @@ export class BossFight {
         case 'skyline':
           break;
         case 'slash':
+        case 'aim':
           h.life -= dt;
           if (h.life <= 0) continue;
           break;
@@ -1557,6 +1576,18 @@ export class BossFight {
           g.moveTo(h.ax - nx, h.ay - ny);
           g.lineTo(h.bx - nx, h.by - ny);
           g.stroke();
+          break;
+        }
+        case 'aim': {
+          // 발사 예고: 창이 날아갈 길(회수 경고와 같은 붉은 점선).
+          g.strokeStyle = `rgba(255, 80, 80, ${0.35 + 0.45 * blink})`;
+          g.lineWidth = 3;
+          g.setLineDash([10, 8]);
+          g.beginPath();
+          g.moveTo(h.x, h.y);
+          g.lineTo(h.x + Math.cos(h.angle) * h.len, h.y + Math.sin(h.angle) * h.len);
+          g.stroke();
+          g.setLineDash([]);
           break;
         }
         case 'slash': {
@@ -1804,6 +1835,18 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
 }
 
 // (cx, cy)를 지나는 angle 방향 직선을 사각형 안으로 자른 선분. 안 지나면 null.
+// (x, y)에서 angle 방향으로 dist까지 가되 맵 끝(4px 안쪽)에 닿으면 거기까지의 거리.
+function reach(x: number, y: number, angle: number, dist: number, game: Game): number {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  let t = dist;
+  if (c > 1e-9) t = Math.min(t, (game.worldW - 4 - x) / c);
+  if (c < -1e-9) t = Math.min(t, (4 - x) / c);
+  if (s > 1e-9) t = Math.min(t, (game.worldH - 4 - y) / s);
+  if (s < -1e-9) t = Math.min(t, (4 - y) / s);
+  return Math.max(0, t);
+}
+
 export function clipLine(cx: number, cy: number, angle: number, x0: number, y0: number, x1: number, y1: number): { ax: number; ay: number; bx: number; by: number } | null {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);

@@ -318,6 +318,39 @@ describe('bosses', () => {
   type Spear = { kind: 'spear'; owner: number; x: number; y: number; angle: number; state: string; group: number; tx: number; ty: number };
   const spears = (d: WaveDirector) => d.bosses.hazards.filter((h) => h.kind === 'spear') as unknown as Spear[];
 
+  it('lancer shows the spear paths before each throw, then throws along them; throws come 0.5s apart', () => {
+    const { game, d, step, boss } = setup('lancer');
+    step(1.5);
+    const b = boss();
+    const br = d.bosses.brains.get(b.id)!;
+    game.player.x = b.x - 300;
+    game.player.y = b.y;
+    let guard = 0;
+    while (br.state !== 'throw' && guard++ < 600) step(1 / 60);
+    br.count = 2;
+    const aims = () => d.bosses.hazards.filter((h) => h.kind === 'aim') as { angle: number; life: number }[];
+    while (aims().length === 0 && guard++ < 1200) step(1 / 60);
+    const shown = aims().map((h) => h.angle);
+    expect(shown.length).toBe(3);
+    expect(spears(d).length).toBe(0);
+    // 예고 중에 플레이어가 옮겨도 예고한 방향 그대로 던진다.
+    game.player.y = b.y + 300;
+    let t = 0;
+    while (spears(d).length === 0 && guard++ < 1200) {
+      step(1 / 60);
+      t += 1 / 60;
+    }
+    expect(t).toBeGreaterThan(0.4);
+    expect(spears(d).map((h) => h.angle)).toEqual(shown);
+    t = 0;
+    while (spears(d).length === 3 && guard++ < 1200) {
+      step(1 / 60);
+      t += 1 / 60;
+    }
+    expect(spears(d).length).toBe(6);
+    expect(t).toBeLessThan(0.6);
+  });
+
   it('lancer phase 1 throws 3 spears 30 degrees apart that fly a set distance and stay stuck in the ground', () => {
     const { game, d, step, boss } = setup('lancer');
     step(1.5);
