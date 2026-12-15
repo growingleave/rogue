@@ -132,12 +132,11 @@ function startTest(): void {
 async function startGame(): Promise<void> {
   enter('game');
   location.hash = 'game';
-  // 캐릭터 고르기 → 시작 방향 고르기(사용자 결정: 첫 능력 강화는 게임 시작에 고른다. 4구역이 없어서). 그림은 지금 모두 같다.
+  // 캐릭터 고르기. 그림은 지금 모두 같다.
+  // 시작 방향은 1구역 보스 뒤, 스킬 강화는 2·3구역 보스 뒤에 고른다(사용자 결정: 4구역이 생겨 한 칸씩 미룸).
   const pickRoot = $('pick');
   const ci = await pickCards(pickRoot, '캐릭터 고르기', '캐릭터마다 스킬 하나가 판의 칸으로 들어간다.', CHARACTERS.map((c) => ({ name: c.name, desc: c.desc, tag: '스킬', art: true })));
   const char = CHARACTERS[ci];
-  const si = await pickCards(pickRoot, `${char.name}: 시작 방향 고르기`, '처음 한 번 고른다. 이 게임 동안 바뀌지 않는다.', char.starts.map((s) => ({ name: s.name, desc: s.desc, tag: char.name })));
-  const start = char.starts[si];
   $('note').textContent = '게임 모드: 갈림길 지도에서 다음 칸을 골라 나아간다. 전투 중에는 판을 바꿀 수 없다. 모든 수치는 임시값이다.';
 
   const run = new Run();
@@ -154,7 +153,7 @@ async function startGame(): Promise<void> {
   director.gold = () => run.gold;
   const g = new Game(canvas, input, board, director);
   game = g;
-  g.skill = new SkillRunner(char.id, start.id, board);
+  g.skill = new SkillRunner(char.id, null, board);
   const skillBtn = $('skill-btn') as HTMLButtonElement;
   skillBtn.hidden = false;
   skillHud = mountSkillButton(skillBtn, canvas, g, () => phase === 'fight');
@@ -214,13 +213,20 @@ async function startGame(): Promise<void> {
     g.floater(g.player.x, g.player.y - 40, node.kind === 'boss' ? '보스 처치!' : '통과!', '#ffd76a');
     run.wave = level;
     const next = () => (got ? openReward(got, level) : toShop());
-    // 보스를 잡으면 스킬 강화 3장 중 1장(사용자 결정: 보스 뒤에만).
+    // 보스를 잡으면 시작 방향(1구역) 또는 스킬 강화 3장 중 1장(사용자 결정: 보스 뒤에만). 마지막 구역은 위에서 끝난다.
     if (node.kind === 'boss') void pickUpgrade().then(next);
     else next();
   };
 
   async function pickUpgrade(): Promise<void> {
     const sk = g.skill!;
+    if (sk.start === null) {
+      setPhase('reward');
+      const si = await pickCards($('pick'), `${char.name}: 시작 방향 고르기`, '보스 처치 보상: 한 번 고른다. 이 게임 동안 바뀌지 않는다.', char.starts.map((s) => ({ name: s.name, desc: s.desc, tag: char.name })));
+      sk.setStart(char.starts[si].id);
+      ui.refresh();
+      return;
+    }
     const offers = sk.offer();
     if (offers.length === 0) return;
     setPhase('reward');

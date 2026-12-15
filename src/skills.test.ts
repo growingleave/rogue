@@ -3,7 +3,7 @@ import { Board, intervalOf } from './board';
 import { Game, type Director } from './game';
 import { ALL_PARTS } from './parts';
 import { Run } from './shop';
-import { CANDIDATE_UPS, POOL, SKILL, SkillRunner, UP, UPGRADES, skillStats, type CharId, type StartId, type UpId } from './skills';
+import { CANDIDATE_UPS, POOL, SKILL, SkillRunner, UP, UPGRADES, skillLines, skillStats, type CharId, type StartId, type UpId } from './skills';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 
 beforeAll(() => {
@@ -26,7 +26,7 @@ class Field implements Director {
 const SKILL_ID: Record<CharId, string> = { turret: 'sk-turret', parry: 'sk-parry', charge: 'sk-charge' };
 
 // 플레이어는 (200, 300)에 서 있다. 타이머(1,0) → 와이어 없음, 스킬 칸 (0,0).
-function setup(char: CharId, start: StartId, spots: { x: number; y: number; hp: number }[], skillWire: [number, number, string][] = []) {
+function setup(char: CharId, start: StartId | null, spots: { x: number; y: number; hp: number }[], skillWire: [number, number, string][] = []) {
   const board = new Board(5, 5);
   board.set(1, 0, 'in-timer');
   board.set(0, 0, SKILL_ID[char]);
@@ -277,6 +277,31 @@ describe('charge', () => {
     expect(new Set(dirs).size).toBe(3);
     run(game, 1);
     expect(game.foes.every((f) => f.hp < 1e6)).toBe(true);
+  });
+
+  it('before the start direction is picked, charge stores and splits shots like volley but without the per-shot bonus', () => {
+    const hit = (start: StartId | null) => {
+      const { game, skill } = setup('charge', start, [{ x: 350, y: 300, hp: 1e6 }]);
+      run(game, 4.05);
+      expect(skill.stored.length).toBe(4);
+      expect(skill.use(game, null)).toBe(true);
+      run(game, 1);
+      return 1e6 - game.foes[0].hp;
+    };
+    const base = hit(null);
+    expect(base).toBeGreaterThan(0);
+    expect(hit('volley') / base).toBeCloseTo(1 + SKILL.volley.per * 3, 1);
+  });
+
+  it('with no start yet each character uses its base aim, and picking a start later changes it', () => {
+    expect(setup('turret', null, []).skill.aim).toBe('point');
+    expect(setup('parry', null, []).skill.aim).toBe('none');
+    const { skill, board } = setup('charge', null, []);
+    expect(skill.aim).toBe('none');
+    expect(skillLines(board, skill)[0]).toContain('아직 없음');
+    skill.setStart('beam');
+    expect(skill.aim).toBe('hold');
+    expect(skillLines(board, skill)[0]).toContain('광선 변환');
   });
 
   it('fires normally once the store is full', () => {

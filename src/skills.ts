@@ -52,7 +52,7 @@ export const CHARACTERS: CharDef[] = [
     id: 'charge',
     name: '충전',
     skill: 'sk-charge',
-    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 스킬을 쓰면 4초 동안 판 공격력 +30%. 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
+    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 스킬을 쓰면 4초 동안 판 공격력 +30%. 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 저장한 탄을 가까운 적들에게 나눠 한꺼번에 내보낸다.',
     starts: [
       { id: 'volley', name: '일제 방출', desc: '저장한 공격을 가까운 적들에게 한 발씩 나눠 한꺼번에 쏜다(적이 모자라면 다시 가까운 적부터). 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
       { id: 'beam', name: '광선 변환', desc: '발동은 게이지만 채운다. 누르고 있는 동안 강한 레이저를 쏘고(게이지가 닳는다) 그동안 움직이지 못한다. 레이저 방향은 직접 돌린다(PC는 스킬을 누른 채 마우스, 폰은 버튼을 끈 쪽). 판 입력의 효과는 싣지 않는다.' },
@@ -226,8 +226,9 @@ export function skillStats(board: Board): SkillStats | null {
   };
 }
 
-export function aimKind(start: StartId): AimKind {
-  if (start === 'armored' || start === 'evasive' || start === 'overload') return 'point';
+// 시작 방향을 아직 고르지 않았으면(null) 캐릭터 기본: 포탑은 자리를 찍고, 나머지는 조준 없음.
+export function aimKind(start: StartId | null, char?: CharId): AimKind {
+  if (char === 'turret' || start === 'armored' || start === 'evasive' || start === 'overload') return 'point';
   if (start === 'beam') return 'hold';
   return 'none';
 }
@@ -239,8 +240,8 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
   const s = skillStats(board);
   if (!s) return [];
   const { char, start } = sk;
-  const st = startOf(start);
-  const out = [`시작 방향: ${st.name} — ${st.desc}`];
+  const st = start ? startOf(start) : null;
+  const out = [st ? `시작 방향: ${st.name} — ${st.desc}` : '시작 방향: 아직 없음(1구역 보스를 잡으면 고른다)'];
   if (char === 'turret') {
     out.push(
       `설치 쿨타임 ${fix(sk.fullCooldown(s))}초 · 설치 ${SKILL.turret.charges}번까지 저장(전투 시작 때 가득) · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${sk.maxTurrets()}개`,
@@ -260,7 +261,7 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
     out.push('탄속·그 밖의 성격 파츠: 효과 없음');
   } else {
     const limit = sk.limit(s);
-    if (start === 'volley') {
+    if (start === 'volley' || start === null) {
       out.push(`저장 한도 ${limit} · 쌓이는 속도 ×${fix(1 / s.cd, 2)}`, `내보낼 때 각 탄 피해 ×${fix(s.power, 2)} · 사거리 ×${fix(s.range, 2)} · 크기 ×${fix(s.size, 2)} · 탄속 ×${fix(s.speed, 2)}`);
     } else if (start === 'beam') {
       out.push(
@@ -278,12 +279,12 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
   return out;
 }
 
-const parryWindow = (s: SkillStats, start: StartId) => {
+const parryWindow = (s: SkillStats, start: StartId | null) => {
   const long = start === 'long';
   return Math.min(long ? SKILL.long.windowMax : SKILL.parry.windowMax, SKILL.parry.window * s.range * (long ? SKILL.long.window : 1));
 };
 const reflectDamage = (s: SkillStats) => 10 * s.power * SKILL.parry.reflectCoef;
-const parryDamage = (s: SkillStats, start: StartId) => (start === 'counter' ? 0 : 10 * s.power * SKILL.parry.swingCoef * (start === 'blade' ? SKILL.blade.damage : 1));
+const parryDamage = (s: SkillStats, start: StartId | null) => (start === 'counter' ? 0 : 10 * s.power * SKILL.parry.swingCoef * (start === 'blade' ? SKILL.blade.damage : 1));
 
 interface Turret extends Pos {
   hp: number;
@@ -303,7 +304,6 @@ interface Stored {
 
 // 전투 중 스킬 상태. Game이 매 프레임 부른다.
 export class SkillRunner {
-  readonly aim: AimKind;
   // 고른 강화.
   ups = new Set<UpId>();
   // 쿨타임: 다음 충전까지 남은 초와 저장된 횟수(패링 저장).
@@ -352,10 +352,22 @@ export class SkillRunner {
 
   constructor(
     readonly char: CharId,
-    readonly start: StartId,
+    // 시작 방향. null이면 아직 안 골랐다(사용자 결정: 1구역 보스를 잡으면 고른다). 그동안은 캐릭터 기본 동작.
+    public start: StartId | null,
     private board: Board,
-  ) {
-    this.aim = aimKind(start);
+  ) {}
+
+  get aim(): AimKind {
+    return aimKind(this.start, this.char);
+  }
+
+  setStart(id: StartId): void {
+    this.start = id;
+  }
+
+  // 충전이 발동을 탄으로 저장하는지(일제 방출, 또는 시작 방향을 고르기 전 기본).
+  private get stores(): boolean {
+    return this.start === 'volley' || this.start === null;
   }
 
   has(id: UpId): boolean {
@@ -463,7 +475,7 @@ export class SkillRunner {
 
   // 방출량: 저장한 발 수 = 광선 게이지 = 과급 충전.
   amount(): number {
-    return this.start === 'volley' ? this.stored.length : Math.floor(this.gauge + 1e-9);
+    return this.stores ? this.stored.length : Math.floor(this.gauge + 1e-9);
   }
 
   update(dt: number, game: Game): void {
@@ -550,7 +562,7 @@ export class SkillRunner {
     const s = this.stats();
     if (!s) return;
     const limit = this.limit(s);
-    if (this.start === 'volley') {
+    if (this.stores) {
       const last = this.stored[this.stored.length - 1];
       for (let i = 0; i < UP.recharge.gain && last && this.stored.length < limit; i++) this.stored.push({ ...last, attack: { ...last.attack } });
       if (!last) this.fill += UP.recharge.gain;
@@ -953,10 +965,11 @@ export class SkillRunner {
   private release(game: Game, s: SkillStats, at: Pos | null): boolean {
     const angle = this.aimAngle(game, at);
     let n = 0;
-    if (this.start === 'volley') {
+    if (this.stores) {
+      // 시작 방향을 고르기 전(기본)에도 나눠 쏘기는 같고, 많이 쏠수록 붙는 피해 증가만 없다(임시).
       n = this.stored.length;
       if (n === 0) return false;
-      const bonus = (1 + SKILL.volley.per * (n - 1)) * (this.has('capacity') ? 1 + UP.capacity.damage : 1);
+      const bonus = (this.start === 'volley' ? 1 + SKILL.volley.per * (n - 1) : 1) * (this.has('capacity') ? 1 + UP.capacity.damage : 1);
       const add = this.has('fixed') ? UP.fixed.shot : 0;
       // 적마다 나눠 쏜다: 가까운 적부터 한 발씩, 적이 모자라면 다시 가까운 적부터. 적이 없으면 겨눈 쪽.
       const p = game.player;
@@ -974,7 +987,7 @@ export class SkillRunner {
         game.launchDir(a, st.source, f ? Math.atan2(f.y - p.y, f.x - p.x) : angle);
       }
       this.stored = [];
-      game.floater(game.player.x, game.player.y - 34, `일제 방출 ${n}`, '#ffe36b');
+      game.floater(game.player.x, game.player.y - 34, `${this.start === 'volley' ? '일제 방출' : '방출'} ${n}`, '#ffe36b');
     } else if (this.start === 'beam') {
       // 누르고 있는 동안 쏜다: 게이지는 쏘는 동안 닳고, 손을 떼거나(stopBeam) 다 닳으면 멈춘다.
       n = this.amount();
