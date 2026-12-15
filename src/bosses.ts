@@ -171,7 +171,8 @@ const LANCE = {
   // 박힌 창이 이만큼 쌓이면 회수.
   recallAt: 12,
   recallWarn: 0.9,
-  recallSpeed: 720,
+  // 사용자 요청으로 720에서 조금 빠르게.
+  recallSpeed: 900,
   recallDmg: 12,
   // 패턴 사이 걷는 시간, 플레이어와 이 거리까지만 다가온다.
   walk: 1.5,
@@ -190,10 +191,11 @@ const LANCE = {
   slashLife: 0.35,
   land: 0.6,
   sweepDmg: 20,
-  // 원형 투척: 무적으로 준비, 20도 간격 18개, 두 번째는 10도 돌려서, 사이 간격.
+  // 원형 투척: 무적으로 준비, 20도 간격 18개를 3번(사용자 요청), 사이 간격.
+  // 두 번째는 10도 돌려 첫 번째의 빈틈 가운데로, 세 번째는 5도 돌려 남은 빈틈 가운데로(임시).
   ringWind: 0.6,
   ringStep: Math.PI / 9,
-  ringTurn: Math.PI / 18,
+  ringTurns: [0, Math.PI / 18, Math.PI / 36],
   ringGap: 0.6,
   ringDist: 940,
 };
@@ -1081,7 +1083,7 @@ export class BossFight {
           // 원형 투척: 잠시 무적(맞힐 수 없다).
           b.state = 'ring';
           f.submerged = true;
-          b.count = 2;
+          b.count = LANCE.ringTurns.length;
           b.cd = LANCE.ringWind;
         }
         return still;
@@ -1100,7 +1102,7 @@ export class BossFight {
         return still;
       }
       case 'recall': {
-        // 돌아오는 창이 다 들어오면 다음 묶음(원형 투척의 두 번째 18개) 또는 걷기.
+        // 돌아오는 창이 다 들어오면 다음 묶음(원형 투척의 다음 18개) 또는 걷기.
         if (mine().some((h) => h.state === 'warn' || h.state === 'back')) return still;
         const next = b.groups?.shift();
         if (next !== undefined) {
@@ -1113,9 +1115,9 @@ export class BossFight {
       }
       case 'ring': {
         if (b.cd > 0) return still;
-        // 20도 간격 18개, 두 번째는 10도 돌려서 앞 공격의 빈틈 가운데로.
-        const group = 3 - b.count;
-        const off = group === 2 ? LANCE.ringTurn : 0;
+        // 20도 간격 18개, 묶음마다 앞 공격의 빈틈 가운데로 돌려서.
+        const group = LANCE.ringTurns.length + 1 - b.count;
+        const off = LANCE.ringTurns[group - 1];
         const n = Math.round((Math.PI * 2) / LANCE.ringStep);
         for (let i = 0; i < n; i++) spear(toward + off + i * LANCE.ringStep, LANCE.ringDist, group);
         b.count--;
@@ -1123,14 +1125,14 @@ export class BossFight {
           b.cd = LANCE.ringGap;
           return still;
         }
-        // 다 던지면 무적이 풀리고, 창이 박히기를 기다렸다가 먼저 던진 18개 → 다음 18개 회수.
+        // 다 던지면 무적이 풀리고, 창이 박히기를 기다렸다가 던진 순서대로 18개씩 회수.
         b.state = 'ringwait';
         return still;
       }
       case 'ringwait':
         if (mine().some((h) => h.state === 'fly')) return still;
         f.submerged = false;
-        b.groups = [2];
+        b.groups = LANCE.ringTurns.slice(1).map((_, i) => i + 2);
         recall((h) => h.group === 1);
         return still;
       case 'rise': {

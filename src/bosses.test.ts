@@ -410,7 +410,7 @@ describe('bosses', () => {
     expect(d.bosses.hazards.filter((h) => h.kind === 'skyline').length).toBe(0);
   });
 
-  it('lancer phase 3: invulnerable while throwing two 18-spear rings (second turned 10 degrees), then recalls them ring by ring', () => {
+  it('lancer phase 3: invulnerable while throwing three 18-spear rings (turned 10 then 5 degrees), then recalls them ring by ring', () => {
     const { game, d, step, boss } = setup('lancer');
     step(1.5);
     const b = boss();
@@ -425,21 +425,29 @@ describe('bosses', () => {
     while (br.state === 'ring' && guard++ < 60 * 20) step(1 / 60);
     const g1 = spears(d).filter((h) => h.group === 1);
     const g2 = spears(d).filter((h) => h.group === 2);
+    const g3 = spears(d).filter((h) => h.group === 3);
     expect(g1.length).toBe(18);
     expect(g2.length).toBe(18);
+    expect(g3.length).toBe(18);
     const norm = (a: number) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const d0 = norm(g2[0].angle - g1[0].angle);
     expect(d0).toBeCloseTo(Math.PI / 18);
+    expect(norm(g3[0].angle - g1[0].angle)).toBeCloseTo(Math.PI / 36);
     guard = 0;
     while (br.state !== 'recall' && guard++ < 60 * 10) step(1 / 60);
     expect(live()).toBe(true);
     // 먼저 던진 18개만 먼저 돌아온다.
     expect(spears(d).filter((h) => h.state === 'warn' && h.group === 1).length).toBe(18);
-    expect(spears(d).filter((h) => h.group === 2 && h.state !== 'stuck').length).toBe(0);
+    expect(spears(d).filter((h) => h.group > 1 && h.state !== 'stuck').length).toBe(0);
     guard = 0;
     while (spears(d).some((h) => h.group === 1) && guard++ < 60 * 10) step(1 / 60);
     step(1 / 60);
     expect(spears(d).filter((h) => h.group === 2 && (h.state === 'warn' || h.state === 'back')).length).toBe(18);
+    expect(spears(d).filter((h) => h.group === 3 && h.state !== 'stuck').length).toBe(0);
+    guard = 0;
+    while (spears(d).some((h) => h.group === 2) && guard++ < 60 * 10) step(1 / 60);
+    step(1 / 60);
+    expect(spears(d).filter((h) => h.group === 3 && (h.state === 'warn' || h.state === 'back')).length).toBe(18);
   });
 
   it('a boss test on a non-boss wave does not end when the wave time runs out', () => {
