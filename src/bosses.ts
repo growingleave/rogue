@@ -183,7 +183,9 @@ const LANCE = {
   // 띠 하나를 이 시간 만에 지나간다(사용자 요청: 몸이 움직이는 게 보이지 않게 순식간에, 잔상만).
   sweepTime: 0.07,
   lineHalf: 30,
-  linePass: 180,
+  // 띠 방향은 180도를 띠 수로 고루 나누고 이만큼(라디안) 흔든다. 지나는 점은 맵 가장자리 10% 안쪽 아무 곳(사용자 요청: 맵 전체에 못 가는 구역).
+  lineJitter: 0.3,
+  lineEdge: 0.1,
   sweepGap: 0.08,
   slashLife: 0.35,
   land: 0.6,
@@ -1133,14 +1135,16 @@ export class BossFight {
         return still;
       case 'rise': {
         if (b.t > 0) return still;
-        // 경고선: 플레이어 둘레를 지나는 선 여러 개를 맵 끝에서 끝까지.
+        // 경고선: 맵 끝에서 끝까지. 첫 선만 플레이어를 지나고, 나머지는 방향을 고루 나눠
+        // 맵 곳곳(가장자리 쪽도)을 지나 못 가는 구역을 맵 전체에 만든다.
         const m = f.r;
         const lines: NonNullable<Brain['lines']> = [];
+        const base = this.rng() * Math.PI;
         for (let i = 0; i < LANCE.lines; i++) {
-          const a = this.rng() * Math.PI;
-          const off = i === 0 ? 0 : (this.rng() * 2 - 1) * LANCE.linePass;
-          const cx = p.x + Math.cos(a + Math.PI / 2) * off;
-          const cy = p.y + Math.sin(a + Math.PI / 2) * off;
+          const a = base + (i * Math.PI) / LANCE.lines + (this.rng() - 0.5) * LANCE.lineJitter;
+          const edge = LANCE.lineEdge;
+          const cx = i === 0 ? p.x : game.worldW * (edge + (1 - 2 * edge) * this.rng());
+          const cy = i === 0 ? p.y : game.worldH * (edge + (1 - 2 * edge) * this.rng());
           const seg = clipLine(cx, cy, a, m, m, game.worldW - m, game.worldH - m);
           if (seg) lines.push(seg);
         }
