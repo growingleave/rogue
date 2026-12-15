@@ -937,7 +937,8 @@ export function mountUI(roots: UIRoots, board: Board, game: Game, opts: UIOption
 
   function drawWires(): void {
     paths.replaceChildren();
-    for (const input of board.inputs()) {
+    const skill = board.skillCell();
+    for (const input of skill ? [...board.inputs(), skill] : board.inputs()) {
       const path = board.wire(input);
       if (path.length === 0) continue;
       const line = document.createElementNS(SVG_NS, 'polyline');

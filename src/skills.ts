@@ -39,7 +39,7 @@ export const CHARACTERS: CharDef[] = [
     id: 'parry',
     name: '패링',
     skill: 'sk-parry',
-    desc: '스킬을 누르면 잠깐 동안 막는다(그동안 무적). 막는 범위의 적 탄은 사라지고, 주위를 휘둘러 피해를 준다.',
+    desc: '스킬을 누르면 잠깐 동안 막는다(그동안 무적). 막은 적 탄은 왔던 쪽으로 튕겨 나가고, 패링에 성공하면 주위를 휘둘러 반격한다.',
     starts: [
       { id: 'counter', name: '반격 신호', desc: '휘두르기 피해가 없다. 대신 패링에 성공하면 판의 모든 입력이 발동하고 입력 쿨타임을 처음부터 다시 센다. 패링 쿨타임 ×1.5.' },
       { id: 'long', name: '긴 판정', desc: '막는 시간(무적 시간) ×2.' },
@@ -177,8 +177,8 @@ export const SKILL = {
   turret: { cooldown: 6, hp: 60, max: 2, reach: 260, shock: 50, shockCoef: 0.5, radius: 12, contact: 8, contactGap: 0.5 },
   armored: { hp: 2, damage: 1.2, cooldown: 1.5 },
   evasive: { speed: 110, sense: 100 },
-  drone: { cooldown: 0.5, fuse: 3, speed: 160, blast: 70, coef: 3 },
-  parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 40, swing: 70, swingCoef: 1, repeatDelay: 0.25 },
+  drone: { cooldown: 0.5, fuse: 3, speed: 160, blast: 110, coef: 5 },
+  parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 80, swing: 110, swingCoef: 1, repeatDelay: 0.25, reflectCoef: 1, reflectSpeed: 1.5, reflectMinSpeed: 320, reflectLife: 1.5 },
   counter: { cooldown: 1.5 },
   long: { window: 2, windowMax: 1.2 },
   blade: { damage: 1.5, cooldown: 0.75 },
@@ -244,7 +244,8 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
     out.push(
       `쿨타임 ${fix(sk.fullCooldown(s))}초 · 저장 ${s.count}번`,
       `막는 시간 ${fix(parryWindow(s, start), 2)}초 · 막는 범위 ${Math.round(SKILL.parry.block * s.size)} · 휘두르는 범위 ${Math.round(SKILL.parry.swing * s.size)}`,
-      start === 'counter' ? '휘두르기 피해 없음(반격 신호)' : `휘두르기 피해 ${fix(parryDamage(s, start))}`,
+      start === 'counter' ? '반격 휘두르기 피해 없음(반격 신호)' : `패링 성공 시 반격 휘두르기 피해 ${fix(parryDamage(s, start))}`,
+      `막은 탄은 튕겨 나가 피해 ${fix(reflectDamage(s))}`,
     );
     if (s.spec.repeatCoef > 0) out.push(`연발: 잠깐 뒤 한 번 더 휘두름(피해 ×${fix(s.spec.repeatCoef, 2)})`);
     out.push('탄속·그 밖의 성격 파츠: 효과 없음');
@@ -270,6 +271,7 @@ const parryWindow = (s: SkillStats, start: StartId) => {
   const long = start === 'long';
   return Math.min(long ? SKILL.long.windowMax : SKILL.parry.windowMax, SKILL.parry.window * s.range * (long ? SKILL.long.window : 1));
 };
+const reflectDamage = (s: SkillStats) => 10 * s.power * SKILL.parry.reflectCoef;
 const parryDamage = (s: SkillStats, start: StartId) => (start === 'counter' ? 0 : 10 * s.power * SKILL.parry.swingCoef * (start === 'blade' ? SKILL.blade.damage : 1));
 
 interface Turret extends Pos {
@@ -303,6 +305,9 @@ export class SkillRunner {
   parried = false;
   private swings: { t: number; damage: number }[] = [];
   private flash = 0;
+  // 연격 배수(쓸 때 정하고 성공할 때 쓴다), 튕겨 낸 탄.
+  private comboMul = 1;
+  reflected: { x: number; y: number; vx: number; vy: number; r: number; damage: number; life: number }[] = [];
   // 충전: 저장한 공격, 게이지(광선·과급), 소수 누적.
   stored: Stored[] = [];
   gauge = 0;
@@ -407,6 +412,7 @@ export class SkillRunner {
     this.turrets = [];
     this.parryLeft = 0;
     this.swings = [];
+    this.reflected = [];
     this.stored = [];
     this.gauge = 0;
     this.fill = 0;
@@ -549,12 +555,44 @@ export class SkillRunner {
     this.parried = false;
     this.combo = game.time - this.lastUse <= UP.combo.gap ? Math.min(UP.combo.max, this.combo + 1) : 0;
     this.lastUse = game.time;
-    let dmg = parryDamage(s, this.start);
-    if (this.has('combo')) dmg *= 1 + UP.combo.per * this.combo;
-    if (dmg > 0) {
-      this.swing(game, s, dmg);
-      if (s.spec.repeatCoef > 0) this.swings.push({ t: SKILL.parry.repeatDelay, damage: dmg * s.spec.repeatCoef });
-    }
+    this.comboMul = this.has('combo') ? 1 + UP.combo.per * this.combo : 1;
+  }
+
+  // 반격: 패링에 성공하면 주위를 휘두른다(쓰기만 해서는 피해가 없다).
+  private counter(game: Game): void {
+    const s = this.stats();
+    if (!s) return;
+    const dmg = parryDamage(s, this.start) * this.comboMul;
+    if (dmg <= 0) return;
+    this.swing(game, s, dmg);
+    if (s.spec.repeatCoef > 0) this.swings.push({ t: SKILL.parry.repeatDelay, damage: dmg * s.spec.repeatCoef });
+  }
+
+  // 막은 탄을 왔던 쪽으로 튕겨 낸다.
+  private reflect(b: EnemyBullet): void {
+    const s = this.stats();
+    if (!s) return;
+    const sp = Math.hypot(b.vx, b.vy);
+    const speed = Math.max(SKILL.parry.reflectMinSpeed, sp * SKILL.parry.reflectSpeed);
+    const k = sp > 1e-6 ? -speed / sp : 0;
+    this.reflected.push({ x: b.x, y: b.y, vx: b.vx * k, vy: b.vy * k, r: b.r + 1, damage: reflectDamage(s), life: SKILL.parry.reflectLife });
+  }
+
+  private updateReflected(dt: number, s: SkillStats, game: Game): void {
+    this.reflected = this.reflected.filter((b) => {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life -= dt;
+      if (b.life <= 0 || b.x < 0 || b.y < 0 || b.x > game.worldW || b.y > game.worldH) return false;
+      for (const d of game.live()) {
+        if (Math.hypot(d.x - b.x, d.y - b.y) > d.r + b.r) continue;
+        const a: AttackSpec = { ...s.spec, damage: b.damage };
+        game.strikeFoe(d, b.damage, a, 'skill', '튕김');
+        game.effects({ ...game.hitFrom(a, 'skill', d, Math.atan2(b.vy, b.vx)), splitCount: 0 }, d);
+        return false;
+      }
+      return true;
+    });
   }
 
   private swing(game: Game, s: SkillStats, damage: number): void {
@@ -572,6 +610,7 @@ export class SkillRunner {
 
   private updateParry(dt: number, s: SkillStats, game: Game): void {
     this.parryLeft = Math.max(0, this.parryLeft - dt);
+    this.updateReflected(dt, s, game);
     for (const w of this.swings) w.t -= dt;
     for (const w of this.swings.filter((x) => x.t <= 0)) this.swing(game, s, w.damage);
     this.swings = this.swings.filter((x) => x.t > 0);
@@ -587,6 +626,7 @@ export class SkillRunner {
     const s = this.stats();
     const block = SKILL.parry.block * (s?.size ?? 1);
     if (Math.hypot(b.x - game.player.x, b.y - game.player.y) > block + b.r) return false;
+    this.reflect(b);
     this.success(game, b.damage);
     return true;
   }
@@ -618,6 +658,7 @@ export class SkillRunner {
     game.vfx.hit(game.player.x, game.player.y, 0, '#bff3ff', true);
     if (this.has('double')) game.hurts += UP.double.hurts;
     if (this.has('momentum')) this.momentumLeft = UP.momentum.time;
+    this.counter(game);
     if (this.start === 'counter') game.fireAll();
   }
 
@@ -983,6 +1024,12 @@ export class SkillRunner {
       g.beginPath();
       g.arc(game.player.x, game.player.y, r, 0, Math.PI * 2);
       g.stroke();
+    }
+    for (const b of this.reflected) {
+      g.fillStyle = '#bff3ff';
+      g.beginPath();
+      g.arc(b.x, b.y, b.r + 1, 0, Math.PI * 2);
+      g.fill();
     }
     if (this.shield > 0) {
       g.strokeStyle = 'rgba(143, 211, 255, 0.85)';

@@ -102,12 +102,28 @@ describe('parry', () => {
     expect(game.hp).toBeLessThan(game.maxHp);
   });
 
-  it('swings around the player for damage, counter signal does not but fires every input on success', () => {
+  it('using it alone does no damage; a parry swings back (counter) and reflects the bullet', () => {
     const a = setup('parry', 'blade', [{ x: 240, y: 300, hp: 1e6 }]);
     run(a.game, 0.05);
     const before = a.game.foes[0].hp;
     a.skill.use(a.game, null);
+    expect(a.game.foes[0].hp).toBe(before);
+    // 날 세우기: 몸통 박치기를 막아도 성공 → 반격 휘두르기.
+    a.game.hurtPlayer(5);
     expect(before - a.game.foes[0].hp).toBeCloseTo(10 * SKILL.blade.damage);
+
+    // 막은 탄은 왔던 쪽으로 튕겨 나가 맞힌다(적은 휘두르기 범위 밖).
+    const r = setup('parry', 'counter', [{ x: 500, y: 300, hp: 1e6 }]);
+    run(r.game, 0.05);
+    r.skill.use(r.game, null);
+    r.game.shootAtPlayer(260, 300, Math.PI, 300, 10);
+    run(r.game, 0.05);
+    expect(r.skill.reflected.length).toBe(1);
+    expect(r.skill.reflected[0].vx).toBeGreaterThan(0);
+    const hpR = r.game.foes[0].hp;
+    run(r.game, 1);
+    expect(r.skill.reflected.length).toBe(0);
+    expect(r.game.foes[0].hp).toBeLessThan(hpR);
 
     const b = setup('parry', 'counter', [{ x: 240, y: 300, hp: 1e6 }]);
     run(b.game, 0.05);
@@ -378,10 +394,12 @@ describe('skill upgrades', () => {
     const { game, skill } = up('parry', 'blade', ['combo'], [{ x: 240, y: 300, hp: 1e6 }]);
     run(game, 0.05);
     skill.use(game, null);
+    game.hurtPlayer(1);
     const first = 1e6 - game.foes[0].hp;
     run(game, 2);
     const hp = game.foes[0].hp;
     skill.use(game, null);
+    game.hurtPlayer(1);
     expect(hp - game.foes[0].hp).toBeCloseTo(first * (1 + UP.combo.per));
   });
 
