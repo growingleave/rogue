@@ -31,7 +31,7 @@ export const CHARACTERS: CharDef[] = [
     desc: '몸에서는 쏘지 않는다. 스킬로 포탑을 세우고(최대 2개), 판의 공격은 포탑에서 나간다. 입력의 이동·정지·피격·스침도 포탑 기준이다.',
     starts: [
       { id: 'armored', name: '장갑 포대', desc: '포탑 체력 ×2, 포탑에서 나가는 피해 +20%. 대신 설치 쿨타임 ×1.5.' },
-      { id: 'evasive', name: '회피 기동', desc: '포탑이 가까운 적과 탄을 스스로 피해 움직인다(이동 입력이 산다).' },
+      { id: 'evasive', name: '회피 기동', desc: '포탑이 가까운 적과 탄을 스스로 피해 움직이고, 적이 멀어지면 다시 다가간다(이동 입력이 산다).' },
       { id: 'drone', name: '자폭 드론', desc: '설치 쿨타임 ×0.5. 세운 지 3초 뒤 가까운 적에게 굴러가 자폭한다(스킬 칸의 명중 효과가 실린다).' },
     ],
   },
@@ -50,9 +50,9 @@ export const CHARACTERS: CharDef[] = [
     id: 'charge',
     name: '충전',
     skill: 'sk-charge',
-    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 6). 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
+    desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
     starts: [
-      { id: 'volley', name: '일제 방출', desc: '저장한 공격을 한꺼번에 쏜다. 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
+      { id: 'volley', name: '일제 방출', desc: '저장한 공격을 겨눈 쪽으로 부채꼴로 한꺼번에 쏜다. 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
       { id: 'beam', name: '광선 변환', desc: '발동은 게이지만 채운다. 누르면 게이지만큼 레이저를 쏘고, 쏘는 동안 겨눈 쪽으로 돌릴 수 있다. 판 입력의 효과는 싣지 않는다.' },
       { id: 'boost', name: '과급 변환', desc: '입력은 평소처럼 자동 발사되고 충전이 천천히 쌓인다. 누르면 충전만큼 잠시 판 공격 속도 증가(충전 1당 +10%).' },
     ],
@@ -176,14 +176,14 @@ export const UP_BY_ID = new Map(Object.values(UPGRADES).flat().map((u) => [u.id,
 export const SKILL = {
   turret: { cooldown: 6, hp: 60, max: 2, reach: 260, shock: 50, shockCoef: 0.5, radius: 12, contact: 8, contactGap: 0.5 },
   armored: { hp: 2, damage: 1.2, cooldown: 1.5 },
-  evasive: { speed: 110, sense: 100 },
+  evasive: { speed: 110, sense: 100, keep: 220 },
   drone: { cooldown: 0.5, fuse: 3, speed: 160, blast: 110, coef: 5 },
   parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 80, swing: 110, swingCoef: 1, repeatDelay: 0.25, reflectCoef: 1, reflectSpeed: 1.5, reflectMinSpeed: 320, reflectLife: 1.5 },
   counter: { cooldown: 1.5 },
   long: { window: 2, windowMax: 1.2 },
   blade: { damage: 1.5, cooldown: 0.75 },
-  charge: { limit: 6 },
-  volley: { per: 0.06 },
+  charge: { limit: 15 },
+  volley: { per: 0.06, spread: 0.08, spreadMax: 0.9 },
   beam: { time: 0.3, length: 360, width: 6, dps: 40, tick: 0.1, turn: 3 },
   boost: { gain: 0.5, per: 0.1, time: 3 },
 };
@@ -842,8 +842,19 @@ export class SkillRunner {
     };
     for (const f of game.live()) push(f.x, f.y, f.r);
     for (const b of game.enemyBullets) push(b.x, b.y, b.r);
-    const len = Math.hypot(vx, vy);
-    if (len < 1e-6) return;
+    let len = Math.hypot(vx, vy);
+    // 피할 게 없으면 가장 가까운 적이 너무 멀 때(사거리 밖) 다가간다.
+    if (len < 1e-6) {
+      const f = game.nearestFoe(t.x, t.y, []);
+      if (!f) return;
+      const dx = f.x - t.x;
+      const dy = f.y - t.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= SKILL.evasive.keep + f.r) return;
+      vx = dx / d;
+      vy = dy / d;
+      len = 1;
+    }
     const step = SKILL.evasive.speed * dt * Math.min(1, len);
     const x0 = t.x;
     const y0 = t.y;
@@ -910,11 +921,13 @@ export class SkillRunner {
       if (n === 0) return false;
       const bonus = (1 + SKILL.volley.per * (n - 1)) * (this.has('capacity') ? 1 + UP.capacity.damage : 1);
       const add = this.has('fixed') ? UP.fixed.shot : 0;
-      for (const st of this.stored) {
+      // 한 줄로 겹치지 않게 겨눈 쪽을 중심으로 부채꼴로 펼친다.
+      const spread = n > 1 ? Math.min(SKILL.volley.spreadMax, SKILL.volley.spread * (n - 1)) : 0;
+      this.stored.forEach((st, i) => {
         const a = withSkill(st.attack, s, bonus);
         a.damage += add;
-        game.launchDir(a, st.source, angle);
-      }
+        game.launchDir(a, st.source, angle + (n > 1 ? -spread / 2 + (spread * i) / (n - 1) : 0));
+      });
       this.stored = [];
       game.floater(game.player.x, game.player.y - 34, `일제 방출 ${n}`, '#ffe36b');
     } else if (this.start === 'beam') {

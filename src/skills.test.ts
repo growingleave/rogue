@@ -173,6 +173,15 @@ describe('turret', () => {
     expect(game.hp).toBe(game.maxHp);
   });
 
+  it('evasive turret walks back toward a far enemy instead of drifting out of range', () => {
+    const { game, skill } = setup('turret', 'evasive', [{ x: 900, y: 300, hp: 1e6 }]);
+    run(game, 0.05);
+    skill.use(game, { x: 300, y: 300 });
+    const x0 = skill.turrets[0].x;
+    run(game, 1);
+    expect(skill.turrets[0].x).toBeGreaterThan(x0 + SKILL.evasive.speed * 0.8);
+  });
+
   it('self-destruct drone rolls into an enemy and explodes', () => {
     const { game, skill } = setup('turret', 'drone', [{ x: 500, y: 300, hp: 1e6 }]);
     run(game, 0.05);
@@ -194,6 +203,20 @@ describe('charge', () => {
     run(game, 0.8);
     // 3발 × 10 × (1 + 2 × 6%).
     expect(1e6 - game.foes[0].hp).toBeCloseTo(30 * (1 + 2 * SKILL.volley.per), 0);
+  });
+
+  it('volley fans the stored shots out instead of stacking them on one line', () => {
+    const { game, skill } = setup('charge', 'volley', [{ x: 400, y: 300, hp: 1e6 }]);
+    run(game, 5.05);
+    const n = skill.stored.length;
+    expect(n).toBe(5);
+    skill.use(game, { x: 400, y: 300 });
+    game.update(1 / 60);
+    const shots = (game as unknown as { projectiles: { vx: number; vy: number }[] }).projectiles;
+    const angles = new Set(shots.map((p) => Math.atan2(p.vy, p.vx).toFixed(3)));
+    expect(angles.size).toBe(n);
+    const span = Math.max(...shots.map((p) => Math.atan2(p.vy, p.vx))) - Math.min(...shots.map((p) => Math.atan2(p.vy, p.vx)));
+    expect(span).toBeCloseTo(SKILL.volley.spread * (n - 1));
   });
 
   it('fires normally once the store is full', () => {
