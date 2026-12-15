@@ -3,6 +3,7 @@
 import { ADD_SPEC, BASE_ATTACK, cellKey, combine, intervalOf, type Activation, type AttackSpec, type Board, type Cell } from './board';
 import type { EnemyBullet, Foe, Game, Pos } from './game';
 import { MIN_MUL } from './parts';
+import { TARGET_RANGE } from './tuning';
 
 export type CharId = 'turret' | 'parry' | 'charge';
 export type StartId = 'armored' | 'evasive' | 'drone' | 'counter' | 'long' | 'blade' | 'volley' | 'beam' | 'boost';
@@ -52,7 +53,7 @@ export const CHARACTERS: CharDef[] = [
     skill: 'sk-charge',
     desc: '판의 입력이 발동하면 바로 쏘지 않고 저장한다(최대 15). 가득 차면 평소처럼 자동 발사된다. 스킬을 누르면 겨눈 방향으로 한꺼번에 내보낸다.',
     starts: [
-      { id: 'volley', name: '일제 방출', desc: '저장한 공격을 겨눈 쪽으로 부채꼴로 한꺼번에 쏜다. 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
+      { id: 'volley', name: '일제 방출', desc: '저장한 공격을 가까운 적들에게 한 발씩 나눠 한꺼번에 쏜다(적이 모자라면 다시 가까운 적부터). 한 번에 많이 쏠수록 각 탄 피해 증가(1발당 +6%).' },
       { id: 'beam', name: '광선 변환', desc: '발동은 게이지만 채운다. 누르면 게이지만큼 레이저를 쏘고, 쏘는 동안 겨눈 쪽으로 돌릴 수 있다. 판 입력의 효과는 싣지 않는다.' },
       { id: 'boost', name: '과급 변환', desc: '입력은 평소처럼 자동 발사되고 충전이 천천히 쌓인다. 누르면 충전만큼 잠시 판 공격 속도 증가(충전 1당 +10%).' },
     ],
@@ -183,7 +184,7 @@ export const SKILL = {
   long: { window: 2, windowMax: 1.2 },
   blade: { damage: 1.5, cooldown: 0.75 },
   charge: { limit: 15 },
-  volley: { per: 0.06, spread: 0.08, spreadMax: 0.9 },
+  volley: { per: 0.06 },
   beam: { time: 0.3, length: 360, width: 6, dps: 40, tick: 0.1, turn: 3 },
   boost: { gain: 0.5, per: 0.1, time: 3 },
 };
@@ -220,7 +221,7 @@ export function skillStats(board: Board): SkillStats | null {
 
 export function aimKind(start: StartId): AimKind {
   if (start === 'armored' || start === 'evasive' || start === 'drone') return 'point';
-  if (start === 'volley' || start === 'beam') return 'dir';
+  if (start === 'beam') return 'dir';
   return 'none';
 }
 
@@ -921,13 +922,21 @@ export class SkillRunner {
       if (n === 0) return false;
       const bonus = (1 + SKILL.volley.per * (n - 1)) * (this.has('capacity') ? 1 + UP.capacity.damage : 1);
       const add = this.has('fixed') ? UP.fixed.shot : 0;
-      // 한 줄로 겹치지 않게 겨눈 쪽을 중심으로 부채꼴로 펼친다.
-      const spread = n > 1 ? Math.min(SKILL.volley.spreadMax, SKILL.volley.spread * (n - 1)) : 0;
-      this.stored.forEach((st, i) => {
+      // 적마다 나눠 쏜다: 가까운 적부터 한 발씩, 적이 모자라면 다시 가까운 적부터. 적이 없으면 겨눈 쪽.
+      const p = game.player;
+      let skip: number[] = [];
+      for (const st of this.stored) {
         const a = withSkill(st.attack, s, bonus);
         a.damage += add;
-        game.launchDir(a, st.source, angle + (n > 1 ? -spread / 2 + (spread * i) / (n - 1) : 0));
-      });
+        const range = TARGET_RANGE * a.range;
+        let f = game.nearestFoe(p.x, p.y, skip, range);
+        if (!f && skip.length > 0) {
+          skip = [];
+          f = game.nearestFoe(p.x, p.y, skip, range);
+        }
+        if (f) skip.push(f.id);
+        game.launchDir(a, st.source, f ? Math.atan2(f.y - p.y, f.x - p.x) : angle);
+      }
       this.stored = [];
       game.floater(game.player.x, game.player.y - 34, `일제 방출 ${n}`, '#ffe36b');
     } else if (this.start === 'beam') {

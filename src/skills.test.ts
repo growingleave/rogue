@@ -205,18 +205,22 @@ describe('charge', () => {
     expect(1e6 - game.foes[0].hp).toBeCloseTo(30 * (1 + 2 * SKILL.volley.per), 0);
   });
 
-  it('volley fans the stored shots out instead of stacking them on one line', () => {
-    const { game, skill } = setup('charge', 'volley', [{ x: 400, y: 300, hp: 1e6 }]);
-    run(game, 5.05);
-    const n = skill.stored.length;
-    expect(n).toBe(5);
-    skill.use(game, { x: 400, y: 300 });
+  it('volley splits the stored shots among the nearest enemies (useful when surrounded)', () => {
+    const { game, skill } = setup('charge', 'volley', [
+      { x: 350, y: 300, hp: 1e6 },
+      { x: 50, y: 300, hp: 1e6 },
+      { x: 200, y: 150, hp: 1e6 },
+    ]);
+    run(game, 4.05);
+    expect(skill.stored.length).toBe(4);
+    skill.use(game, null);
     game.update(1 / 60);
     const shots = (game as unknown as { projectiles: { vx: number; vy: number }[] }).projectiles;
-    const angles = new Set(shots.map((p) => Math.atan2(p.vy, p.vx).toFixed(3)));
-    expect(angles.size).toBe(n);
-    const span = Math.max(...shots.map((p) => Math.atan2(p.vy, p.vx))) - Math.min(...shots.map((p) => Math.atan2(p.vy, p.vx)));
-    expect(span).toBeCloseTo(SKILL.volley.spread * (n - 1));
+    const dirs = shots.map((p) => Math.round(Math.atan2(p.vy, p.vx) * 100) / 100);
+    // 오른쪽·왼쪽·위 셋 모두로 나가고, 넷째 발은 다시 가장 가까운 적에게.
+    expect(new Set(dirs).size).toBe(3);
+    run(game, 1);
+    expect(game.foes.every((f) => f.hp < 1e6)).toBe(true);
   });
 
   it('fires normally once the store is full', () => {
