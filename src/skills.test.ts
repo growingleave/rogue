@@ -220,17 +220,31 @@ describe('turret', () => {
     expect(before - game.foes[0].hp).toBeGreaterThanOrEqual(10 * SKILL.overload.coef);
   });
 
-  it('placement cooldown is long, but the first two placements in a fight are quick', () => {
+  it('stores up to two placements, full at the start of a fight', () => {
     const { game, skill } = setup('turret', 'evasive', []);
     run(game, 0.05);
-    skill.use(game, { x: 300, y: 300 });
-    expect(skill.cooldown).toBeCloseTo(SKILL.turret.quick);
-    run(game, SKILL.turret.quick + 0.05);
+    expect(skill.charges).toBe(SKILL.turret.charges);
+    expect(skill.use(game, { x: 300, y: 300 })).toBe(true);
     expect(skill.use(game, { x: 300, y: 250 })).toBe(true);
-    expect(skill.cooldown).toBeCloseTo(skill.fullCooldown(skill.stats()!));
-    expect(skill.fullCooldown(skill.stats()!)).toBe(SKILL.turret.cooldown);
-    game.clearField();
-    expect(skill.placed).toBe(0);
+    expect(skill.use(game, { x: 300, y: 200 })).toBe(false);
+    expect(skill.cooldown).toBeCloseTo(SKILL.turret.cooldown);
+    run(game, SKILL.turret.cooldown * 2 + 0.1);
+    expect(skill.charges).toBe(2);
+  });
+
+  it('electric field hurts enemies around a turret', () => {
+    const { game, skill } = setup('turret', 'armored', [
+      { x: 360, y: 300, hp: 1e6 },
+      { x: 600, y: 300, hp: 1e6 },
+    ]);
+    skill.addUpgrade('field');
+    run(game, 0.05);
+    skill.use(game, { x: 300, y: 300 });
+    const near = game.foes[0].hp;
+    const far = game.foes[1].hp;
+    run(game, 1);
+    expect(near - game.foes[0].hp).toBeGreaterThan(0);
+    expect(game.foes[1].hp).toBe(far);
   });
 });
 
@@ -342,8 +356,8 @@ describe('skill upgrades', () => {
     expect(offers.length).toBe(3);
     expect(offers.some((u) => u.id === 'double')).toBe(false);
     expect(offers.every((u) => UPGRADES.parry.includes(u))).toBe(true);
-    // 확정한 강화만: 포탑 5(어그로는 기본 패시브로 옮김) + 패링 6 + 충전 6. 후보는 나오지 않는다.
-    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(17);
+    // 확정한 강화만: 포탑 6(어그로는 기본 패시브로, 전기장 추가) + 패링 6 + 충전 6. 후보는 나오지 않는다.
+    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(18);
     for (const c of ['turret', 'charge'] as CharId[]) {
       const sk = setup(c, c === 'turret' ? 'armored' : 'volley', []).skill;
       expect(sk.offer(99).some((u) => CANDIDATE_UPS.has(u.id))).toBe(false);
@@ -382,8 +396,6 @@ describe('skill upgrades', () => {
   it('rebuild cuts the cooldown when a turret breaks', () => {
     const { game, skill } = up('turret', 'armored', ['rebuild']);
     run(game, 0.05);
-    // 처음 몇 번의 짧은 쿨타임은 지난 뒤.
-    skill.placed = SKILL.turret.quickCount;
     skill.use(game, { x: 300, y: 300 });
     const before = skill.cooldown;
     skill.turrets[0].hp = 1;
