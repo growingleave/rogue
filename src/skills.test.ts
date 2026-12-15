@@ -200,10 +200,16 @@ describe('turret', () => {
     const { game, skill } = setup('turret', 'overload', [{ x: 330, y: 300, hp: 1e6 }]);
     run(game, 0.05);
     skill.use(game, { x: 300, y: 300 });
-    expect(skill.rateMul(game)).toBeCloseTo(1 / (1 + SKILL.overload.rate));
+    // 체력이 가득하면 빨라지지 않고, 닳을수록 빨라진다.
+    expect(skill.rateMul(game)).toBeCloseTo(1);
     const t = skill.turrets[0];
     const hurts = game.hurts;
     run(game, 1);
+    const used = 1 - t.hp / t.maxHp;
+    expect(skill.rateMul(game)).toBeCloseTo(1 / (1 + SKILL.overload.rate * used));
+    t.hp = t.maxHp * 0.1;
+    expect(skill.rateMul(game)).toBeCloseTo(1 / (1 + SKILL.overload.rate * 0.9));
+    t.hp = t.maxHp * (1 - used);
     expect(t.hp).toBeLessThan(t.maxHp * (1 - SKILL.overload.drain * 0.9));
     // 닳는 체력은 피격으로 치지 않는다.
     expect(game.hurts).toBe(hurts);
@@ -336,8 +342,8 @@ describe('skill upgrades', () => {
     expect(offers.length).toBe(3);
     expect(offers.some((u) => u.id === 'double')).toBe(false);
     expect(offers.every((u) => UPGRADES.parry.includes(u))).toBe(true);
-    // 확정한 강화만: 포탑 6 + 패링 6 + 충전 6. 후보는 나오지 않는다.
-    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(18);
+    // 확정한 강화만: 포탑 5(어그로는 기본 패시브로 옮김) + 패링 6 + 충전 6. 후보는 나오지 않는다.
+    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(17);
     for (const c of ['turret', 'charge'] as CharId[]) {
       const sk = setup(c, c === 'turret' ? 'armored' : 'volley', []).skill;
       expect(sk.offer(99).some((u) => CANDIDATE_UPS.has(u.id))).toBe(false);
@@ -387,8 +393,8 @@ describe('skill upgrades', () => {
     expect(skill.cooldown).toBeLessThan(before - UP.rebuild.cut + 0.2);
   });
 
-  it('aggro: enemies near a turret chase it instead of the player', () => {
-    const { game, skill } = up('turret', 'armored', ['aggro'], [{ x: 500, y: 300, hp: 1e6 }]);
+  it('aggro is a basic turret passive: enemies near a turret chase it instead of the player', () => {
+    const { game, skill } = up('turret', 'armored', [], [{ x: 500, y: 300, hp: 1e6 }]);
     run(game, 0.05);
     skill.use(game, { x: 420, y: 300 });
     expect(game.chaseTarget(game.foes[0])).toBe(skill.turrets[0]);

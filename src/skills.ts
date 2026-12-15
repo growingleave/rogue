@@ -30,11 +30,11 @@ export const CHARACTERS: CharDef[] = [
     id: 'turret',
     name: '포탑',
     skill: 'sk-turret',
-    desc: '몸에서는 쏘지 않는다. 스킬로 포탑을 세우고(최대 2개), 판의 공격은 발동마다 모든 포탑에서 나간다. 설치 쿨타임은 길지만 전투 처음 2번은 짧다. 입력의 이동·정지·피격·스침도 포탑 기준이다.',
+    desc: '몸에서는 쏘지 않는다. 스킬로 포탑을 세우고(최대 2개), 판의 공격은 발동마다 모든 포탑에서 나간다. 포탑 둘레(150) 안의 적은 포탑을 먼저 노린다. 설치 쿨타임은 길지만 전투 처음 2번은 짧다. 입력의 이동·정지·피격·스침도 포탑 기준이다.',
     starts: [
       { id: 'armored', name: '장갑 포대', desc: '포탑 체력 ×2, 포탑에서 나가는 피해 +20%. 대신 설치 쿨타임 ×1.5.' },
       { id: 'evasive', name: '회피 기동', desc: '포탑이 가까운 적과 탄을 스스로 피해 움직이고, 적이 멀어지면 다시 다가간다(이동 입력이 산다).' },
-      { id: 'overload', name: '과부하 포탑', desc: '포탑이 있으면 판 공격 속도 +100%. 대신 포탑 체력이 초당 10%씩 닳고, 다 닳으면 터져 주위에 피해(스킬 칸의 명중 효과가 실린다).' },
+      { id: 'overload', name: '과부하 포탑', desc: '포탑 체력이 초당 20%씩 닳는다. 포탑 체력이 닳을수록 판 공격 속도 증가(최대 +80%). 다 닳으면 터져 주위에 피해(스킬 칸의 명중 효과가 실린다).' },
     ],
   },
   {
@@ -136,7 +136,6 @@ export const UPGRADES: Record<CharId, UpDef[]> = {
     { id: 'repair', name: '수리', desc: `내 주위(${UP.repair.range}) 포탑을 초당 ${UP.repair.heal} 회복.` },
     { id: 'closecall', name: '아슬아슬', desc: `포탑 주위(${UP.closecall.range})에 적이나 탄이 ${UP.closecall.need}개 이상이면 공격 속도 +${UP.closecall.rate * 100}%.` },
     { id: 'rebuild', name: '재건', desc: `포탑이 파괴되면(과부하 폭발 포함) 설치 쿨타임 −${UP.rebuild.cut}초.` },
-    { id: 'aggro', name: '어그로', desc: `포탑 주위(${UP.aggro.range}) 안의 적은 포탑을 먼저 노린다.` },
     { id: 'expand', name: '포탑 증설', desc: `세울 수 있는 포탑 +${UP.expand.max}개. 대신 포탑 체력 ×${UP.expand.hp}.` },
     { id: 'grazefix', name: '스침 수리', desc: `포탑 근처를 탄이 스치면 포탑 체력 +${UP.grazefix.heal}.` },
     { id: 'light', name: '경량 포탑', desc: `설치 쿨타임 ×${UP.light.cooldown}, 포탑 체력 ×${UP.light.hp}.` },
@@ -180,7 +179,8 @@ export const SKILL = {
   turret: { cooldown: 12, quick: 1, quickCount: 2, hp: 60, max: 2, reach: 260, shock: 50, shockCoef: 0.5, radius: 12, contact: 8, contactGap: 0.5 },
   armored: { hp: 2, damage: 1.2, cooldown: 1.5 },
   evasive: { speed: 110, sense: 100, keep: 220 },
-  overload: { rate: 1, drain: 0.1, blast: 90, coef: 4 },
+  // rate: 체력이 0에 가까울 때의 판 공격 속도 증가(체력이 닳은 비율만큼 오른다).
+  overload: { rate: 0.8, drain: 0.2, blast: 90, coef: 4 },
   parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 80, swing: 110, swingCoef: 1, repeatDelay: 0.25, reflectCoef: 1, reflectSpeed: 1.5, reflectMinSpeed: 320, reflectLife: 1.5 },
   counter: { cooldown: 1.5 },
   long: { window: 2, windowMax: 1.2 },
@@ -241,9 +241,10 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
   if (char === 'turret') {
     out.push(
       `설치 쿨타임 ${fix(sk.fullCooldown(s))}초(전투 처음 ${sk.quickCount()}번은 짧게: 첫 설치는 바로${sk.quickCount() > 1 ? `, 다음은 ${SKILL.turret.quick}초` : ''}) · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${sk.maxTurrets()}개`,
+      `어그로: 포탑 둘레 ${UP.aggro.range} 안의 적은 포탑을 노린다(보스 제외)`,
       `설치 충격 범위 ${Math.round(SKILL.turret.shock * s.size)} · 피해 ${fix(s.power * 10 * SKILL.turret.shockCoef)}`,
     );
-    if (start === 'overload') out.push(`판 공격 속도 +${SKILL.overload.rate * 100}% · 포탑 체력 초당 −${SKILL.overload.drain * 100}% · 터질 때 피해 ${fix(s.power * 10 * SKILL.overload.coef)} · 범위 ${Math.round(SKILL.overload.blast * s.size)}`);
+    if (start === 'overload') out.push(`판 공격 속도: 포탑 체력이 닳을수록 증가(최대 +${SKILL.overload.rate * 100}%) · 포탑 체력 초당 −${SKILL.overload.drain * 100}% · 터질 때 피해 ${fix(s.power * 10 * SKILL.overload.coef)} · 범위 ${Math.round(SKILL.overload.blast * s.size)}`);
     out.push('사거리·개수·성격 파츠: 효과 없음');
   } else if (char === 'parry') {
     out.push(
@@ -569,7 +570,8 @@ export class SkillRunner {
 
   // 적이 쫓는 자리(어그로: 포탑 둘레의 적은 포탑을 쫓는다).
   chaseTarget(f: Foe, game: Game): Pos {
-    if (!this.has('aggro')) return game.player;
+    // 어그로: 포탑 캐릭터의 기본 패시브(사용자 결정).
+    if (this.char !== 'turret') return game.player;
     let best: Pos = game.player;
     let bestD = UP.aggro.range + f.r;
     for (const t of this.turrets) {
@@ -767,7 +769,8 @@ export class SkillRunner {
     const live = this.turrets.filter((t) => !t.dead);
     if (live.length === 0) return 0;
     let up = 0;
-    if (this.start === 'overload') up += SKILL.overload.rate;
+    // 과부하: 포탑 체력이 닳을수록 빨라진다(포탑들의 닳은 비율 평균).
+    if (this.start === 'overload') up += SKILL.overload.rate * (live.reduce((a, t) => a + (1 - Math.max(0, t.hp) / t.maxHp), 0) / live.length);
     if (this.has('entrench')) up += Math.min(UP.entrench.max, UP.entrench.per * Math.max(...live.map((t) => t.still)));
     if (this.has('closecall') && live.some((t) => this.crowdAt(t, game) >= UP.closecall.need)) up += UP.closecall.rate;
     if (this.has('escort')) {
