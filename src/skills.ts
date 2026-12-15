@@ -63,7 +63,7 @@ export const CHAR_BY_ID = new Map(CHARACTERS.map((c) => [c.id, c]));
 export const startOf = (id: StartId): StartDef => CHARACTERS.flatMap((c) => c.starts).find((s) => s.id === id)!;
 
 
-// 스킬 강화 풀(사용자 결정: 보스를 잡을 때마다 3장 중 1장). 후보로 적어 둔 것까지 모두 넣었다(사용자 요청). 수치는 모두 임시.
+// 스킬 강화 풀(사용자 결정: 보스를 잡을 때마다 3장 중 1장). 수치는 모두 임시.
 export type UpId =
   | 'entrench'
   | 'repair'
@@ -160,6 +160,12 @@ export const UPGRADES: Record<CharId, UpDef[]> = {
     { id: 'surplus', name: '잉여 전력', desc: `방출량이 가득 찬 동안 판 공격력 +${UP.surplus.damage * 100}%.` },
   ],
 };
+
+// 기획서에 "후보(미확정)"로 적힌 강화: 사용자 결정으로 풀에서 뺐다(코드는 남겨 두고 고르기에 나오지 않는다).
+export const CANDIDATE_UPS = new Set<UpId>(['grazefix', 'light', 'link', 'shockwave', 'recall', 'escort', 'coolshield', 'efficient', 'surplus']);
+
+// 보스 뒤에 나오는 강화(확정한 것만).
+export const POOL = (char: CharId): UpDef[] => UPGRADES[char].filter((u) => !CANDIDATE_UPS.has(u.id));
 
 export const UP_BY_ID = new Map(Object.values(UPGRADES).flat().map((u) => [u.id, u]));
 
@@ -344,7 +350,7 @@ export class SkillRunner {
 
   // 아직 고르지 않은 강화 중 n장을 뽑는다.
   offer(n = 3, rng: () => number = Math.random): UpDef[] {
-    const pool = UPGRADES[this.char].filter((u) => !this.ups.has(u.id));
+    const pool = POOL(this.char).filter((u) => !this.ups.has(u.id));
     const out: UpDef[] = [];
     while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
     return out;

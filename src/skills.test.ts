@@ -3,7 +3,7 @@ import { Board, intervalOf } from './board';
 import { Game, type Director } from './game';
 import { ALL_PARTS } from './parts';
 import { Run } from './shop';
-import { SKILL, SkillRunner, UP, UPGRADES, skillStats, type CharId, type StartId, type UpId } from './skills';
+import { CANDIDATE_UPS, POOL, SKILL, SkillRunner, UP, UPGRADES, skillStats, type CharId, type StartId, type UpId } from './skills';
 vi.mock('./tuning', async (orig) => ({ ...(await orig<typeof import('./tuning')>()), LOAD_BONUS: 0, LOAD_PENALTY: 0 }));
 
 beforeAll(() => {
@@ -220,7 +220,12 @@ describe('skill upgrades', () => {
     expect(offers.length).toBe(3);
     expect(offers.some((u) => u.id === 'double')).toBe(false);
     expect(offers.every((u) => UPGRADES.parry.includes(u))).toBe(true);
-    expect(UPGRADES.turret.length + UPGRADES.parry.length + UPGRADES.charge.length).toBe(26);
+    // 확정한 강화만: 포탑 5 + 패링 6 + 충전 6. 후보는 나오지 않는다.
+    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(17);
+    for (const c of ['turret', 'charge'] as CharId[]) {
+      const sk = setup(c, c === 'turret' ? 'armored' : 'volley', []).skill;
+      expect(sk.offer(99).some((u) => CANDIDATE_UPS.has(u.id))).toBe(false);
+    }
   });
 
   // ---- 포탑 ----
