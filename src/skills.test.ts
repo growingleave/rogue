@@ -196,13 +196,35 @@ describe('turret', () => {
     expect(skill.turrets[0].x).toBeGreaterThan(x0 + SKILL.evasive.speed * 0.8);
   });
 
-  it('self-destruct drone rolls into an enemy and explodes', () => {
-    const { game, skill } = setup('turret', 'drone', [{ x: 500, y: 300, hp: 1e6 }]);
+  it('overload turret: faster board, drains its own hp and explodes when empty', () => {
+    const { game, skill } = setup('turret', 'overload', [{ x: 330, y: 300, hp: 1e6 }]);
     run(game, 0.05);
     skill.use(game, { x: 300, y: 300 });
-    run(game, SKILL.drone.fuse + 2);
+    expect(skill.rateMul(game)).toBeCloseTo(1 / (1 + SKILL.overload.rate));
+    const t = skill.turrets[0];
+    const hurts = game.hurts;
+    run(game, 1);
+    expect(t.hp).toBeLessThan(t.maxHp * (1 - SKILL.overload.drain * 0.9));
+    // 닳는 체력은 피격으로 치지 않는다.
+    expect(game.hurts).toBe(hurts);
+    const before = game.foes[0].hp;
+    run(game, 1 / SKILL.overload.drain);
     expect(skill.turrets.length).toBe(0);
-    expect(1e6 - game.foes[0].hp).toBeGreaterThanOrEqual(10 * SKILL.drone.coef);
+    expect(skill.rateMul(game)).toBe(1);
+    expect(before - game.foes[0].hp).toBeGreaterThanOrEqual(10 * SKILL.overload.coef);
+  });
+
+  it('placement cooldown is long, but the first two placements in a fight are quick', () => {
+    const { game, skill } = setup('turret', 'evasive', []);
+    run(game, 0.05);
+    skill.use(game, { x: 300, y: 300 });
+    expect(skill.cooldown).toBeCloseTo(SKILL.turret.quick);
+    run(game, SKILL.turret.quick + 0.05);
+    expect(skill.use(game, { x: 300, y: 250 })).toBe(true);
+    expect(skill.cooldown).toBeCloseTo(skill.fullCooldown(skill.stats()!));
+    expect(skill.fullCooldown(skill.stats()!)).toBe(SKILL.turret.cooldown);
+    game.clearField();
+    expect(skill.placed).toBe(0);
   });
 });
 
@@ -354,6 +376,8 @@ describe('skill upgrades', () => {
   it('rebuild cuts the cooldown when a turret breaks', () => {
     const { game, skill } = up('turret', 'armored', ['rebuild']);
     run(game, 0.05);
+    // 처음 몇 번의 짧은 쿨타임은 지난 뒤.
+    skill.placed = SKILL.turret.quickCount;
     skill.use(game, { x: 300, y: 300 });
     const before = skill.cooldown;
     skill.turrets[0].hp = 1;

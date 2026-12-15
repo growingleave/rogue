@@ -6,7 +6,7 @@ import { MIN_MUL } from './parts';
 import { TARGET_RANGE } from './tuning';
 
 export type CharId = 'turret' | 'parry' | 'charge';
-export type StartId = 'armored' | 'evasive' | 'drone' | 'counter' | 'long' | 'blade' | 'volley' | 'beam' | 'boost';
+export type StartId = 'armored' | 'evasive' | 'overload' | 'counter' | 'long' | 'blade' | 'volley' | 'beam' | 'boost';
 // 조준 모양: 지점(포탑), 방향(일제 방출·광선), 없음(패링·과급).
 // hold: 누르고 있는 동안 쓰고, 그동안 마우스(폰은 버튼을 끈 쪽)로 방향을 돌린다.
 export type AimKind = 'point' | 'dir' | 'hold' | 'none';
@@ -30,11 +30,11 @@ export const CHARACTERS: CharDef[] = [
     id: 'turret',
     name: '포탑',
     skill: 'sk-turret',
-    desc: '몸에서는 쏘지 않는다. 스킬로 포탑을 세우고(최대 2개), 판의 공격은 포탑에서 나간다. 입력의 이동·정지·피격·스침도 포탑 기준이다.',
+    desc: '몸에서는 쏘지 않는다. 스킬로 포탑을 세우고(최대 2개), 판의 공격은 발동마다 모든 포탑에서 나간다. 설치 쿨타임은 길지만 전투 처음 2번은 짧다. 입력의 이동·정지·피격·스침도 포탑 기준이다.',
     starts: [
       { id: 'armored', name: '장갑 포대', desc: '포탑 체력 ×2, 포탑에서 나가는 피해 +20%. 대신 설치 쿨타임 ×1.5.' },
       { id: 'evasive', name: '회피 기동', desc: '포탑이 가까운 적과 탄을 스스로 피해 움직이고, 적이 멀어지면 다시 다가간다(이동 입력이 산다).' },
-      { id: 'drone', name: '자폭 드론', desc: '설치 쿨타임 ×0.5. 세운 지 3초 뒤 가까운 적에게 굴러가 자폭한다(스킬 칸의 명중 효과가 실린다).' },
+      { id: 'overload', name: '과부하 포탑', desc: '포탑이 있으면 판 공격 속도 +100%. 대신 포탑 체력이 초당 10%씩 닳고, 다 닳으면 터져 주위에 피해(스킬 칸의 명중 효과가 실린다).' },
     ],
   },
   {
@@ -135,7 +135,7 @@ export const UPGRADES: Record<CharId, UpDef[]> = {
     { id: 'entrench', name: '진지 구축', desc: `포탑이 같은 자리에 오래 있을수록 공격 속도 증가(1초당 +${UP.entrench.per * 100}%, 최대 +${UP.entrench.max * 100}%).` },
     { id: 'repair', name: '수리', desc: `내 주위(${UP.repair.range}) 포탑을 초당 ${UP.repair.heal} 회복.` },
     { id: 'closecall', name: '아슬아슬', desc: `포탑 주위(${UP.closecall.range})에 적이나 탄이 ${UP.closecall.need}개 이상이면 공격 속도 +${UP.closecall.rate * 100}%.` },
-    { id: 'rebuild', name: '재건', desc: `포탑이 파괴되면(자폭 포함) 설치 쿨타임 −${UP.rebuild.cut}초.` },
+    { id: 'rebuild', name: '재건', desc: `포탑이 파괴되면(과부하 폭발 포함) 설치 쿨타임 −${UP.rebuild.cut}초.` },
     { id: 'aggro', name: '어그로', desc: `포탑 주위(${UP.aggro.range}) 안의 적은 포탑을 먼저 노린다.` },
     { id: 'expand', name: '포탑 증설', desc: `세울 수 있는 포탑 +${UP.expand.max}개. 대신 포탑 체력 ×${UP.expand.hp}.` },
     { id: 'grazefix', name: '스침 수리', desc: `포탑 근처를 탄이 스치면 포탑 체력 +${UP.grazefix.heal}.` },
@@ -176,10 +176,11 @@ export const UP_BY_ID = new Map(Object.values(UPGRADES).flat().map((u) => [u.id,
 
 // 임시 수치.
 export const SKILL = {
-  turret: { cooldown: 6, hp: 60, max: 2, reach: 260, shock: 50, shockCoef: 0.5, radius: 12, contact: 8, contactGap: 0.5 },
+  // 설치 쿨타임은 전투 처음 몇 번(최대 2번)만 quick초.
+  turret: { cooldown: 12, quick: 1, quickCount: 2, hp: 60, max: 2, reach: 260, shock: 50, shockCoef: 0.5, radius: 12, contact: 8, contactGap: 0.5 },
   armored: { hp: 2, damage: 1.2, cooldown: 1.5 },
   evasive: { speed: 110, sense: 100, keep: 220 },
-  drone: { cooldown: 0.5, fuse: 3, speed: 160, blast: 110, coef: 5 },
+  overload: { rate: 1, drain: 0.1, blast: 90, coef: 4 },
   parry: { cooldown: 2, window: 0.3, windowMax: 0.6, block: 80, swing: 110, swingCoef: 1, repeatDelay: 0.25, reflectCoef: 1, reflectSpeed: 1.5, reflectMinSpeed: 320, reflectLife: 1.5 },
   counter: { cooldown: 1.5 },
   long: { window: 2, windowMax: 1.2 },
@@ -223,7 +224,7 @@ export function skillStats(board: Board): SkillStats | null {
 }
 
 export function aimKind(start: StartId): AimKind {
-  if (start === 'armored' || start === 'evasive' || start === 'drone') return 'point';
+  if (start === 'armored' || start === 'evasive' || start === 'overload') return 'point';
   if (start === 'beam') return 'hold';
   return 'none';
 }
@@ -239,10 +240,10 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
   const out = [`시작 방향: ${st.name} — ${st.desc}`];
   if (char === 'turret') {
     out.push(
-      `설치 쿨타임 ${fix(sk.fullCooldown(s))}초 · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${sk.maxTurrets()}개`,
+      `설치 쿨타임 ${fix(sk.fullCooldown(s))}초(전투 처음 ${sk.quickCount()}번은 짧게: 첫 설치는 바로${sk.quickCount() > 1 ? `, 다음은 ${SKILL.turret.quick}초` : ''}) · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${sk.maxTurrets()}개`,
       `설치 충격 범위 ${Math.round(SKILL.turret.shock * s.size)} · 피해 ${fix(s.power * 10 * SKILL.turret.shockCoef)}`,
     );
-    if (start === 'drone') out.push(`자폭 피해 ${fix(s.power * 10 * SKILL.drone.coef)} · 범위 ${Math.round(SKILL.drone.blast * s.size)} · 굴러가는 속도 ${Math.round(SKILL.drone.speed * s.speed)}`);
+    if (start === 'overload') out.push(`판 공격 속도 +${SKILL.overload.rate * 100}% · 포탑 체력 초당 −${SKILL.overload.drain * 100}% · 터질 때 피해 ${fix(s.power * 10 * SKILL.overload.coef)} · 범위 ${Math.round(SKILL.overload.blast * s.size)}`);
     out.push('사거리·개수·성격 파츠: 효과 없음');
   } else if (char === 'parry') {
     out.push(
@@ -288,7 +289,6 @@ interface Turret extends Pos {
   still: number;
   contactAt: number;
   // 자폭 드론: 굴러가는 중인지.
-  rolling: boolean;
   dead: boolean;
 }
 
@@ -306,6 +306,9 @@ export class SkillRunner {
   cooldown = 0;
   charges = 1;
   turrets: Turret[] = [];
+  // 이번 전투에서 세운 포탑 수(처음 몇 번은 쿨타임이 짧다), 지금 쿨타임의 전체 길이(버튼 표시).
+  placed = 0;
+  private cdFull = 0;
   // 패링: 막는 중 남은 시간, 이번 막기에서 성공했는지, 연발로 남은 휘두르기.
   parryLeft = 0;
   parried = false;
@@ -388,13 +391,23 @@ export class SkillRunner {
 
   fullCooldown(s: SkillStats): number {
     if (this.char === 'turret') {
-      const k = this.start === 'armored' ? SKILL.armored.cooldown : this.start === 'drone' ? SKILL.drone.cooldown : 1;
+      const k = this.start === 'armored' ? SKILL.armored.cooldown : 1;
       return SKILL.turret.cooldown * s.cd * k * (this.has('light') ? UP.light.cooldown : 1);
     }
     if (this.char === 'parry') {
       return SKILL.parry.cooldown * s.cd * (this.start === 'counter' ? SKILL.counter.cooldown : this.start === 'blade' ? SKILL.blade.cooldown : 1);
     }
     return 0;
+  }
+
+  // 포탑: 전투 처음 몇 번(최대 포탑 수, 많아야 2번)은 설치 쿨타임이 짧다.
+  quickCount(): number {
+    return Math.min(SKILL.turret.quickCount, this.maxTurrets());
+  }
+
+  private nextCooldown(s: SkillStats): number {
+    if (this.char === 'turret' && this.placed < this.quickCount()) return SKILL.turret.quick;
+    return this.fullCooldown(s);
   }
 
   turretHp(s: SkillStats): number {
@@ -416,6 +429,8 @@ export class SkillRunner {
     const s = this.stats();
     this.charges = s ? this.maxCharges(s) : 1;
     this.turrets = [];
+    this.placed = 0;
+    this.cdFull = 0;
     this.parryLeft = 0;
     this.swings = [];
     this.reflected = [];
@@ -447,7 +462,7 @@ export class SkillRunner {
       return { wait: busy ? 1 : 1 - n / limit, text: `${n}/${limit}`, ready: (n > 0 && !busy) || beaming };
     }
     const max = this.maxCharges(s);
-    const full = this.fullCooldown(s);
+    const full = this.cdFull || this.fullCooldown(s);
     const wait = this.charges > 0 ? 0 : full > 0 ? this.cooldown / full : 0;
     const text = this.char === 'parry' && max > 1 ? `${this.charges}` : this.char === 'turret' ? `${this.turrets.length}/${this.maxTurrets()}` : '';
     return { wait, text, ready: this.charges > 0 };
@@ -471,7 +486,7 @@ export class SkillRunner {
       this.cooldown -= dt;
       if (this.cooldown <= 0) {
         this.charges++;
-        this.cooldown = this.charges < max ? this.fullCooldown(s) : 0;
+        this.cdFull = this.cooldown = this.charges < max ? this.fullCooldown(s) : 0;
       }
     }
     if (this.char === 'parry') this.updateParry(dt, s, game);
@@ -488,7 +503,8 @@ export class SkillRunner {
     if (this.charges <= 0) return false;
     if (this.char === 'parry') this.startParry(game, s);
     else this.placeTurret(game, s, at);
-    if (this.charges === this.maxCharges(s)) this.cooldown = this.fullCooldown(s);
+    if (this.char === 'turret') this.placed++;
+    if (this.charges === this.maxCharges(s)) this.cdFull = this.cooldown = this.nextCooldown(s);
     this.charges--;
     return true;
   }
@@ -693,7 +709,7 @@ export class SkillRunner {
     const y = Math.min(Math.max(game.player.y + dy * k, 12), game.worldH - 12);
     if (this.turrets.length >= this.maxTurrets()) this.turrets.shift();
     const hp = this.turretHp(s);
-    const t: Turret = { x, y, hp, maxHp: hp, age: 0, still: 0, contactAt: -Infinity, rolling: false, dead: false };
+    const t: Turret = { x, y, hp, maxHp: hp, age: 0, still: 0, contactAt: -Infinity, dead: false };
     this.turrets.push(t);
     // 설치 충격: 둘레의 적에게 작은 피해와 스킬 칸의 명중 효과. 강화하면 밀쳐 내고 기절.
     const radius = SKILL.turret.shock * s.size;
@@ -738,7 +754,7 @@ export class SkillRunner {
 
   // 판의 공격이 나갈 포탑들(발동마다 모든 포탑이 쏜다, 사용자 결정). 포탑이 없으면 빈 목록(쏘지 않는다).
   origins(): Pos[] {
-    return this.turrets.filter((t) => !t.dead && !t.rolling);
+    return this.turrets.filter((t) => !t.dead);
   }
 
   // 판의 이동·정지 입력이 볼 움직인 거리(포탑 캐릭터는 포탑 기준).
@@ -748,9 +764,10 @@ export class SkillRunner {
 
   // 포탑 공격 속도 증가(진지 구축·아슬아슬·호위 거리). 판 전체가 포탑에서 쏘므로 판의 공격 속도에 건다.
   private turretRate(game: Game): number {
-    const live = this.turrets.filter((t) => !t.dead && !t.rolling);
+    const live = this.turrets.filter((t) => !t.dead);
     if (live.length === 0) return 0;
     let up = 0;
+    if (this.start === 'overload') up += SKILL.overload.rate;
     if (this.has('entrench')) up += Math.min(UP.entrench.max, UP.entrench.per * Math.max(...live.map((t) => t.still)));
     if (this.has('closecall') && live.some((t) => this.crowdAt(t, game) >= UP.closecall.need)) up += UP.closecall.rate;
     if (this.has('escort')) {
@@ -794,6 +811,12 @@ export class SkillRunner {
   private destroy(t: Turret, game: Game): void {
     t.dead = true;
     game.blasts.push({ x: t.x, y: t.y, radius: 24, life: 0.3, color: 'rgb(255, 150, 70)' });
+    const s = this.stats();
+    if (this.start === 'overload' && s) {
+      const radius = SKILL.overload.blast * s.size;
+      game.blasts.push({ x: t.x, y: t.y, radius, life: 0.35, color: 'rgb(255, 120, 60)' });
+      this.hitAround(game, s, t.x, t.y, radius, s.power * 10 * SKILL.overload.coef, '과부하 폭발');
+    }
     if (this.has('rebuild') && this.cooldown > 0) this.cooldown = Math.max(0.01, this.cooldown - UP.rebuild.cut);
   }
 
@@ -815,7 +838,11 @@ export class SkillRunner {
       if (t.dead) continue;
       if (this.has('repair') && Math.hypot(t.x - game.player.x, t.y - game.player.y) <= UP.repair.range) t.hp = Math.min(t.maxHp, t.hp + UP.repair.heal * dt);
       if (this.start === 'evasive') this.evade(t, dt, game);
-      if (this.start === 'drone') this.roll(t, dt, s, game);
+      // 과부하: 체력이 저절로 닳는다(피격으로 치지 않는다). 다 닳으면 터진다.
+      if (this.start === 'overload') {
+        t.hp -= t.maxHp * SKILL.overload.drain * dt;
+        if (t.hp <= 0) this.destroy(t, game);
+      }
     }
     this.turrets = this.turrets.filter((t) => !t.dead);
     if (this.has('link')) this.updateLink(dt, s, game);
@@ -879,26 +906,6 @@ export class SkillRunner {
     const moved = Math.hypot(t.x - x0, t.y - y0);
     if (moved > 0) t.still = 0;
     this.turretMoved = Math.max(this.turretMoved, moved);
-  }
-
-  private roll(t: Turret, dt: number, s: SkillStats, game: Game): void {
-    if (t.age < SKILL.drone.fuse) return;
-    const target = game.nearestFoe(t.x, t.y, []);
-    t.rolling = true;
-    if (!target) return;
-    const dx = target.x - t.x;
-    const dy = target.y - t.y;
-    const d = Math.hypot(dx, dy);
-    if (d <= target.r + SKILL.turret.radius) {
-      const radius = SKILL.drone.blast * s.size;
-      this.destroy(t, game);
-      game.blasts.push({ x: t.x, y: t.y, radius, life: 0.35, color: 'rgb(255, 120, 60)' });
-      this.hitAround(game, s, t.x, t.y, radius, s.power * 10 * SKILL.drone.coef, '자폭');
-      return;
-    }
-    const step = Math.min(d, SKILL.drone.speed * s.speed * dt);
-    t.x += (dx / d) * step;
-    t.y += (dy / d) * step;
   }
 
   // ---- 충전 ----
@@ -1050,8 +1057,9 @@ export class SkillRunner {
       g.stroke();
     }
     for (const t of this.turrets) {
-      const blink = t.rolling || (this.start === 'drone' && t.age > SKILL.drone.fuse - 1 && Math.floor(t.age * 8) % 2 === 0);
-      g.fillStyle = this.start === 'drone' ? (blink ? '#ff5a3c' : '#ffb35c') : this.start === 'armored' ? '#c9a46a' : '#ffb35c';
+      // 과부하: 체력이 적을수록 빠르게 깜빡인다.
+      const low = this.start === 'overload' && t.hp < t.maxHp * 0.35 && Math.floor(game.time * 10) % 2 === 0;
+      g.fillStyle = this.start === 'overload' ? (low ? '#ff5a3c' : '#ff8a4c') : this.start === 'armored' ? '#c9a46a' : '#ffb35c';
       g.fillRect(t.x - 10, t.y - 10, 20, 20);
       g.strokeStyle = '#e8fbff';
       g.lineWidth = 1.5;
