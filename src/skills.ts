@@ -70,6 +70,7 @@ export type UpId =
   | 'closecall'
   | 'rebuild'
   | 'aggro'
+  | 'expand'
   | 'grazefix'
   | 'light'
   | 'link'
@@ -105,6 +106,7 @@ export const UP = {
   closecall: { range: 100, need: 4, rate: 0.3 },
   rebuild: { cut: 3 },
   aggro: { range: 150 },
+  expand: { max: 1, hp: 0.7 },
   grazefix: { heal: 4 },
   light: { cooldown: 0.7, hp: 0.7 },
   link: { dps: 20, tick: 0.25, width: 6, effectGap: 1 },
@@ -133,6 +135,7 @@ export const UPGRADES: Record<CharId, UpDef[]> = {
     { id: 'closecall', name: '아슬아슬', desc: `포탑 주위(${UP.closecall.range})에 적이나 탄이 ${UP.closecall.need}개 이상이면 공격 속도 +${UP.closecall.rate * 100}%.` },
     { id: 'rebuild', name: '재건', desc: `포탑이 파괴되면(자폭 포함) 설치 쿨타임 −${UP.rebuild.cut}초.` },
     { id: 'aggro', name: '어그로', desc: `포탑 주위(${UP.aggro.range}) 안의 적은 포탑을 먼저 노린다.` },
+    { id: 'expand', name: '포탑 증설', desc: `세울 수 있는 포탑 +${UP.expand.max}개. 대신 포탑 체력 ×${UP.expand.hp}.` },
     { id: 'grazefix', name: '스침 수리', desc: `포탑 근처를 탄이 스치면 포탑 체력 +${UP.grazefix.heal}.` },
     { id: 'light', name: '경량 포탑', desc: `설치 쿨타임 ×${UP.light.cooldown}, 포탑 체력 ×${UP.light.hp}.` },
     { id: 'link', name: '연결선', desc: `포탑 두 개 사이의 선에 닿는 적에게 초당 공격력 × ${UP.link.dps / 10} 피해(명중 효과는 적마다 ${UP.link.effectGap}초에 한 번).` },
@@ -232,7 +235,7 @@ export function skillLines(board: Board, sk: SkillRunner): string[] {
   const out = [`시작 방향: ${st.name} — ${st.desc}`];
   if (char === 'turret') {
     out.push(
-      `설치 쿨타임 ${fix(sk.fullCooldown(s))}초 · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${SKILL.turret.max}개`,
+      `설치 쿨타임 ${fix(sk.fullCooldown(s))}초 · 포탑 체력 ${Math.round(sk.turretHp(s))} · 최대 ${sk.maxTurrets()}개`,
       `설치 충격 범위 ${Math.round(SKILL.turret.shock * s.size)} · 피해 ${fix(s.power * 10 * SKILL.turret.shockCoef)}`,
     );
     if (start === 'drone') out.push(`자폭 피해 ${fix(s.power * 10 * SKILL.drone.coef)} · 범위 ${Math.round(SKILL.drone.blast * s.size)} · 굴러가는 속도 ${Math.round(SKILL.drone.speed * s.speed)}`);
@@ -384,7 +387,12 @@ export class SkillRunner {
   }
 
   turretHp(s: SkillStats): number {
-    return SKILL.turret.hp * s.power * (this.start === 'armored' ? SKILL.armored.hp : 1) * (this.has('light') ? UP.light.hp : 1);
+    return SKILL.turret.hp * s.power * (this.start === 'armored' ? SKILL.armored.hp : 1) * (this.has('light') ? UP.light.hp : 1) * (this.has('expand') ? UP.expand.hp : 1);
+  }
+
+  // 세울 수 있는 포탑 수(기본 2, 포탑 증설 +1).
+  maxTurrets(): number {
+    return SKILL.turret.max + (this.has('expand') ? UP.expand.max : 0);
   }
 
   beamDps(s: SkillStats): number {
@@ -427,7 +435,7 @@ export class SkillRunner {
     const max = this.maxCharges(s);
     const full = this.fullCooldown(s);
     const wait = this.charges > 0 ? 0 : full > 0 ? this.cooldown / full : 0;
-    const text = this.char === 'parry' && max > 1 ? `${this.charges}` : this.char === 'turret' ? `${this.turrets.length}/${SKILL.turret.max}` : '';
+    const text = this.char === 'parry' && max > 1 ? `${this.charges}` : this.char === 'turret' ? `${this.turrets.length}/${this.maxTurrets()}` : '';
     return { wait, text, ready: this.charges > 0 };
   }
 
@@ -623,7 +631,7 @@ export class SkillRunner {
     const k = Math.min(1, reach / Math.max(1, Math.hypot(dx, dy)));
     const x = Math.min(Math.max(game.player.x + dx * k, 12), game.worldW - 12);
     const y = Math.min(Math.max(game.player.y + dy * k, 12), game.worldH - 12);
-    if (this.turrets.length >= SKILL.turret.max) this.turrets.shift();
+    if (this.turrets.length >= this.maxTurrets()) this.turrets.shift();
     const hp = this.turretHp(s);
     const t: Turret = { x, y, hp, maxHp: hp, age: 0, still: 0, contactAt: -Infinity, rolling: false, dead: false };
     this.turrets.push(t);

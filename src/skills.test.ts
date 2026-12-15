@@ -220,8 +220,8 @@ describe('skill upgrades', () => {
     expect(offers.length).toBe(3);
     expect(offers.some((u) => u.id === 'double')).toBe(false);
     expect(offers.every((u) => UPGRADES.parry.includes(u))).toBe(true);
-    // 확정한 강화만: 포탑 5 + 패링 6 + 충전 6. 후보는 나오지 않는다.
-    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(17);
+    // 확정한 강화만: 포탑 6 + 패링 6 + 충전 6. 후보는 나오지 않는다.
+    expect(POOL('turret').length + POOL('parry').length + POOL('charge').length).toBe(18);
     for (const c of ['turret', 'charge'] as CharId[]) {
       const sk = setup(c, c === 'turret' ? 'armored' : 'volley', []).skill;
       expect(sk.offer(99).some((u) => CANDIDATE_UPS.has(u.id))).toBe(false);
@@ -276,6 +276,19 @@ describe('skill upgrades', () => {
     expect(game.chaseTarget(game.foes[0])).toBe(skill.turrets[0]);
     game.foes[0].x = 900;
     expect(game.chaseTarget(game.foes[0])).toBe(game.player);
+  });
+
+  it('turret expansion: one more turret, less hp', () => {
+    const a = up('turret', 'armored', []);
+    const { game, skill } = up('turret', 'armored', ['expand']);
+    const s = skill.stats()!;
+    expect(skill.turretHp(s)).toBeCloseTo(a.skill.turretHp(s) * UP.expand.hp);
+    run(game, 0.05);
+    for (let i = 0; i < 4; i++) {
+      skill.charges = 1;
+      skill.use(game, { x: 300 + i * 30, y: 300 });
+    }
+    expect(skill.turrets.length).toBe(SKILL.turret.max + UP.expand.max);
   });
 
   it('light turret: shorter cooldown, less hp', () => {
