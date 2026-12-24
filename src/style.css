@@ -138,7 +138,8 @@ select {
   min-width: 0;
 }
 
-.fold {
+.fold,
+.info-toggle {
   display: none;
 }
 
@@ -1838,13 +1839,44 @@ select {
     height: 44px;
   }
 
-  /* 테스트 모드: 판 접기로 판을 옆으로 치우고 전투 화면을 넓게 본다. */
+  /* 판 접기로 판을 옆으로 치우고 전투 화면을 넓게 본다(게임·훈련장 모두). */
   .fold {
     display: inline-block;
   }
 
+  /* 파츠 설명은 접혀 있다가 '설명 펼치기'를 눌러야 보인다(사용자 요청: 아래 파츠를 찾기 쉽게). */
+  .info-toggle {
+    display: inline-block;
+  }
+
+  body:not(.info-open) .info {
+    display: none;
+  }
+
   .folded .side {
     display: flex;
+    width: auto;
+    padding: 6px;
+  }
+
+  .folded .side > :not(.toolbar),
+  .folded .toolbar > :not(.fold) {
+    display: none !important;
+  }
+}
+
+/* 높이가 큰 터치 화면(큰 폰·태블릿 가로)에서도 판 접기·설명 펼치기를 쓸 수 있게 한다. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .fold,
+  .info-toggle {
+    display: inline-block;
+  }
+
+  body:not(.info-open) .info {
+    display: none;
+  }
+
+  .folded .side {
     width: auto;
     padding: 6px;
   }

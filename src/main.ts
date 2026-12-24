@@ -53,6 +53,12 @@ $('fold').addEventListener('click', () => {
   $('fold').textContent = folded ? '판 보이기' : '판 숨기기';
   $('fold').setAttribute('aria-expanded', String(!folded));
 });
+// 폰 화면: 파츠 설명은 접혀 있다가 펼쳐야 보인다(사용자 요청: 설명이 자리를 차지해 아래 파츠를 찾기 힘들어서).
+$('info-toggle').addEventListener('click', () => {
+  const open = document.body.classList.toggle('info-open');
+  $('info-toggle').textContent = open ? '설명 접기' : '설명 펼치기';
+  $('info-toggle').setAttribute('aria-expanded', String(open));
+});
 
 function enter(mode: 'test' | 'game'): void {
   $('title').hidden = true;
